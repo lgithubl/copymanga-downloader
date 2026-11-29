@@ -101,15 +101,16 @@ set -uo pipefail
 # 2.29 三作元数据：MV全事件/插件、Djibril全剧情及菜单索引、死神商館文本bundle/程序集/归档索引；总量256MiB上限。
 # 2.28 仅四作引擎探测：RJ01743835 / dennou-djibril / RJ01516248 / RJ01234887；dennou另采有限剧情和角色表样本。
 # 2.27 RJ01746557 无人声诊断：仅回想scene4原生人声367KB、当前导出配置/脚本和匹配元数据；源只读。
+# 3.09 仅补五作原始剧本、pf8/NEKOPACK/YPF/BSA/ASAR索引及少量文本条目；每作12MiB，版本/范围守卫，原目录只读。
 # 3.08 仅探测mkmp/yumemiruappli/TODAYS2X/bokukano2/futagonokoihaminukenai：完整目录及每作4MiB以内的配置/有界引擎证据，不收完整运行时或媒体。
 # 2.26 RJ01746557：仅两种真实画面引用的纹理/音频范围约38.3MiB，源只读，不收完整纹理流。
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.08"
+VERSION="3.09"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^new-games:nov29-probe$'
+ROUND_RULES='^new-games:nov29-detail$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -1505,7 +1506,7 @@ PAIR_GAME_PATTERNS = [(name,pattern) for name,pattern in [('RJ01435937', r'RJ014
 def new_game_label(name):
     import unicodedata
     name = unicodedata.normalize('NFKC', name).strip()
-    if RULES_RE is not None and RULES_RE.pattern=='^new-games:nov29-probe$':
+    if RULES_RE is not None and RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$'):
         return next((label for label,pattern in NOV29_GAME_PATTERNS if re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
     patterns = PAIR_GAME_PATTERNS if RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS
     for label,_pattern in patterns:
@@ -1834,6 +1835,99 @@ def fuyu_edo_detail_files(items,label):
                         if total>24*MB:raise RuntimeError('Pair runtime evidence exceeds24MiB')
                         yield '__pair_runtime/progress/'+aid+'.json',payload,int(pst.st_mtime)
     yield '__pair_runtime/index.json',json.dumps(runtime,ensure_ascii=False,indent=2).encode(),int(time.time())
+
+
+def nov29_detail_files(items,label):
+    """Only requested archive metadata and bounded script bytes. Never execute JS/EXE."""
+    lookup={e.rel.replace('\\','/').casefold():e for e in items};used=0
+    report={'game':label,'sourceReadOnly':True,'files':[],'omitted':[]}
+    def part(e,off,n,name):
+        nonlocal used
+        if off<0 or n<0 or off+n>e.size:raise RuntimeError('Nov29 range outside source '+e.rel)
+        if used+n>12*MB:raise RuntimeError('Nov29 per-game byte budget exceeded '+label)
+        with open(e.path,'rb')as f:f.seek(off);b=f.read(n)
+        if len(b)!=n:raise RuntimeError('Nov29 source truncated '+e.rel)
+        used+=n;report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':off,'bytes':n,'name':name,'sha256':hashlib.sha256(b).hexdigest()})
+        return name,b,e.mtime
+    def full(rel,expected):
+        e=lookup.get(rel.casefold())
+        if not e or e.size!=expected:raise RuntimeError('Nov29 source version mismatch '+rel)
+        return part(e,0,e.size,'__nov29/files/'+e.rel)
+    if label=='TODAYS2X':
+        for rel,expected in [('SCR.PAK',5078919),('CFG.PAK',33717),('FLOW.PAK',83614)]:yield full(rel,expected)
+        for e in items:
+            if not e.rel.lower().endswith('.pak'):continue
+            with open(e.path,'rb')as f:head=f.read(14)
+            if head[:10]!=b'NEKOPACK4A':continue
+            n=struct.unpack_from('<I',head,10)[0]
+            if n>4*MB or n+14>e.size:raise RuntimeError('NEKOPACK index bounds '+e.rel)
+            yield part(e,0,14+n,'__nov29/index/'+e.rel+'.prefix')
+    elif label=='mkmp':
+        for rel,expected in [('bsxx.dat',4037354),('bsxx.cfg',27232),('map.dat',4243),('define.bsa',19075),('embed.bsa',1274)]:yield full(rel,expected)
+        for e in items:
+            if not e.rel.lower().endswith('.bsa'):continue
+            with open(e.path,'rb')as f:head=f.read(16)
+            yield part(e,0,min(16,e.size),'__nov29/index/'+e.rel+'.header')
+            if head[:6]==b'BSArc\0':
+                off=struct.unpack_from('<I',head,12)[0]
+                if off<16 or off>=e.size or e.size-off>2*MB:raise RuntimeError('BSA index bounds '+e.rel)
+                yield part(e,off,e.size-off,'__nov29/index/'+e.rel+'.index')
+            else:report['omitted'].append({'source':e.rel,'reason':'BSA signature not recognized'})
+    elif label=='futagonokoihaminukenai':
+        yield full('pac/Scripts.ypf',2328495)
+        for rel in ['pac/Graphics.ypf','pac/Sounds.ypf']:
+            e=lookup[rel.casefold()]
+            with open(e.path,'rb')as f:head=f.read(32)
+            if head[:4]!=b'YPF\0':raise RuntimeError('YPF signature mismatch')
+            n=struct.unpack_from('<I',head,12)[0]
+            if n>4*MB or n+32>e.size:raise RuntimeError('YPF index bounds')
+            yield part(e,0,32+n,'__nov29/index/'+e.rel+'.prefix')
+    elif label=='bokukano2':
+        for e in items:
+            if not re.search(r'\.pfs(?:\.[0-9]+)?$',e.rel,re.I):continue
+            with open(e.path,'rb')as f:
+                h=f.read(11)
+                if h[:3]!=b'pf8' or struct.unpack_from('<I',h,3)[0]>4*MB:raise RuntimeError('pf8 index bounds')
+                got=pf8_entries(f,e.size)
+            if not got:raise RuntimeError('pf8 index parse failed')
+            idx,entries=got
+            yield part(e,0,len(idx),'__nov29/index/'+e.rel+'.prefix')
+            rows=[{'name':n,'offset':o,'size':z}for n,o,z in entries]
+            yield '__nov29/index/'+e.rel+'.json',json.dumps({'source':e.rel,'sourceBytes':e.size,'keyHex':hashlib.sha1(idx[7:]).hexdigest(),'entries':rows},ensure_ascii=False).encode(),e.mtime
+            selected=sorted((r for r in rows if re.search(r'\.(ast|lua|ini|tbl)$',r['name'],re.I)),key=lambda r:(not r['name'].lower().endswith('.ast'),r['name']))[:18]
+            for i,row in enumerate(selected):
+                if row['size']>2*MB or used+row['size']>12*MB:
+                    report['omitted'].append({'source':e.rel,'entry':row['name'],'reason':'script sample budget'});continue
+                yield part(e,row['offset'],row['size'],'__nov29/entries/'+e.rel+'/'+str(i)+'.bin')
+                report['files'][-1]['entry']=row['name']
+    elif label=='yumemiruappli':
+        e=lookup['resources/app.asar']
+        if e.size!=1606514297:raise RuntimeError('ASAR source version mismatch')
+        with open(e.path,'rb')as f:head=f.read(16)
+        if len(head)!=16 or struct.unpack_from('<I',head,0)[0]!=4:raise RuntimeError('ASAR header mismatch')
+        hsize=struct.unpack_from('<I',head,4)[0];jlen=struct.unpack_from('<I',head,12)[0]
+        if hsize>8*MB or jlen>hsize-8 or 8+hsize>e.size:raise RuntimeError('ASAR header bounds')
+        name,b,mtime=part(e,0,8+hsize,'__nov29/index/app.asar.header');yield name,b,mtime
+        doc=json.loads(b[16:16+jlen]);rows=[]
+        def walk(node,prefix='',depth=0):
+            if depth>32 or len(rows)>200000:raise RuntimeError('ASAR index traversal bounds')
+            for name,row in node.get('files',{}).items():
+                if name in ('.','..')or'/'in name or'\\'in name:raise RuntimeError('Unsafe ASAR entry')
+                rel=prefix+name
+                if 'files'in row:walk(row,rel+'/',depth+1)
+                elif 'offset'in row and not row.get('unpacked'):
+                    off=8+hsize+int(row['offset']);n=int(row['size'])
+                    if off<8+hsize or n<0 or off+n>e.size:raise RuntimeError('ASAR entry bounds')
+                    rows.append({'name':rel,'offset':off,'size':n})
+        walk(doc)
+        yield '__nov29/index/app.asar.json',json.dumps({'source':e.rel,'sourceBytes':e.size,'entries':rows},ensure_ascii=False).encode(),e.mtime
+        selected=sorted((r for r in rows if re.search(r'(^|/)(package\.json|index\.html|index\.js|main\.js|Config\.tjs|plugins\.js|System\.json)$|\.(ks|ast|rpy)$',r['name'],re.I)and not re.search(r'(^|/)(node_modules|save|savedata)/',r['name'],re.I)),key=lambda r:(not r['name'].lower().endswith('package.json'),r['name']))[:16]
+        for i,row in enumerate(selected):
+            if row['size']>512*1024:
+                report['omitted'].append({'entry':row['name'],'reason':'sample exceeds512KiB'});continue
+            yield part(e,row['offset'],row['size'],'__nov29/entries/asar/'+str(i)+'.bin');report['files'][-1]['entry']=row['name']
+    report['sampleBytes']=used
+    yield '__nov29/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
 def new_game_probe_files(items, max_bytes=8*MB, binary_limit=24, text_limit=24):
     """Yield bounded evidence bytes; never execute code or copy full archives/EXEs."""
@@ -2664,7 +2758,7 @@ def main():
         collect_ddd_access();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd$':
         collect_ddd_directory();return
-    new_games = RULES_RE is not None and RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:playback$','^new-games:twi-model$','^new-games:scene-audit$','^new-games:mz-templates$','^new-games:followup$','^new-games:bug-cases$','^new-games:probe$','^new-games:detail$','^new-games:media$','^new-games:remaining$','^new-games:next$','^new-games:next-detail$','^new-games:next-verify$','^new-games:age-link$','^new-games:age-code$','^new-games:age-scene$','^new-games:age-display$','^new-games:fuyu-edo$')
+    new_games = RULES_RE is not None and RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:playback$','^new-games:twi-model$','^new-games:scene-audit$','^new-games:mz-templates$','^new-games:followup$','^new-games:bug-cases$','^new-games:probe$','^new-games:detail$','^new-games:media$','^new-games:remaining$','^new-games:next$','^new-games:next-detail$','^new-games:next-verify$','^new-games:age-link$','^new-games:age-code$','^new-games:age-scene$','^new-games:age-display$','^new-games:fuyu-edo$')
     scene_audit = RULES_RE is not None and RULES_RE.pattern in ('^new-games:playback$','^new-games:scene-audit$','^new-games:twi-model$')
     twi_model = scene_audit and RULES_RE.pattern=='^new-games:twi-model$'
     mz_templates = RULES_RE is not None and RULES_RE.pattern == '^new-games:mz-templates$'
@@ -2710,7 +2804,7 @@ def main():
                 ds[:]=[]  # Other games cannot contain a requested game; avoid scanning their media/runtime trees.
             else:
                 ds[:]=sorted(x for x in ds if depth<7 and x.lower() not in ('gal-download','bundles','runs','repair-backups','bundle-backups','node_modules','img','audio','movies') and not EXCL.search(x+'/'))
-        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern=='^new-games:nov29-probe$' else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
+        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
         say('本轮%s；找到%d个目录；未找到：%s' % ('指定游戏引擎定向探测' if RULES_RE.pattern=='^new-games:fuyu-edo$' else '指定场景故障定向采集' if bug_cases else 'AGE SP剧情及初始化表诊断采集' if RULES_RE.pattern=='^new-games:age-display$' else 'AGE开场两张CG定向采集' if RULES_RE.pattern=='^new-games:age-scene$' else 'AGE原版备份引擎静态分析采集' if RULES_RE.pattern=='^new-games:age-code$' else 'AGE序章依赖定向采集' if age_link else '下一批五作引擎探测' if new_games_next else '两作缺失定义验证' if new_games_remaining else '两作定向媒体验证' if new_games_media else '五作引擎探测',len(games),'；'.join(missing) or '无'))
         if 'underworld' in missing:
             for x in os.listdir(root):
@@ -2782,7 +2876,7 @@ def main():
         items = log_items if download_logs else list_files(game); eng = engines_of(items)
         picks = ([] if new_games or tsk_scene or rpg_maps or rpg_new or rpg_probe or rpg_media else [(e, 'full', 'gal-download:latest') for e in items] if download_logs else requested_diagnostic_picks(items, os.path.basename(game).lower() == 'twinkle star knights x') if requested_diagnostics
             else [(e, 'inventory', 'rj01482469:inventory') for e in items[:1]] if rj_inventory else pick(items, eng))
-        if new_games and items: picks=[(items[0],'inventory','new-games:nov29-probe' if RULES_RE.pattern=='^new-games:nov29-probe$' else 'new-games:fuyu-edo' if RULES_RE.pattern=='^new-games:fuyu-edo$' else 'new-games:playback' if RULES_RE.pattern=='^new-games:playback$' else 'new-games:twi-model' if twi_model else 'new-games:scene-audit' if scene_audit else 'new-games:mz-templates' if mz_templates else 'new-games:followup' if followup else 'new-games:bug-cases' if bug_cases else 'new-games:age-display' if RULES_RE.pattern=='^new-games:age-display$' else 'new-games:age-scene' if RULES_RE.pattern=='^new-games:age-scene$' else 'new-games:age-code' if RULES_RE.pattern=='^new-games:age-code$' else 'new-games:age-link' if age_link else 'new-games:next-verify' if new_games_next_verify else 'new-games:next-detail' if new_games_next_detail else 'new-games:next' if new_games_next else 'new-games:remaining' if new_games_remaining else 'new-games:media' if new_games_media else 'new-games:detail' if new_games_detail else 'new-games:probe')]
+        if new_games and items: picks=[(items[0],'inventory',RULES_RE.pattern[1:-1] if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$') else 'new-games:fuyu-edo' if RULES_RE.pattern=='^new-games:fuyu-edo$' else 'new-games:playback' if RULES_RE.pattern=='^new-games:playback$' else 'new-games:twi-model' if twi_model else 'new-games:scene-audit' if scene_audit else 'new-games:mz-templates' if mz_templates else 'new-games:followup' if followup else 'new-games:bug-cases' if bug_cases else 'new-games:age-display' if RULES_RE.pattern=='^new-games:age-display$' else 'new-games:age-scene' if RULES_RE.pattern=='^new-games:age-scene$' else 'new-games:age-code' if RULES_RE.pattern=='^new-games:age-code$' else 'new-games:age-link' if age_link else 'new-games:next-verify' if new_games_next_verify else 'new-games:next-detail' if new_games_next_detail else 'new-games:next' if new_games_next else 'new-games:remaining' if new_games_remaining else 'new-games:media' if new_games_media else 'new-games:detail' if new_games_detail else 'new-games:probe')]
         if rpg_media:
             sample_id = re.search(r'RJ[0-9]+', os.path.basename(game), re.I).group(0).upper()
             sample = RPG_MEDIA_SAMPLES[sample_id]
@@ -2850,7 +2944,7 @@ def main():
         with tarfile.open(fileobj=gz, mode='w|') as tar:
             ti = tarfile.TarInfo('%s/__listing.tsv' % gid); ti.size = len(listing.getvalue()); ti.mtime = int(time.time()); tar.addfile(ti, io.BytesIO(listing.getvalue()))
             if new_games:
-                for name,data,mtime in (scene_audit_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game))) if scene_audit else bug_case_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game)),followup=followup) if bug_cases else next_game_verify_files(items,next_game_label(os.path.basename(game)),age_link=age_link) if new_games_next_verify else next_game_detail_files(items,next_game_label(os.path.basename(game))) if new_games_next_detail else new_game_remaining_files(items,new_game_label(os.path.basename(game))) if new_games_remaining else new_game_media_files(items,new_game_label(os.path.basename(game))) if new_games_media else new_game_detail_files(items,new_game_label(os.path.basename(game))) if new_games_detail else new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=16) if RULES_RE.pattern=='^new-games:nov29-probe$' else fuyu_edo_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:fuyu-edo$' else new_game_probe_files(items)):
+                for name,data,mtime in (scene_audit_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game))) if scene_audit else bug_case_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game)),followup=followup) if bug_cases else next_game_verify_files(items,next_game_label(os.path.basename(game)),age_link=age_link) if new_games_next_verify else next_game_detail_files(items,next_game_label(os.path.basename(game))) if new_games_next_detail else new_game_remaining_files(items,new_game_label(os.path.basename(game))) if new_games_remaining else new_game_media_files(items,new_game_label(os.path.basename(game))) if new_games_media else new_game_detail_files(items,new_game_label(os.path.basename(game))) if new_games_detail else nov29_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:nov29-detail$' else new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=16) if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$') else fuyu_edo_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:fuyu-edo$' else new_game_probe_files(items)):
                     if total+len(data)>min(TOTAL_MAX,(256 if RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' and PAIR_MEDIA_PLAN else 336 if RULES_RE is not None and RULES_RE.pattern=='^new-games:playback$'else 640 if scene_audit else 32 if new_games_next_verify else 128 if new_games_next_detail or RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' and new_game_label(os.path.basename(game))=='meshiagirl' else 64)*MB): raise RuntimeError('定向证据超过本轮总量上限')
                     ti=tarfile.TarInfo(gid+'/'+name);ti.size=len(data);ti.mtime=mtime;tar.addfile(ti,io.BytesIO(data));total+=len(data);picked_bytes+=len(data)
             if rpg_media:

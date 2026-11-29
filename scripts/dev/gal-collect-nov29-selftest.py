@@ -11,7 +11,7 @@ for name in targets+decoys:
  # Full small JSON is retained; large binary stays bounded, not copied as EXE.
  (game/'readme.txt').write_text('engine metadata')
 before={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
-script=os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh');env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=base/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out))
+script=os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh');env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=base/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out),GAL_COLLECT_RULES='^new-games:nov29-probe$')
 r=subprocess.run(['bash',script,str(root)],env=env,text=True,capture_output=True);(base/'test-run.log').write_text(r.stdout+r.stderr);assert r.returncode==0,r.stdout+r.stderr
 rows=(out/'games.tsv').read_text().splitlines()[1:];assert {r.split('\t')[1]for r in rows}==set(targets),rows
 for part in out.glob('*.part-*'):
