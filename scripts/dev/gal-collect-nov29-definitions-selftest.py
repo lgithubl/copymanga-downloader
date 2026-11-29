@@ -1,0 +1,20 @@
+import ast,pathlib,tempfile,types,base64,zlib,json,re,hashlib,time,os
+script=pathlib.Path(os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh')).read_text().split("<<'PYEOF'\n",1)[1].split('\nPYEOF',1)[0];tree=ast.parse(script)
+names={'nov29_definition_files','new_game_label','NOV29_DEFINITION_PLAN','NOV29_DEFINITION_GUARDS','NOV29_GAME_PATTERNS'}
+nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name in names or isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id in names for t in n.targets)]
+scope={'base64':base64,'zlib':zlib,'json':json,'re':re,'hashlib':hashlib,'time':time,'MB':1<<20,'RULES_RE':re.compile('^new-games:nov29-defs$')};exec(compile(ast.Module(body=nodes,type_ignores=[]),'defs','exec'),scope)
+assert scope['new_game_label']('bokukano2')=='bokukano2' and scope['new_game_label']('[circle] yumemiruappli')=='yumemiruappli'
+for decoy in ['mkmp','TODAYS2X','futagonokoihaminukenai','bokukano20']:assert scope['new_game_label'](decoy)is None
+plans=json.loads(zlib.decompress(base64.b64decode(scope['NOV29_DEFINITION_PLAN'])));guards=json.loads(zlib.decompress(base64.b64decode(scope['NOV29_DEFINITION_GUARDS'])));tmp=pathlib.Path(tempfile.mkdtemp(prefix='nov29-defs-'))
+for label in plans:
+ entries=[]
+ for source,guard in guards[label].items():
+  # Reuse original collected index bytes; the rest is sparse and never executed.
+  gid='g02'if label=='bokukano2'else'g05';meta=json.loads(pathlib.Path('.cache/gal-five-20261129/round2/extracted',gid,'__nov29/index.json').read_text());row=next(r for r in meta['files']if r['source']==source and r['offset']==0 and r['bytes']==guard['prefixBytes']);original=pathlib.Path('.cache/gal-five-20261129/round2/extracted',gid,row['name']).read_bytes();dest=tmp/label/source;dest.parent.mkdir(parents=True,exist_ok=True)
+  with dest.open('wb')as f:f.write(original);f.truncate(guard['sourceBytes'])
+  entries.append(types.SimpleNamespace(rel=source,path=str(dest),size=dest.stat().st_size,mtime=int(dest.stat().st_mtime)))
+ got=list(scope['nov29_definition_files'](entries,label));report=json.loads(got[-1][1]);assert len(report['files'])==len(plans[label]);assert report['sampleBytes']<=4*(1<<20)
+ with open(entries[0].path,'r+b')as f:f.write(b'INVALID!')
+ try:list(scope['nov29_definition_files'](entries,label));raise AssertionError('modified index accepted')
+ except RuntimeError as e:assert 'index changed'in str(e)
+print('PASS only2 requested definition routes, original index hash guards, offsets and per-game budget; changed index rejected; artifacts:',tmp)

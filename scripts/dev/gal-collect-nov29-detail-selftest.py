@@ -17,7 +17,7 @@ name=b'script/sample.ast';raw=b'original encrypted bytes';isz=4+4+len(name)+12;o
 files={'package.json':{'size':2,'offset':'0'},'data':{'files':{'scenario':{'files':{'test.ks':{'size':8,'offset':'2'}}}}}}
 b=json.dumps({'files':files}).encode();hsize=8+(len(b)+3)//4*4;header=struct.pack('<IIII',4,hsize,hsize-4,len(b))+b+bytes(8+hsize-16-len(b));asar=put('yumemiruappli','resources/app.asar',1606514297,header,payload=[(8+hsize,b'{}[script]')])
 before={(str(p.relative_to(games)),p.stat().st_size,p.stat().st_mtime_ns)for p in games.rglob('*')if p.is_file()}
-env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=root/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out));script=os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh');r=subprocess.run(['bash',script,str(games)],env=env,capture_output=True,text=True);(root/'test.log').write_text(r.stdout+r.stderr);assert r.returncode==0,r.stdout+r.stderr
+env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=root/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out),GAL_COLLECT_RULES='^new-games:nov29-detail$');script=os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh');r=subprocess.run(['bash',script,str(games)],env=env,capture_output=True,text=True);(root/'test.log').write_text(r.stdout+r.stderr);assert r.returncode==0,r.stdout+r.stderr
 reports=[]
 for p in out.glob('*.part-*'):
  with tarfile.open(p,'r:gz')as t:
