@@ -101,6 +101,7 @@ set -uo pipefail
 # 2.29 三作元数据：MV全事件/插件、Djibril全剧情及菜单索引、死神商館文本bundle/程序集/归档索引；总量256MiB上限。
 # 2.28 仅四作引擎探测：RJ01743835 / dennou-djibril / RJ01516248 / RJ01234887；dennou另采有限剧情和角色表样本。
 # 2.27 RJ01746557 无人声诊断：仅回想scene4原生人声367KB、当前导出配置/脚本和匹配元数据；源只读。
+# 3.13 四作真实场景核验：仅白名单音画范围和Artemis小型定义表；每作24MiB，总计64MiB，源只读。
 # 3.10 仅补bokukano2的54份Lua及yumemiruappli的宏/语音定义，按原始索引hash和偏移读取，其他三作不重采。
 # 3.09 仅补五作原始剧本、pf8/NEKOPACK/YPF/BSA/ASAR索引及少量文本条目；每作12MiB，版本/范围守卫，原目录只读。
 # 3.08 仅探测mkmp/yumemiruappli/TODAYS2X/bokukano2/futagonokoihaminukenai：完整目录及每作4MiB以内的配置/有界引擎证据，不收完整运行时或媒体。
@@ -108,7 +109,7 @@ set -uo pipefail
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.12"
+VERSION="3.13"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:nov29-defs$'
@@ -1508,7 +1509,7 @@ def new_game_label(name):
     import unicodedata
     name = unicodedata.normalize('NFKC', name).strip()
     if RULES_RE is not None and RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$'):
-        return next((label for label,pattern in NOV29_GAME_PATTERNS if (RULES_RE.pattern!='^new-games:nov29-defs$' or label in ('bokukano2','mkmp')) and re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
+        return next((label for label,pattern in NOV29_GAME_PATTERNS if (RULES_RE.pattern!='^new-games:nov29-defs$' or label in ('bokukano2','TODAYS2X','mkmp','futagonokoihaminukenai')) and re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
     patterns = PAIR_GAME_PATTERNS if RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS
     for label,_pattern in patterns:
         if label.startswith('RJ') and re.search(r'(?<![A-Za-z0-9])'+re.escape(label)+r'(?![0-9])',name,re.I):return label
@@ -1838,8 +1839,8 @@ def fuyu_edo_detail_files(items,label):
     yield '__pair_runtime/index.json',json.dumps(runtime,ensure_ascii=False,indent=2).encode(),int(time.time())
 
 
-NOV29_DEFINITION_PLAN='eJy1mt1OHEkMhd9lrhEq/5bN5b5GEqGBbbKIwCBmIi2KePd1b7JUEffdem6HaT7ZZR8fV8+P3c3h4fvD/umAu6tPP3bHw/eX22V3NT6+fL477i5+/eGP19Ny3F2xahcQahe75en08hrfP96+3D+fPn++edk//fnt8PVwuT+e4rnD3d1xOe2uiJ2I0C52Nz//Bwm8XRQA7+6/LdcNtnDa/R1nwlbIw8xjROwjPHenQiBloAWwjQBJSjPKvwOlqfQO70BXtcoIJQFBkYUHkAmlEKgJiKJ9qhkEslYI7BnYDcSnlIp4IdASkDp3GE1owFpZNJ6ALApzG4KJ1gGhJaDEmZG8A+NEoRKYhCZOjOORdyC0xlRYpoDXmakuYDrqphsVFmogk75Jd2owkIraa5FJ4cREdIoyomYuRGagAyq16SgVsBCYJdWRkPEdGGrXKoFZUj0SykNSrakX9j8kSdW2DuLRjuytFJgkVZsb4ygaoC5SOPnBrv9KTIzE2sgqAKJVnmOSVSU21FkAsHIWY5LVKBoR9jlEscJmRNhIaxwcEE3TMY6yEJk0TjVMok0WFb0UmAQnHFQ3pjmrXinkyBtZtdZ6p9kYVwo5Js1Rs/BxA4itY2FzoG7E6KFrOlTHG1VODsyq496pjfZggEojh8nI9UbGOkq1O2JlhJ6T2gG6+hhW1tkKu4OS5nRsAn2sVBBuoHB2ULJVUZfNZCRVW/PCpBJuJBWtuYykSghA4bSiJDk9tnDz4XFYUSpj3FCcHo4cJtMRbhUKm4OS4sSO010nWeUoo0JgcjmdHYFHUrtJq2yNvpFU6U1ZJq8aElcZZJYc7dym/sfojspSTSYn1IZhKlVZ+XVAbhtZXZ/waSHnUn/MWXJCxXGK0WNhLuQlixOVKTb5cYoNpxKY9cYcXKedKqq08hDTTtVj9jONI5QWIlsIzGrj61waFwAqKoWNyBv+xlpM+2n6C/ZKEefkb6x1QcTJGYfiFQKT2BiESYUxM1DNK8smiU1sGqwwZgaFoBY2hiR3YxCFwjY1Rmx0hcAkNQbWuH/YUlkLC1U27I2hY4j4PKUQKtOa9MbINYziXDiV93+S9MYYMdbv6dJYqLA1Do/7hyUzYx1v01HqestaAv26f1yOp/3LKTEVGiDMcZYAn/e3D1ssounmr8ZnHG+XpyW/KvqX5pPWWI3S/MSlEbzi1OhMuNwQgftQn6W43A4auqJwJlwavitOpJ0Jl4z+irPJXNTi8tgNdwbTO9NaXB66gYtV6Uy4PHIDF0vMeXD5zdCKc5cz4bZUhdDOpCqwpSok07VeLBX/D/d6PC2Pl/dP9zOFBPpkO4Xh7cvF7vHh8fnjrwfWTy6Xv5ffQbC+jmuugzN98z/KtCz8+vrbl7d/ALR2TP8='
-NOV29_DEFINITION_GUARDS='eJxlzsFqw0AMBNB/2bMJq92VVptj/0QrS7SY1CZuICX432tDIKU9DTNzeY/Q5+k2yeecwvnxKqfF12NY59tV7e37y/ZaiCoC5jiE5Wr+cX/uOSNUHsL6LgkpnAMVylrcmRr0gk6lRHF1sC7KxBwhN9Zuo6txGV2E0aO1Lo6RMGzbEC7TZTkIR57sbv84gFQhNvqjgQyxpl8aHJWVwJNSq1rNU2oGyCjsqJS0cHJDrs1BAKJx34/OiCnHOMqu2X4Ax8ZYdA=='
+NOV29_DEFINITION_PLAN='eJy1l2Fv4zYMhv9LPhcJRYmUdN+ut0MxDMMNuO2wYTkYdmonXho7iJ123aH/fTTWRYriFViaAjWaGnUekXz5kv42+fnTd+9/+4y/Tt79/m3Stfvdopy8m3y4mf70/ofJ1fOd68e+7CbvELxj6zXS1aRs+t2j/OdimSmADMI1LTZbebKtqq7s5SGPDNa7q0nxz7cYVKSIn64i3pdP33/4OIb0zmijFNlA7PKF9wJSatoulxHJWYNkweEBhaQU02tIKhOOT0DWAnuHzh9A7IHcEef65sfRFCrHgFoFSLHcgEsAynjQTPrw/UoSbwifvsqddr1f502LxxU73J5uqy6lGmYrOdcQxfbY9eVmPi//7Mvmdj7v+ryqnn9NazlEOI2kxSryHKJlcxTrueyq3nX9CQy1VqxCDVOtnEvr8vtymnfFEYyERiEyzfYyrMWu3vZjNIs6Uo2ji+D6vLgr5/O7uuuzh7q5bR+6aV/cHbFZKWQb0oqi97eCZ3/kp/yhuyAomsG5yxR2X58k2qPkOVgOg4f/Rk3FtFKcAsfOgOfIDupNvpRAi+V8/lexBJtPt03cteyV1QpNUJMz4kcv9MoZZAFzCnYE1hoKuQXLxviLR3wCZgIijaFZpcTWwQu6OoP8sKr7MgFLGwGhCgasrXUXo5b3w5Ut2k22AiWxhz9kHCRHMey9JwSMzuKdohc6+5XHefk0ShyNdWh06XrRxytbvd0PM+K+lWbb1GLc5SaTD4IXWDK70FgiZZkiUXir3oxvRvheWx2NK6vMC+J4JZ9O+Tx4W7ABy2h5GN3Vvs+XbdOu23qVb+pmvy6bvD6e49t8MbvZ5dtVveimj9sqPZ0GBCBN3sc72Ky8lx9QeaaaPMMmbVRkTdYqCIciJFHpsTcN7M9DqKNkJksyM5Q/2l1mw/5yUgMtdVGOgga8MYq1fx3uvq0X5WyVN8OV7TIJV4w9YWs9BKoxuL8yOpmzZ5I3Qt4cyC6tPClA9OAjI5ZlzwyV36xlJz6q86HGRZefeIEGkJ2LTZzp2bIQ21CQyxNH8Q6eoTHIHcEwJfbzL+3jFxwDkhIXE8ljAC5RFl9IWOK4yhgy0WJKhlMZnQurTnAoe7bSFJmZBu30JWjqhCVTU14XItnIBs7sR2HXv4yxtFRCLBw4sABn+ayaFe3t46zYA1Yg0synd3WzjucokmbPPprgl8eqVDmMakhuZNTi5n68lv+XXOXSL89ksSVxiITtwHspZlAtS7Yvk+yUjSnbWrIu2sPRgTL2Tdh0EreoytnoFVXcxiSvqIPZjIpZC5KN1xRzRc2CSryIpU8QIz2JndlTCo9SkJxGC5H/yUv1GEWDbNochyPdJqPmlankWTHbH8TLexI3LLJVXu/SxpEN20j14s6hp69PfwN23i0y'
+NOV29_DEFINITION_GUARDS='eJx9lUFvG0cMhf/Lng2XMySHM77FaWAEQZECaYP2OMMha8GwJVgx0CDwfy/XQAxVEnxb7WH58fG9px/LH59/fff3l/zXcvVjub757fL3d5/Wx/326VHt+vs32y9XOdUCGdPFsns03/z78zXWi2V/2zOX5WoZioWyVfThUDOxOwALNEhEajRNc+OqLBmAKpWCQLliH1BNzJbni+X9zfn50GqRhpmPCFKrQgcMOHvjEp/lZjNxB9OhwESJSudcwPt0ISkpXueZsUxNVklqYs6TVoavnz++/3AWo1VCSonliIKwJskHGMbUZVSP3TQ2M2NVq4YNcLCKZMytyWjTe0+gjnU0BQfptTWYuDwHx9jePd31h21eOV5/XO58fwIWWgonRjgCQ+QkhzcqVFDJvZaWRlyoEEF39WSjay21QsJWddj0AKaVr7KDtdGdofByyLWiXALACU6C+BRBK8dCcQmhDnB61/CCap0o2jiFDyYNrKw2JrplrzCEpzCOufKODDRcRy/aQ6wXnfzpW/9n+7C9225u+/3m4enOHvpmhdp1/eXmse9uN7q//L7zE1CEGM/IrR2BSsuI5YC0OQ5JqfYShGQqIGGhKYLdwmpaunizuLA0z6HYCLyJFc1LCxfkVbgV58v26WGehyksHAZLxyyYCUD+x8K0CsTJtY0atyugIx7QTEFTSrOZWutuhVffY89VUhCJltjjRbX7u/vdivCqz9j300NiJDVJoePYHUpTLTzrQyu1SAGFlYfFzGEx3sJuVbxGLXicc3puqcXVS3hKkzZCfMncT4rrP89yYFgp/ATlLQ7NlllGj42nWmgppl3ZRbwgTjCfzdekNzcpoxazwYySvI9g00OOD1/zWRCOHmkRtPwWyJzccG0XGDRyaZZqbC5WJZeBhrlSHxROKTN5po6Yi6eecnWq4PJSQtuN2nmGaJFSqOFJFx4yhCvj1DLSmuUyeA2we3G2DhC969Wgh5NnrdFVZYBFh3n4A9bjOb4ylPMMmSvm6Pa3GDJPK7319dipUSdBcG49caOIeQwKq3pK8TcylRRgzX1npjXvQmsLPv8H5lPzng=='
 def nov29_definition_files(items,label):
     plan=json.loads(zlib.decompress(base64.b64decode(NOV29_DEFINITION_PLAN)))[label]
     guards=json.loads(zlib.decompress(base64.b64decode(NOV29_DEFINITION_GUARDS)))[label]
@@ -2826,7 +2827,7 @@ def main():
                 ds[:]=[]  # Other games cannot contain a requested game; avoid scanning their media/runtime trees.
             else:
                 ds[:]=sorted(x for x in ds if depth<7 and x.lower() not in ('gal-download','bundles','runs','repair-backups','bundle-backups','node_modules','img','audio','movies') and not EXCL.search(x+'/'))
-        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('bokukano2','mkmp')) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
+        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('bokukano2','TODAYS2X','mkmp','futagonokoihaminukenai')) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
         say('本轮%s；找到%d个目录；未找到：%s' % ('指定游戏引擎定向探测' if RULES_RE.pattern=='^new-games:fuyu-edo$' else '指定场景故障定向采集' if bug_cases else 'AGE SP剧情及初始化表诊断采集' if RULES_RE.pattern=='^new-games:age-display$' else 'AGE开场两张CG定向采集' if RULES_RE.pattern=='^new-games:age-scene$' else 'AGE原版备份引擎静态分析采集' if RULES_RE.pattern=='^new-games:age-code$' else 'AGE序章依赖定向采集' if age_link else '下一批五作引擎探测' if new_games_next else '两作缺失定义验证' if new_games_remaining else '两作定向媒体验证' if new_games_media else '五作引擎探测',len(games),'；'.join(missing) or '无'))
         if 'underworld' in missing:
             for x in os.listdir(root):
