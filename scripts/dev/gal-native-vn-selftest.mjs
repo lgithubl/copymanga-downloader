@@ -1,8 +1,10 @@
+import { deflateSync } from 'node:zlib'
+import { expandNative } from '../../web/library/gal/native-vn-containers.mjs'
 import { nativeVoiceCommands } from '../../web/library/gal/native-vn-scene.mjs'
 // Portable regressions for native record boundaries, scene control flow and image composition.
 // No original game files, network access or external runtime dependencies.
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { decodeNekoScript } from '../../web/library/gal/nekosdk.mjs'
@@ -138,3 +140,32 @@ assert.equal(parallel.filter((c) => c.op === 'bgvoice' && c.loop === false).leng
 assert.equal(new Set(parallel.filter((c) => c.slot).map((c) => c.slot)).size, 2)
 assert.equal(nativeVoiceCommands([{ op: 'text', segments: [] }], 'line:', 1)[0].op, 'bgvoiceOff')
 console.log('PASS simultaneous native speakers use separate one-shot slots, cleared on the following line')
+
+// Family routing depends on the native header, not this game's ep_* filenames.
+const packed = Buffer.concat([deflateSync(bytes), u32(bytes.length)])
+let cipher = (packed.length / 8 + 0x22) | 0
+for (let i = 0; i < 4; i++) {
+  packed[i] ^= cipher & 255
+  cipher <<= 3
+}
+const filename = Buffer.from('scene_first.txt\0'),
+  nameKey = [...filename].reduce((a, b) => a + b, 0),
+  indexLength = 4 + filename.length + 8 + 4,
+  offset = 14 + indexLength,
+  index = Buffer.concat([u32(filename.length), filename, u32(offset ^ nameKey), u32(packed.length ^ nameKey), u32(0)]),
+  archive = path.join(work, 'stories.pak')
+await writeFile(archive, Buffer.concat([Buffer.from('NEKOPACK4A'), u32(indexLength), index, packed]))
+const expanded = await expandNative({
+  file: archive,
+  arcName: 'stories.pak',
+  rule: { include: [], exclude: [], kinds: new Set(['script', 'res']) },
+  cfg: { format: 'nekopack', dir: 'arc', maxEntries: 100 },
+  outRoot: path.join(work, 'expanded'),
+  budget: { bytes: 0, limit: 1 << 20 },
+})
+assert.equal(expanded.scripts, 1)
+assert.equal(
+  JSON.parse(await readFile(path.join(work, 'expanded/res/stories/native-catalog.json'))).format,
+  'nekosdk-catalog/1',
+)
+console.log('PASS Neko family discovery accepts native scripts without game-specific filename prefixes')

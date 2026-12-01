@@ -73,10 +73,6 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
   }
   const metadata = { format: cfg.format === 'ypf' ? 'yuris-catalog/1' : 'nekosdk-catalog/1', programs: [], replay: [] }
   let nekoCatalog = null
-  if (cfg.format === 'nekopack' && entries.some((e) => /^ep_.*\.txt$/i.test(e.name))) {
-    nekoCatalog = await nekoNativeCatalog(file)
-    Object.assign(metadata, nekoCatalog)
-  }
   if (tables) {
     metadata.initialVariables = tables.initialVariables
     const definitions = []
@@ -118,6 +114,10 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
         if (!d.nodes.some((n) => n.op === 5 && n.strings[2])) {
           result.skipped++
           continue
+        }
+        if (!nekoCatalog) {
+          nekoCatalog = await nekoNativeCatalog(file)
+          Object.assign(metadata, nekoCatalog)
         }
       } else if (cfg.format === 'ypf') {
         const id = Number(/yst(\d+)\.ybn$/i.exec(e.name)[1]),
