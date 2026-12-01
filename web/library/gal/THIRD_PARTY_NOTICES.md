@@ -1,0 +1,26 @@
+Native format references used by the SystemC and ExHIBIT codecs:
+
+- GARbro, `ArcFormats/Interheart/ArcFPK.cs`, `ImageKG.cs`, `ArcFormats/ExHibit/ImageGYU.cs` and `ArcGRP.cs`: https://github.com/morkt/GARbro
+- Mersenne Twister algorithm by Makoto Matsumoto and Takuji Nishimura (1997). The legacy initialization used here was checked against the original native engine.
+
+The archive/image format implementations above include adaptations of GARbro's MIT-licensed decoding logic. GARbro is a development reference; it is not downloaded or executed by the application.
+
+Copyright (C) 2015 by morkt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

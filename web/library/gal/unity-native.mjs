@@ -19,7 +19,7 @@ export async function unityNativeIndex(mediaDir,cfg){
  if(cfg.scriptDecoder==='resister'&&!store.files.has('catalog_dlc_v1.json')){const f=path.join(root,'..','DLC','StandaloneWindows64','catalog_dlc_v1.json');try{await stat(f);store.files.set('catalog_dlc_v1.json',f)}catch(e){if(e.code!=='ENOENT')throw e}}
  const names=[...store.files.values(),...(cfg.scriptDecoder==='resister'?[path.join(root,'il2cpp_data','Metadata','global-metadata.dat')]:[]),...(cfg.scriptDecoder==='celltalk'?[path.join(root,'il2cpp_data','Metadata','global-metadata.dat'),path.join(root,'..','GameAssembly.dll')]:[])].sort();let cursor=0
  await Promise.all(Array.from({length:16},async()=>{for(;;){const i=cursor++;if(i>=names.length)return;const f=names[i],s=await stat(f);source[i]=[f,s.size,s.mtimeMs]}}))
- const sig=createHash('sha256').update(JSON.stringify([UNITY_NATIVE_VERSION,cfg,source])).digest('hex'),key=mediaDir+'|'+cfg.dir+'|'+sig
+ const sig=createHash('sha256').update(JSON.stringify(cfg.scriptDecoder==='wadv'?[UNITY_NATIVE_VERSION,'wadv-1',cfg,source]:[UNITY_NATIVE_VERSION,cfg,source])).digest('hex'),key=mediaDir+'|'+cfg.dir+'|'+sig
  if(runs.has(key)){const promise=runs.get(key);recent.set(scope,{at:Date.now(),promise});return promise}
  const promise=(async()=>{
   const map=new Map(),files=[],scripts=[],prefix=cfg.dir+'/res/',resources=new Map()
@@ -37,7 +37,8 @@ export async function unityNativeIndex(mediaDir,cfg){
   const catalog=catalogFile?catalogBundleRefs(catalogFile.endsWith('.bin')?binaryCatalog(await readFile(catalogFile)):jsonCatalog(await readFile(catalogFile,'utf8'))):[]
   const catalogResource=(name,location)=>add(name,{file:store.files.get(location.bundles[0]?.toLowerCase())||catalogFile},async()=>store.media(await store.catalogAsset(location)))
   const api={store,cfg,root,prefix,resources,add,object,json,catalog,catalogResource,scripts}
-  if(cfg.scriptDecoder==='resister')await (await import('./unity-resister.mjs')).indexResister(api)
+  if(cfg.scriptDecoder==='wadv')await (await import('./unity-wadv.mjs')).indexWadv(api)
+  else if(cfg.scriptDecoder==='resister')await (await import('./unity-resister.mjs')).indexResister(api)
   else if(cfg.scriptDecoder==='naninovel')await (await import('./unity-naninovel.mjs')).indexNaninovel(api)
   else if(cfg.scriptDecoder==='unity-utage')await (await import('./unity-utage.mjs')).indexUtage(api)
   else if(cfg.scriptDecoder==='rpgmaker-unite')await (await import('./unity-unite.mjs')).indexUnite(api)

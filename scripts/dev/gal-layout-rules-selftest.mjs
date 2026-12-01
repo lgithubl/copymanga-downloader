@@ -24,6 +24,9 @@ const isPlain = (v) => v && typeof v === 'object' && !Array.isArray(v)
 
 // 适配器 id → 导出 DEFAULT_OPTIONS 的模块文件（girlscreation-line / -tag 共用同一份）
 const MODULES = {
+ 'exhibit::rld':'exhibit-rld',
+ 'systemc::act':'systemc-act',
+ 'wadv::table':'wadv-table',
  'bishop::bsx':'bishop-bsx',
  'yuris::ystb':'yuris-ystb',
  'nekosdk::advscript2':'nekosdk-advscript2',

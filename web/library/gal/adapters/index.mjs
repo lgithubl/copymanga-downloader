@@ -1,3 +1,6 @@
+import {exhibitRldAdapter} from './exhibit-rld.mjs'
+import {systemcActAdapter} from './systemc-act.mjs'
+import {wadvTableAdapter} from './wadv-table.mjs'
 import{nekosdkAdapter}from'./nekosdk-advscript2.mjs'
 import{yurisAdapter}from'./yuris-ystb.mjs'
 import{bishopAdapter}from'./bishop-bsx.mjs'
@@ -73,6 +76,9 @@ registerGalAdapter(edoLuaAdapter)
 registerGalAdapter(silkyMesAdapter)
 registerGalAdapter(edoIkunyuAdapter)
 registerGalAdapter(ageSys4Adapter)
+registerGalAdapter(exhibitRldAdapter)
+registerGalAdapter(systemcActAdapter)
+registerGalAdapter(wadvTableAdapter)
 registerGalAdapter(sakanaKsAdapter)
 registerGalAdapter(rpgMakerJsonAdapter)
 registerGalAdapter(renpyLegecloAdapter)     // 先于 monmusu：它的 sniff 要求 label H_xxx + $ enable_skip() / play voice，monmusu 的 label 是 h<数字>

@@ -1,6 +1,9 @@
 // Shared source for the import dropdown and its JSON presets.
 // Only registered playback adapters belong here; format probes are not importable adapters.
 export const GAL_PRESETS = {
+  exhibit:{label:'ExHIBIT RLD v3 / GYU（静态剧情；未还原指令有诊断；改 id / title）',adapters:['exhibit::rld'],game:{id:'exhibit::game',title:''}},
+  systemc:{label:'SystemC ACT / FPK（保留作者源码的版本；改 id / title）',adapters:['systemc::act'],game:{id:'systemc::game',title:''}},
+  wadv:{label:'WAdvSystem Unity（剧情 / Spine / 原生回想；改 id / title）',adapters:['wadv::table'],game:{id:'wadv::game',title:''}},
   resister:{label:'ReSister 原生 Unity（Live2D 动作 / 语音预览；部分控制器未还原；改 title）',adapters:['resister::unity'],game:{id:'resister::game',title:''}},
   kaiju:{label:'Kaiju Princess 原生 Unity（剧情 / 动态 CG / 互动；改 id / title）',adapters:['kaiju::unity'],game:{id:'kaiju::princess2',title:''}},
   unitySpine:{label:'Unity Spine 原生CG互动（未知存档条件手动选；经营/触摸未模拟；改 id / title）',adapters:['unityspine::gallery'],game:{id:'unityspine::game',title:''}},

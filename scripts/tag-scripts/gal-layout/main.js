@@ -126,6 +126,9 @@ export const ADAPTER_RULES = {
 },
   'kaiju::unity':{dir:'arc',language:'cn',voiceLanguage:'ja',maxCommands:200000},
   'unityspine::gallery':{dir:'arc',skin:'default',language:'zh-CN',interactionLimit:8,maxCommands:200000},
+  'wadv::table':{dir:'arc',maxRows:20000},
+  'systemc::act':{dir:'arc',maxRows:100000,stage:[1280,720]},
+  'exhibit::rld':{dir:'arc',maxCommands:100000,stage:[1920,1080]},
   'resister::unity':{dir:'arc',language:'zh-CN',maxCommands:200000},
   'catpaw::script':{dir:'arc',language:'zh-CN',stage:[1280,720],maxCommands:200000},
   'orcx::script':{dir:'arc',stage:[1280,720],maxCommands:200000},
@@ -1796,6 +1799,30 @@ export const LAYOUTS = {
     engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptDecoder:'unity-utage',scriptExt:'json',mode:'hybrid',format:'unity-native',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
     config:{scriptExtensions:['json'],namesFiles:[],thumbsDirs:[],hiddenDirs:[],labels:{},merge:[],views:[],groups:[],dirThumbs:[],scriptThumbs:[],scriptIndex:[],thumbFallback:{overlays:true,prefer:['cg','stand','bg'],scanSteps:300,max:3},sceneMarkers:[{label:'CG 切换',kind:'cmd',op:'overlay',match:'(?:hcg|eventcg)',pick:'each',max:8}],pageSize:100},
     count:[{dir:'arc/script',ext:'.json',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['读取原生 Utage 工作簿和 ResourceManager 精确路径；原生回想表生成特殊场景；Cubism 纹理和动作按预制体引用匹配'],
+  },
+  exhibit:{
+    title:'ExHIBIT RLD v3 / GYU',kind:'exhibit',detector:'classicNative',family:'exhibit::',
+    bases:[''],searchDepth:3,anchors:['ExHIBIT.ini','resident.dll'],siblings:[],markers:[],
+    scriptRoots:[{id:'native',dir:'arc/script',label:'ExHIBIT 剧情'}],resourceRoots:[''],adapters:['exhibit::rld'],adapterOptions:{'exhibit::rld':{dir:{path:['arc']}}},ruleTables:['exhibit::rld'],ruleOverrides:{},
+    engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptExt:'exhibit',mode:'hybrid',format:'exhibit',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
+    config:{scriptExtensions:['exhibit'],namesFiles:[],thumbsDirs:[],hiddenDirs:[],labels:{},merge:[],views:[],groups:[],dirThumbs:[],scriptThumbs:[],scriptIndex:[],thumbFallback:{overlays:true,prefer:['cg','stand','bg'],scanSteps:300,max:3},sceneMarkers:[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:HG|EV|ev/)',pick:'each',max:8}],pageSize:100},
+    count:[{dir:'arc/script',ext:'.exhibit',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['读取原生 ExHIBIT RLD、GYU 和 GRP 语音；原生回想入口分类；未支持的指令记录脚本、偏移和操作码'],
+  },
+  systemc:{
+    title:'SystemC ACT / FPK',kind:'systemc',detector:'classicNative',family:'systemc::',
+    bases:[''],searchDepth:3,anchors:['data.fpk'],siblings:[],markers:[],
+    scriptRoots:[{id:'native',dir:'arc/script',label:'SystemC 剧情'}],resourceRoots:[''],adapters:['systemc::act'],adapterOptions:{'systemc::act':{dir:{path:['arc']}}},ruleTables:['systemc::act'],ruleOverrides:{},
+    engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptExt:'systemc',mode:'hybrid',format:'systemc',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
+    config:{scriptExtensions:['systemc'],namesFiles:[],thumbsDirs:[],hiddenDirs:[],labels:{},merge:[],views:[],groups:[],dirThumbs:[],scriptThumbs:[],scriptIndex:[],thumbFallback:{overlays:true,prefer:['cg','stand','bg'],scanSteps:300,max:3},sceneMarkers:[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:HG|EV|ev/)',pick:'each',max:8}],pageSize:100},
+    count:[{dir:'arc/script',ext:'.systemc',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['读取 FPK 内保留的 ACT 作者源码及回想入口；仅编译 SPT 的版本暂不支持；未支持的指令按源行记录诊断'],
+  },
+  wadv:{
+    title:'WAdvSystem 原生 Unity',kind:'wadv',detector:'unityNative',family:'wadv::',
+    bases:['','*_Data','Game/*_Data'],searchDepth:5,anchors:['resources.assets','Managed/Assembly-CSharp.dll'],siblings:[],markers:[],
+    scriptRoots:[{id:'native',dir:'arc/script',label:'WAdvSystem 剧情'}],resourceRoots:[''],adapters:['wadv::table'],adapterOptions:{'wadv::table':{dir:{path:['arc']}}},ruleTables:['wadv::table'],ruleOverrides:{},
+    engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptDecoder:'wadv',scriptExt:'wadv',mode:'hybrid',format:'unity-native',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
+    config:{scriptExtensions:['wadv'],namesFiles:[],thumbsDirs:[],hiddenDirs:[],labels:{},merge:[],views:[],groups:[],dirThumbs:[],scriptThumbs:[],scriptIndex:[],thumbFallback:{overlays:true,prefer:['cg','stand','bg'],scanSteps:300,max:3},sceneMarkers:[{label:'CG 切换',kind:'cmd',op:'spine',pick:'each',max:8}],pageSize:100},
+    count:[{dir:'arc/script',ext:'.wadv',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['读取原生 WAdvSystem 剧情表和回想入口；Unity/Spine按原始预制体坐标渲染；未支持的指令按源行记录诊断'],
   },
   resister:{
     title:'ReSister 原生 Unity',kind:'resister',detector:'unityNative',family:'resister::',
@@ -4212,6 +4239,7 @@ const DETECTORS = {
   silky: (scope) => detectSilky(scope),
   sakana:(scope)=>detectSakana(scope),
   nativeVn:scope=>detectNativeVn(scope),
+  classicNative:scope=>detectClassicNative(scope),
   krkr: (scope) => detectKrkr(scope),
   rscript: (scope) => detectRscript(scope),
   unity: (scope) => detectUnity(scope),
@@ -4486,8 +4514,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致
@@ -5113,6 +5141,10 @@ async function arcfamTableOk(file) {
     }
     return total > 0 && good >= total * 0.8
   } catch { return false } finally { await handle?.close().catch(() => {}) }
+}
+async function detectClassicNative(scope){
+ const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
+ const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[loc.base||'.'];const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||loc.entry.family+path.basename(scope.media).toLowerCase().replace(/[^a-z0-9]/g,'');for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
 async function detectNativeVn(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null

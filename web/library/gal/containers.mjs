@@ -1,3 +1,4 @@
+import {classicNativeIndex,expandClassicNative,invalidateClassicNative} from './classic-native.mjs'
 import { NATIVE_FORMATS, expandNative, buildNativeVirtual, readNativeVirtual } from './native-vn-containers.mjs'
 import{SILKY_RESOURCE_VERSION,silkyPayload,decodeMes,akbInfo,decodeAkb,akbPng}from './silky.mjs'
 import {unityNativeIndex,expandUnityNative,invalidateUnityNative} from './unity-native.mjs'
@@ -209,7 +210,7 @@ export const SCRIPT_DECODERS = Object.freeze({
     },
   },
 })
-export const SCRIPT_DECODER_IDS = Object.freeze([...Object.keys(SCRIPT_DECODERS),'naninovel','unity-utage','rpgmaker-unite','resister','celltalk','rexex','orcx','catpaw','unity-spine-gallery','kaiju'])
+export const SCRIPT_DECODER_IDS = Object.freeze([...Object.keys(SCRIPT_DECODERS),'wadv','naninovel','unity-utage','rpgmaker-unite','resister','celltalk','rexex','orcx','catpaw','unity-spine-gallery','kaiju'])
 
 // 各格式的「容器文件」文件名：dsm 里 .dsm = 脚本、.psm = 图（一个文件一个条目）
 const arcRegex = (cfg) => (cfg.format === 'nekopack' ? /\.pak$/i : cfg.format === 'ypf' ? /\.ypf$/i : cfg.format === 'bishop' ? /(?:\.bsa$|^bsxx\.dat$)/i : cfg.format === 'sakana' ? /\.sx$/i : cfg.format === 'pac' ? /\.pac$/i : cfg.format === 'pf8' ? /\.pfs(\.\d+)?$/i : cfg.format === 'krkr' ? /\.xp3$/i : cfg.format === 'xfl' ? /\.xfl$/i : cfg.format === 'dsm' ? /\.(dsm|psm)$/i : cfg.format === 'mhp' ? /\.mhp$/i : cfg.format === 'tomoe' ? /^(Arc0\d|Data\d+)\.dat$/i : cfg.format === 'imys' ? /\.encrypted$/i : cfg.format === 'arcdrama' ? /\.txt$/i : /\.arc$/i)
@@ -1626,6 +1627,7 @@ async function readSilkyAkb(hit,seen=new Set()){
 export async function virtualIndex({ mediaDir, config }) {
   const cfg = config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
+  if(['systemc','exhibit'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
   if(cfg.format==='unity-native')return unityNativeIndex(mediaDir,cfg)
   const arcs = await listArcs(mediaDir, cfg)
   const sig = arcs.map((a) => a.sig).join('|') + (cfg.format === 'krkr' ? await krkrRefsSig(mediaDir, cfg) : cfg.format === 'imys' ? `|acb:${(await listImysAcb(mediaDir, cfg)).sig}|b:${(await listImysBundles(mediaDir, cfg)).sig}` : '')
@@ -1711,7 +1713,7 @@ export async function materialize({ mediaDir, config, rels }) {
 const inflight = new Map()   // mediaDir|dir → Promise
 const lastReport = new Map() // mediaDir → { at, arcs: { 名字: 结果 | { error } } }
 export const containerReport = (mediaDir) => lastReport.get(mediaDir) || null
-export function invalidateContainers(mediaDir) { invalidateUnityNative(mediaDir); for (const key of [...inflight.keys()]) if (key.startsWith(`${mediaDir}|`)) inflight.delete(key); for (const key of [...virtuals.keys()]) if (key.startsWith(`${mediaDir}|`)) virtuals.delete(key); lastReport.delete(mediaDir); for (const key of [...imysRuns.keys()]) if (key.startsWith(`${mediaDir}|`)) imysRuns.delete(key); for (const key of [...imysLists.keys()]) if (key.startsWith(`${mediaDir}|`)) imysLists.delete(key); for (const key of [...imysBundleLists.keys()]) if (key.startsWith(`${mediaDir}|`)) imysBundleLists.delete(key) }
+export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDir); invalidateUnityNative(mediaDir); for (const key of [...inflight.keys()]) if (key.startsWith(`${mediaDir}|`)) inflight.delete(key); for (const key of [...virtuals.keys()]) if (key.startsWith(`${mediaDir}|`)) virtuals.delete(key); lastReport.delete(mediaDir); for (const key of [...imysRuns.keys()]) if (key.startsWith(`${mediaDir}|`)) imysRuns.delete(key); for (const key of [...imysLists.keys()]) if (key.startsWith(`${mediaDir}|`)) imysLists.delete(key); for (const key of [...imysBundleLists.keys()]) if (key.startsWith(`${mediaDir}|`)) imysBundleLists.delete(key) }
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
@@ -1783,6 +1785,7 @@ async function runImys(mediaDir, cfg) {
 }
 
 async function run(mediaDir, cfg) {
+  if(['systemc','exhibit'].includes(cfg.format))return expandClassicNative(mediaDir,cfg)
   if(cfg.format==='unity-native')return expandUnityNative(mediaDir,cfg)
   if (cfg.format === 'age') {
     try { const report = await expandAgeScripts(mediaDir, cfg); lastReport.set(mediaDir, report); return report }

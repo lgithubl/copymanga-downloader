@@ -8,7 +8,7 @@ import{hakuboxAdventure}from'./gal-hakubox-adventure.js'
 import{initialState,applyCommand,condMet,visibleChoiceOptions}from'./gal-engine.js'
 import{createSpineLayer}from'./gal-spine.js'
 import{createOverlayLayer}from'./gal-stand.js'
-export function createCommandInteractionLayers({parent,url,onMissing,onError,onUnavailable,onMessage,onChoice,onBusy,onAudio,conditionState=()=>true,onMeter=()=>{},onMeters=()=>{},onMeterReady=null,onAudioIdle=()=>{},onEventVoice=()=>{},canAmbientVoice=()=>true,canCommandVoice=()=>true,waitForVoice=()=>false,canAutoTrigger=()=>true,audioGain=()=>1}){
+export function createCommandInteractionLayers({parent,url,onMissing,onError,onUnavailable,onMessage,onChoice,onBusy,onAudio,onNavigate=()=>{},conditionState=()=>true,onMeter=()=>{},onMeters=()=>{},onMeterReady=null,onAudioIdle=()=>{},onEventVoice=()=>{},canAmbientVoice=()=>true,canCommandVoice=()=>true,waitForVoice=()=>false,canAutoTrigger=()=>true,audioGain=()=>1}){
  const under=createOverlayLayer({parent,url,onMissing,under:true}),spine=createSpineLayer({parent,url,onMissing,onError,onUnavailable,onEvent:event=>eventAudio.event(event)}),over=createOverlayLayer({parent,url,onMissing}),loops=new Map()
  let state=initialState(),modelKey='',actionKey='',configuration='',generation=0,waiting=null,waitingKind='',timer=0,paused=false,presentation=null,meter=null,model=null,running=false,visualOverrides={},lastTick=performance.now(),kaiju=null
  const clearWait=()=>{clearTimeout(timer);waiting?.();waiting=null;waitingKind=''},finishWait=()=>{const resolve=waiting;waiting=null;waitingKind='';clearTimeout(timer);resolve?.()},advance=()=>{if(waitingKind!=='choice')finishWait()}
@@ -32,6 +32,7 @@ export function createCommandInteractionLayers({parent,url,onMissing,onError,onU
     if(reply.voiceId){const key=reply.voiceId.replaceAll('{0}',model.kaiju.voiceLanguage),src=model.kaiju.media['sound/'+key.toLowerCase()]||model.kaiju.media['sound/'+model.kaiju.voiceLanguage+'/'+key.toLowerCase()];if(src)next.push({op:'voice',src});else onError(Error('Kaiju original voice missing: '+key))}
     if(reply.text||reply.voiceId)next.push({op:'text',segments:[{text:reply.text||''}]});commands.splice(index+1,0,...next);onMeters(reply.snapshot);continue
    }
+   if(c.op==='interactionNavigate'){onNavigate(c.node);return}
    if(c.op==='interactionMeterRate'){meter?.rate(c.part,c.rate,c.scaled);continue}
    if(c.op==='interactionSoundGroups'){sequences.set(c.slot,c.groups,c.objectStates);sequences.tick(0,state.vars);continue}
    if(c.op==='interactionWaitAudio'){const audio=sequences.audio(c.slot)||loops.get(c.slot);if(audio&&!audio.loop&&!audio.ended){await new Promise(resolve=>{waiting=resolve;waitingKind='audio';const release=()=>{if(mine===generation&&waiting===resolve)finishWait()};audio.addEventListener('ended',release,{once:true});audio.addEventListener('error',release,{once:true});timer=setTimeout(release,120000)})}continue}
