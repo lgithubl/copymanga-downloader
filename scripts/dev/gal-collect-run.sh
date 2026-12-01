@@ -109,7 +109,7 @@ set -uo pipefail
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.21"
+VERSION="3.22"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:yuris-audit$'
@@ -1500,7 +1500,7 @@ def next_game_label(name):
     name=re.sub(r'^(?:\[[^\]]+\]\s*)+','',name)
     return next((label for label,pattern in NEXT_GAME_PATTERNS if re.fullmatch(pattern,name,re.I)),None)
 
-YURIS_AUDIT_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['karakoiinvitation','secretdrawing','amanee']]
+YURIS_AUDIT_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['karakoiinvitation','secretdrawing','amanee','futagonokoihaminukenai']]
 
 NOV29_GAME_PATTERNS = [(name, re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['mkmp','yumemiruappli','TODAYS2X','bokukano2','futagonokoihaminukenai']]
 
@@ -1919,6 +1919,7 @@ def yuris_audit_files(items,label):
             if e.size<=4*MB and used+e.size<=19*MB:yield part(e,0,e.size,'runtime-or-script')
             else:report['omitted'].append({'source':rel,'sourceBytes':e.size,'reason':'Runtime file exceeds audit budget'})
     media_plan = {'karakoiinvitation': [{'source': 'pac/cg.ypf', 'sourceBytes': 1946072663, 'offset': 920718269, 'bytes': 979236, 'resource': 'cg/ev/cg_b09aa.png'}], 'secretdrawing': [{'source': 'pac/cg.ypf', 'sourceBytes': 1212162810, 'offset': 197489351, 'bytes': 929643, 'resource': 'cg/ev/ev_siz09a.png'}, {'source': 'pac/voice.ypf', 'sourceBytes': 201644069, 'offset': 51155446, 'bytes': 51676, 'resource': 'voice/siz/fem_siz_00797.ogg'}], 'amanee': [{'source': 'pac/cg.ypf', 'sourceBytes': 1625337243, 'offset': 203488938, 'bytes': 1440048, 'resource': 'cg/ev/cg09_amane_a.png'}]}
+    media_plan['futagonokoihaminukenai'] = [{'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 67450858, 'bytes': 4754165, 'resource': 'cg/bg/bg05a.png'}, {'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 2492541454, 'bytes': 997822, 'resource': 'cg/stand/han/han_m_sei_02_h.png'}, {'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 2407382187, 'bytes': 13197, 'resource': 'cg/stand/han/han_m_sei_02_h_a0.png'}, {'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 72215341, 'bytes': 1530850, 'resource': 'cg/bg/bg05a_s.png'}, {'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 3010332318, 'bytes': 569073, 'resource': 'cg/stand/man/man_s_sei_01_m.png'}, {'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 2948055408, 'bytes': 41195, 'resource': 'cg/stand/man/man_s_sei_01_m_k1.png'}, {'source': 'pac/Graphics.ypf', 'sourceBytes': 3020053599, 'offset': 825794534, 'bytes': 4409162, 'resource': 'cg/ev/ev08a_1na_2na.png'}]
     for wanted in media_plan.get(label,[]):
         e=next((e for e in items if e.rel.replace('\\','/').casefold()==wanted['source'].casefold()),None)
         if not e or e.size!=wanted['sourceBytes']:raise RuntimeError('YU-RIS media source version mismatch '+wanted['source'])
