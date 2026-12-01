@@ -51,3 +51,5 @@ node scripts/dev/fe-gal-native-vn-selftest.mjs
 - 浏览器验证覆盖所列真实场景和部件，不等于逐句验收四作全部内容。
 
 格式参考和此前采集记录见 [五作分析](gal-five-games-20261129-analysis.md)。
+
+后续动画实现及验收状态见 [原生动画补充](gal-native-animation-20261201.md)，其中明确区分原游戏素材与格式合成测试。

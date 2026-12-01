@@ -1,3 +1,4 @@
+import { indexBssImage } from './bishop-animation.mjs'
 import { yurisReplayRows, yurisImageDefinitions, nekoNativeCatalog } from './native-vn-catalogs.mjs'
 import path from 'node:path'
 import { open, readFile, mkdir, writeFile } from 'node:fs/promises'
@@ -18,6 +19,8 @@ export const NATIVE_FORMATS = ['nekopack', 'ypf', 'bishop']
 const extension = { nekopack: 'neko', ypf: 'yuris', bishop: 'bishop' },
   image = /\.(?:png|jpe?g|webp|bmp|bsg)$/i,
   audio = /\.(?:ogg|wav|mp3)$/i
+const resource = (name, format) =>
+  image.test(name) || audio.test(name) || /\.link$/i.test(name) || (format === 'bishop' && /\.txt$/i.test(name))
 export async function nativeIndex(file, format) {
   if (format === 'bishop' && /\.dat$/i.test(file)) {
     const b = await readFile(file)
@@ -35,8 +38,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
     result = { entries: entries.length, scripts: 0, res: 0, skipped: 0, bad: [] }
   if (entries.length > cfg.maxEntries) throw Error('Native archive entry limit exceeded')
   result.res = rule.kinds.has('res')
-    ? entries.filter((e) => allowed(e, rule) && (image.test(e.name) || audio.test(e.name) || /\.link$/i.test(e.name)))
-        .length
+    ? entries.filter((e) => allowed(e, rule) && resource(e.name, cfg.format)).length
     : 0
   if (!rule.kinds.has('script')) return result
   let tables = null,
@@ -183,7 +185,7 @@ export async function buildNativeVirtual(cfg, arcs, sig) {
         entry: e,
         offset: e.offset,
         size: e.size,
-        version: 'native-vn-v3:' + sig + ':body',
+        version: 'native-vn-v4:' + sig + ':body',
         transform: 'native-vn',
         nativeFormat: cfg.format,
       }
@@ -201,12 +203,69 @@ export async function buildNativeVirtual(cfg, arcs, sig) {
       hit.logical = logical
       rawByName.set(logical.toLowerCase(), hit)
       if (!rawByName.has(e.name.toLowerCase())) rawByName.set(e.name.toLowerCase(), hit)
-      if (image.test(e.name) || audio.test(e.name) || /\.link$/i.test(e.name)) {
+      if (resource(e.name, cfg.format)) {
         const name = logical.replace(/\.(?:bmp|bsg|link)$/i, '.png'),
           rel = cfg.dir + '/res/' + name
         add(rel, hit)
         if (/\.(?:bsg|link)$/i.test(e.name))
-          add(rel + '.pos.json', { ...hit, metadata: true, version: 'native-vn-v3:' + sig + ':position' })
+          add(rel + '.pos.json', { ...hit, metadata: true, version: 'native-vn-v4:' + sig + ':position' })
+      }
+    }
+    if (cfg.format === 'bishop') {
+      const handle = await open(file, 'r')
+      try {
+        const candidates = entries.filter((e) => allowed(e, rule) && /\.bsg$/i.test(e.name))
+        let cursor = 0
+        await Promise.all(
+          Array.from({ length: Math.min(16, candidates.length) }, async () => {
+            for (;;) {
+              const e = candidates[cursor++]
+              if (!e) return
+              let frames
+              try {
+                const indexed = await indexBssImage(handle, e),
+                  rel = cfg.dir + '/res/' + e.name.replace(/\.bsg$/i, '.png'),
+                  position = map.get((rel + '.pos.json').toLowerCase()),
+                  raw = rawByName.get(e.name.toLowerCase())
+                frames = indexed.frames
+                if (position) {
+                  position.inlineMetadata = indexed.metadata
+                  position.animationError = indexed.animationError
+                }
+                if (raw) {
+                  raw.inlineMetadata = indexed.metadata
+                  raw.animationError = indexed.animationError
+                }
+              } catch (error) {
+                const rel = cfg.dir + '/res/' + e.name.replace(/\.bsg$/i, '.png'),
+                  position = map.get((rel + '.pos.json').toLowerCase())
+                if (position) position.animationError = error.message
+                continue
+              }
+              if (!frames.length) continue
+              const rel = cfg.dir + '/res/' + e.name.replace(/\.bsg$/i, '.png'),
+                hit = map.get(rel.toLowerCase()),
+                position = map.get((rel + '.pos.json').toLowerCase())
+              if (!hit) continue
+              const descriptions = frames.map((frame) => {
+                const frameRel = rel.replace(/\.png$/i, '.frame-' + String(frame.index).padStart(3, '0') + '.png'),
+                  entry = {
+                    name: e.name.replace(/\.bsg$/i, '#' + frame.index + '.bsg'),
+                    offset: e.offset + frame.offset,
+                    size: frame.size,
+                  }
+                add(frameRel, { ...hit, entry, offset: entry.offset, size: entry.size })
+                return { ...frame, src: frameRel.slice((cfg.dir + '/res/').length) }
+              })
+              hit.bssFrames = descriptions
+              const raw = rawByName.get(e.name.toLowerCase())
+              if (raw) raw.bssFrames = descriptions
+              if (position) position.bssFrames = descriptions
+            }
+          }),
+        )
+      } finally {
+        await handle.close()
       }
     }
   }
@@ -233,15 +292,36 @@ export async function readNativeVirtual(hit, depth = 0) {
     return readNativeVirtual({ ...target, metadata: hit.metadata, aliases: hit.aliases }, depth + 1)
   }
   if (hit.metadata) {
+    if (hit.inlineMetadata)
+      return Buffer.from(
+        JSON.stringify({
+          ...hit.inlineMetadata,
+          ...(hit.bssFrames ? { frames: hit.bssFrames } : {}),
+          ...(hit.animationError ? { animationError: hit.animationError } : {}),
+        }),
+      )
     const f = await open(hit.file, 'r')
     try {
       const b = Buffer.alloc(Math.min(96, hit.entry.size))
       const r = await f.read(b, 0, b.length, hit.entry.offset)
       if (r.bytesRead !== b.length) throw Error('BSG metadata truncated')
-      return Buffer.from(JSON.stringify(bsgMetadata(b)))
+      return Buffer.from(
+        JSON.stringify({
+          ...bsgMetadata(b),
+          ...(hit.bssFrames ? { frames: hit.bssFrames } : {}),
+          ...(hit.animationError ? { animationError: hit.animationError } : {}),
+        }),
+      )
     } finally {
       await f.close()
     }
+  }
+  if (hit.bssFrames?.length) {
+    const f = hit.bssFrames[0]
+    return readNativeVirtual(
+      { ...hit, bssFrames: null, entry: { ...hit.entry, offset: hit.entry.offset + f.offset, size: f.size } },
+      depth + 1,
+    )
   }
   const b = await readNativeEntry(hit.file, hit.entry)
   if (/\.bsg$/i.test(name)) return bsgPng(b)

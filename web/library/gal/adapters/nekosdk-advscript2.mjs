@@ -1,3 +1,4 @@
+import { nekoMotion } from '../nekosdk-animation.mjs'
 import { nativeVoiceCommands } from '../native-vn-scene.mjs'
 import { completeJsonSamples } from '../context-complete-json.mjs'
 import { createOptionsReader } from './options-merge.mjs'
@@ -265,7 +266,29 @@ export function parse(text, ctx = {}, meta = {}) {
       case 157:
         raw(n, 'balloon-clear')
         break
-      case 19:
+      case 19: {
+        const old = sprites.get(u[4])
+        if (!old) {
+          raw(n, 'motion-before-load')
+          break
+        }
+        try {
+          const motion = nekoMotion(s[1], old, {
+            key: 'neko:' + d.name + ':' + n.id + ':' + steps.length,
+            loop: !!u[5],
+          })
+          if (motion.cycle) {
+            const spec = { ...old, cycle: motion.cycle }
+            sprites.set(u[4], spec)
+            emit(spec)
+            stats.animations = (stats.animations || 0) + 1
+          }
+          for (const kind of motion.unsupported) raw(n, 'motion-property:' + kind)
+        } catch (error) {
+          raw(n, 'motion:' + error.message)
+        }
+        break
+      }
       case 53:
       case 140:
         raw(n, 'presentation-' + n.op)

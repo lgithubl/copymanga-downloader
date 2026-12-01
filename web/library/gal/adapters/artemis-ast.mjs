@@ -1,3 +1,4 @@
+import { artemisStripAnimation } from '../artemis-animation.mjs'
 // 适配器：Artemis 引擎的剧情脚本（.ast = Lua 表，astver = 2.0；由 containers.mjs 从 pf8 档案里解密、原样展开成文本）→ 规范场景（gal-scene/1）。
 // id = artemis::ast：引擎家族 artemis 的脚本适配器，家族里所有游戏（game.id = artemis::<游戏>）共用；游戏之间的差别只在 config（adapterOptions['artemis::ast'] + containers 规则）。
 //
@@ -38,6 +39,7 @@ export const DEFAULT_OPTIONS = {
   cgDirs: ['ev'],   // bg 的 path 是 ":<这些>/…"（:ev/ev_com_h05/）= 事件图（CG）：bg 指令带 cg: true，兜底封面当 CG 优先挑
   layers: { enabled: true, maxFade: 5 },   // bg 带 id（>= 1）= 叠在主背景上的图层（cinema 黑边 / 白闪 / sd 小人 / reco …），不是换背景；图都是 1280×720 的整幅画布（真实样本核对：cinema01 / reco / sd 都是 1280×720 带透明），按舞台 stage 原样叠；cgdel 去掉
   wait: { enabled: true, max: 10 },
+  nativePortraitAnimation:{enabled:true,interval:3,frameSeconds:.035},
   nativePortraitParts: ['file','face','hoho','ex01','ex02','ex03','ex04','eye','mouth','brow','tear'],
   extraDirs: [],
 }
@@ -322,7 +324,8 @@ export function parse(text, ctx = null, meta = {}) {
       const info=ctx?.pngInfo?.get(hit.toLowerCase());if(!info?.hasPosition){count('raw',`fg:missing-png-origin:${value}`);continue}
       const slot=`fg:${ch}:${key}`,scale=num(param(cmd,'zoom'),100)/100
       const crop=info.animation?[0,0,info.animation.width,info.animation.height]:null
-      overlays.set(slot,{op:'overlay',slot,src:img.src,fit:'none',stage:opt.stage,kind:'stand',anchor:[0,0],x:info.x+num(param(cmd,'x'))-opt.stage[0]/2,y:info.y+num(param(cmd,'y'))-opt.stage[1]/2,z:num(param(cmd,'lv'),4)*10+i,scaleX:scale,scaleY:scale,...(crop?{crop}:{})});rendered++
+      let animation=null;if(info.animation&&opt.nativePortraitAnimation.enabled){try{animation=artemisStripAnimation(info,img.src,{...opt.nativePortraitAnimation,key:'artemis:'+ch+':'+key+':'+steps.length})}catch(error){count('raw','fg:'+error.message)}}
+      overlays.set(slot,{op:'overlay',slot,src:img.src,fit:'none',stage:opt.stage,kind:'stand',anchor:[0,0],x:info.x+num(param(cmd,'x'))-opt.stage[0]/2,y:info.y+num(param(cmd,'y'))-opt.stage[1]/2,z:num(param(cmd,'lv'),4)*10+i,scaleX:scale,scaleY:scale,...(crop?{crop}:{}),...(animation?{animation}:{})});rendered++
     }
     if(rendered)stats.stands++;dirty=true
   }

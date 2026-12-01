@@ -32,12 +32,13 @@ export async function readArtemisPngInfo(hit) {
             b = Buffer.concat([b.subarray(0, z + 1), inflateSync(b.subarray(z + 2), { maxOutputLength: 65536 })])
         }
         const text = b.toString('utf8')
-        const m = /(?:^|\0)pos,(-?\d+),(-?\d+)(?:,(\d+),(\d+),(\d+))?/.exec(text)
+        const m = /(?:^|\0)pos,(-?\d+),(-?\d+)(?:,(\d+),(\d+),(\d+)(?:,([a-z]+))?)?/i.exec(text)
         if (m) {
           comment = m[0]
           info.x = Number(m[1])
           info.y = Number(m[2])
-          if (m[5]) info.animation = { width: Number(m[3]), height: Number(m[4]), frames: Number(m[5]) }
+          if (m[5])
+            info.animation = { width: Number(m[3]), height: Number(m[4]), frames: Number(m[5]), mode: m[6] || 'ani' }
         }
       }
       p += n + 12

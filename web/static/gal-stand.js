@@ -70,7 +70,7 @@ export function createStageMedia({ url, onMissing = () => {} }) {
     }
     return atlases.get(key)
   }
-  return { image, atlas, missing }
+  return { image, atlas, missing, release:src=>images.delete(src) }
 }
 
 // 一个槽位部件 → 可画的东西（加载 + 找帧）；失败 / 隐藏返回 null
@@ -294,7 +294,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
   let drawn = []   // [{ spec, geo, img }]
   const motions = new Map()
   const clocks = new Map()
-  const seenFrames = new Map(), effectAudio = new Set()
+  const seenFrames = new Map(), effectAudio = new Set();let heldAnimationImages=new Set()
   let paused = !animated, pausedAt = 0
   const pose = (m, now) => {
     if (!m) return null
@@ -370,15 +370,15 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       const a = item.spec.animation, c = item.spec.cycle, clock = clocks.get(String(a?.key || c?.key || item.spec.slot)), cycleClock=clocks.get(String(c?.key||item.spec.slot))
       if (clock != null && (a || c)) {
         const time = ((paused ? pausedAt : now) - clock) / 1000
-        const frame = animationFrame(a, time), pose = cyclePose(c,cycleClock==null?time:((paused?pausedAt:now)-cycleClock)/1000)
-        paintItem = {...paintItem, img: frame ? item.frames?.get(frame.src) : item.img, spec: {...paintItem.spec, x:num(paintItem.spec.x)+(pose.x||0),y:num(paintItem.spec.y)+(pose.y||0),pixelated: frame?.pixelated ?? item.spec.pixelated, scaleX: num(item.spec.scaleX,1)*pose.scale, scaleY: num(item.spec.scaleY,1)*pose.scale, alpha: clamp01(item.spec.alpha)*pose.alpha}}
+        const frame = animationFrame(a, time), pose = cyclePose(c,cycleClock==null?time:((paused?pausedAt:now)-cycleClock)/1000),frameSpec={...paintItem.spec,...(frame?.placement||{})}
+        paintItem = {...paintItem, img: frame ? item.frames?.get(frame.src) : item.img, spec: {...frameSpec, x:num(frameSpec.x)+(pose.x||0),y:num(frameSpec.y)+(pose.y||0),pixelated: frame?.pixelated ?? item.spec.pixelated, scaleX: num(item.spec.scaleX,1)*pose.scale*(pose.scaleX??1), scaleY: num(item.spec.scaleY,1)*pose.scale*(pose.scaleY??1), alpha: clamp01(item.spec.alpha)*pose.alpha}}
         if (frame) {
           canvas.dataset.animationFrame = String(frame.index)
           const key=String(item.spec.slot),token=String(a.key)+':'+frame.token,old=seenFrames.get(key)
           if(animated&&!paused&&old&&old!==token&&frame.event){for(const audio of [onEvent(frame.event)].flat().filter(Boolean)){if(effectAudio.size>=32){const old=effectAudio.values().next().value;old.pause();effectAudio.delete(old)}effectAudio.add(audio);const done=()=>effectAudio.delete(audio);audio.addEventListener('ended',done,{once:true});audio.addEventListener('error',done,{once:true})}}
           seenFrames.set(key,token)
         }
-        if (!paused && animated) moving = true
+        if (!paused && animated && (c&&!pose.finished||a&&!frame?.finished)) moving = true
       }
       if (drawOne(paintItem, fades.alpha(String(item.spec.slot), now))) count += 1
     }
@@ -396,7 +396,8 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       const names = [...new Set((spec.animation?.frames || []).slice(0,10000).map(f => f.src).filter(Boolean))]
       return new Map(await Promise.all(names.map(async src => [src, await shared.image(String(src))])))
     }))
-    if (mine !== seq) return
+    if (mine !== seq) {for(const frames of animationImages)for(const src of frames.keys())if(!heldAnimationImages.has(src))shared.release?.(src);return}
+    const nextAnimationImages=new Set(animationImages.flatMap(frames=>[...frames.keys()]));for(const src of heldAnimationImages)if(!nextAnimationImages.has(src)&&!specs.some(spec=>spec.src===src))shared.release?.(src);heldAnimationImages=nextAnimationImages
     const now = performance.now(), previous = new Map(drawn.map(item => [String(item.spec.slot), item]))
     if (reset) { motions.clear(); clocks.clear(); seenFrames.clear() }
     const clockKeys = new Set()
@@ -429,5 +430,5 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     paused=value; for(const audio of effectAudio) { if(value)audio.pause();else audio.play().catch(()=>{}) }
     cancelAnimationFrame(frameRaf);paint(now)
   }
-  return { set, canvas, setPaused, destroy: () => { seq += 1; cancelAnimationFrame(frameRaf); motions.clear(); clocks.clear(); seenFrames.clear(); for(const audio of effectAudio)audio.pause();effectAudio.clear(); canvas.remove() } }
+  return { set, canvas, setPaused, destroy: () => { seq += 1; cancelAnimationFrame(frameRaf); motions.clear(); clocks.clear(); seenFrames.clear(); for(const src of heldAnimationImages)shared.release?.(src);heldAnimationImages.clear();drawn=[]; for(const audio of effectAudio)audio.pause();effectAudio.clear(); canvas.remove() } }
 }

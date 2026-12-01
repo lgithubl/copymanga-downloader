@@ -1,3 +1,4 @@
+import { bishopTimeline } from '../bishop-animation.mjs'
 import { nativeVoiceCommands } from '../native-vn-scene.mjs'
 import { createOptionsReader, safeRegex } from './options-merge.mjs'
 import { createIndexResolver } from '../resolve.mjs'
@@ -28,13 +29,23 @@ const opts = createOptionsReader(DEFAULT_OPTIONS),
   }
 export const sniff = (t) => /^\s*\{\s*"format"\s*:\s*"bishop-bsx\/1"/.test(String(t))
 export const contextDirs = (o) => [opts(o).resDir, opts(o).scriptDir]
-export const contextTextFilter = () => (rel) => /\.(?:bishop|pos\.json)$/i.test(rel)
+export const contextTextFilter = () => (rel) => /\.(?:bishop|pos\.json|txt)$/i.test(rel)
 export async function prepare({ options, files = [], texts = {}, toResourcePath = String, resourceResolve, mediaDir }) {
   if (mediaDir) texts = await completeJsonSamples({ texts, files, mediaDir }, (r) => /\.bishop$/i.test(r))
   const o = opts(options),
     info = new Map(),
-    scripts = []
+    scripts = [],
+    animations = new Map()
   for (const [rel, text] of Object.entries(texts)) {
+    if (/\.txt$/i.test(rel) && /<layer\b/i.test(text))
+      animations.set(
+        rel
+          .split('/')
+          .at(-1)
+          .replace(/\.txt$/i, '')
+          .toLowerCase(),
+        text,
+      )
     const d = json(text)
     if (d?.format === 'bishop-bsx/1') scripts.push({ rel, d })
     else if (d?.width && d?.height)
@@ -65,6 +76,7 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
   }
   return {
     opts: o,
+    animations,
     resolver,
     info,
     hasIndex: files.length > 0,
@@ -87,7 +99,8 @@ export function parse(text, ctx = {}, meta = {}) {
     calls = [],
     vars = new Map(Object.entries(o.initialVariables)),
     registers = new Map(),
-    seen = new Map()
+    seen = new Map(),
+    layers = new Map()
   let pending = [],
     pc = 0,
     result = 0
@@ -138,6 +151,7 @@ export function parse(text, ctx = {}, meta = {}) {
     }
     const prefix = 'bishop:' + slot + ':'
     emit({ op: 'overlayOff', prefix })
+    for (const key of layers.keys()) if (key.startsWith(prefix)) layers.delete(key)
     if (/^(black|white)$/i.test(file)) {
       emit({
         op: 'overlay',
@@ -168,7 +182,7 @@ export function parse(text, ctx = {}, meta = {}) {
         return
       }
       const kind = /^(?:gb|bg)/i.test(file) ? 'bg' : /^bu/i.test(file) ? 'stand' : 'cg'
-      emit({
+      const spec = {
         op: 'overlay',
         slot: prefix + i,
         src: hit,
@@ -180,7 +194,9 @@ export function parse(text, ctx = {}, meta = {}) {
         x: (position?.[0] ?? info.x) - o.stage[0] / 2,
         y: (position?.[1] ?? info.y) - o.stage[1] / 2,
         z: slot + i * 0.01,
-      })
+      }
+      layers.set(spec.slot, { file: name, info, spec })
+      emit(spec)
     })
   }
   let count = 0
@@ -277,6 +293,36 @@ export function parse(text, ctx = {}, meta = {}) {
     }
     if (r.op === 0x22) {
       emit({ op: 'overlayOff', prefix: 'bishop:' + reg(1) + ':' })
+      for (const key of layers.keys()) if (key.startsWith('bishop:' + reg(1) + ':')) layers.delete(key)
+      continue
+    }
+    if (r.op === 0x3f) {
+      const definition = String(reg(2)),
+        text = ctx.animations?.get(definition.toLowerCase()),
+        base = definition.replace(/_sc$/i, ''),
+        target = [...layers.values()].find((l) => l.file.toLowerCase() === base.toLowerCase())
+      if (!text || !target?.info?.frames?.length) {
+        raw(
+          r,
+          'animation-definition-or-frames-missing:' +
+            definition +
+            (target?.info?.animationError ? ': ' + target.info.animationError : ''),
+        )
+        continue
+      }
+      try {
+        const timeline = bishopTimeline(text, target.info.frames)
+        timeline.key = 'bishop:' + d.name + ':' + r.at + ':' + count
+        for (const frame of timeline.frames) {
+          frame.placement.x -= o.stage[0] / 2
+          frame.placement.y -= o.stage[1] / 2
+        }
+        target.spec = { ...target.spec, animation: timeline }
+        emit(target.spec)
+        stats.animations = (stats.animations || 0) + 1
+      } catch (error) {
+        raw(r, 'animation:' + error.message)
+      }
       continue
     }
     if (r.op === 0x26) {

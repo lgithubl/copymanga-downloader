@@ -1381,6 +1381,7 @@ export const ADAPTER_RULES = {
     "enabled": true,
     "max": 10
   },
+  "nativePortraitAnimation": {"enabled":true,"interval":3,"frameSeconds":0.035},
   "nativePortraitParts": ["file","face","hoho","ex01","ex02","ex03","ex04","eye","mouth","brow","tear"],
   "extraDirs": []
 },

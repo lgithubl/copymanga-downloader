@@ -2,15 +2,17 @@
 export function animationFrame(animation, seconds) {
   const frames = animation?.frames
   if (!Array.isArray(frames) || !frames.length || frames.length > 10000) return null
+  const minFrameSeconds=Number.isFinite(animation.minFrameSeconds)?Math.max(1/240,Math.min(1/60,animation.minFrameSeconds)):1/60
   let total = 0, loopAt = 0
-  const ends = frames.map((f, i) => { if (i === animation.loopStart) loopAt = total; total += Math.max(1 / 60, Math.min(120, Number(f.seconds) || 1 / 60)); return total })
-  let time = Math.max(0, seconds), iteration = 0
-  if (time >= total) { iteration = Math.floor((time-loopAt)/(total-loopAt)); time = animation.loop === false ? total - 1e-9 : loopAt + (time - loopAt) % (total - loopAt) }
+  const ends = frames.map((f, i) => { if (i === animation.loopStart) loopAt = total; total += Math.max(minFrameSeconds, Math.min(120, Number(f.seconds) || minFrameSeconds)); return total })
+  let time = Math.max(0, seconds), iteration = 0, finished=false
+  if (time >= total) { iteration = Math.floor((time-loopAt)/(total-loopAt)); finished=animation.loop===false||Number.isSafeInteger(animation.iterations)&&animation.iterations>0&&iteration>=animation.iterations; time = finished ? total - 1e-9 : loopAt + (time - loopAt) % (total - loopAt) }
   const index = ends.findIndex(end => time < end)
-  return { ...frames[Math.max(0, index)], index: Math.max(0, index), token: `${iteration}:${Math.max(0,index)}` }
+  return { ...frames[Math.max(0, index)], index: Math.max(0, index), token: `${iteration}:${Math.max(0,index)}`, finished }
 }
 export function cyclePose(cycle, seconds) {
   let scale = 1, alpha = 1
+  if(Array.isArray(cycle?.tracks)&&cycle.period>0){const time=cycle.loop===false?Math.min(cycle.period,Math.max(0,seconds)):Math.max(0,seconds)%cycle.period,out={scale:1,alpha:1,x:0,y:0,scaleX:1,scaleY:1,finished:cycle.loop===false&&seconds>=cycle.period};for(const t of cycle.tracks.slice(0,8192)){if(!['x','y','scaleX','scaleY'].includes(t.property)||!Number.isFinite(t.from)||!Number.isFinite(t.to)||!(t.seconds>0))continue;if(time<t.at)continue;const u=Math.min(1,(time-t.at)/t.seconds);out[t.property]=t.from+(t.to-t.from)*u}return out}
   const s = cycle?.scale
   if (s && s.rise > 0 && s.fall > 0 && s.max >= s.min) {
     const t = Math.max(0, seconds) % (s.rise + s.fall)
