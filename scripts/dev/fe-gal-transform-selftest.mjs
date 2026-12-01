@@ -119,8 +119,44 @@ try {
     tick(5000)
     const invisible = Number(layer.canvas.dataset.parts),
       fadeRaf = callbacks.size
+    clock = 6000
+    const channel = (from, to) => ({ from, to, seconds: 1, ease: 0 })
+    const depthMotion = {
+      key: 'depth',
+      projection: 'eris-depth',
+      from: [0, 0],
+      to: [25, 0],
+      seconds: 1,
+      channels: {
+        x: channel(0, 50),
+        y: channel(0, 0),
+        depth: channel(200, 300),
+        scaleX: channel(1, 1),
+        scaleY: channel(1, 1),
+        alpha: channel(1, 1),
+      },
+    }
+    await layer.set([{ ...spec, alpha: 1, x: 25, scaleX: 0.5, scaleY: 0.5, motion: depthMotion }], {
+      live: true,
+      reset: true,
+    })
+    const depthFirst = bounds()
+    tick(6500)
+    const depthMiddle = bounds()
+    layer.setPaused(true)
+    tick(7000)
+    const depthPaused = bounds()
+    layer.setPaused(false)
+    tick(7500)
+    const depthEnd = bounds(),
+      depthRaf = callbacks.size
     layer.destroy()
     return {
+      depthFirst,
+      depthMiddle,
+      depthPaused,
+      depthEnd,
+      depthRaf,
       first,
       middle,
       replaced,
@@ -155,6 +191,11 @@ try {
   assert.ok(result.alpha >= 120 && result.alpha <= 135)
   assert.equal(result.invisible, 0)
   assert.equal(result.fadeRaf, 0)
+  assert.equal(result.depthFirst.width, 90)
+  assert.ok(Math.abs(result.depthMiddle.width - 90 / Math.SQRT2) <= 1)
+  assert.deepEqual(result.depthPaused, result.depthMiddle)
+  assert.equal(result.depthEnd.width, 45)
+  assert.equal(result.depthRaf, 0)
   assert.deepEqual(errors, [])
   console.log(
     'PASS deterministic canvas pan/zoom pixels, same-clock diff, pause/resume, finite RAF stop, cycle composition and fade to zero',

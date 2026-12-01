@@ -360,6 +360,11 @@ export function scaleCommandTime(command, speed) {
     if (typeof command[key] === 'number' && command[key] > 0) { if (out === command) out = { ...command }; out[key] = command[key] / k }
   }
   for(const key of ['cgPlaceMotion','cgRotationMotion'])if(command[key]?.seconds>0){if(out===command)out={...command};out[key]={...command[key],seconds:command[key].seconds/k}}
+  if (command.motion?.projection === 'eris-depth') {
+    if (out === command) out = { ...command }
+    out.motion = { ...command.motion, seconds: command.motion.seconds / k,
+      channels: Object.fromEntries(Object.entries(command.motion.channels || {}).map(([name, channel]) => [name, { ...channel, seconds: channel.seconds / k }])) }
+  }
   return out
 }
 

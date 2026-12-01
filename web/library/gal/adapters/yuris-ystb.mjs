@@ -73,15 +73,19 @@ export function parse(text, ctx = {}, meta = {}) {
     stats = { messages: 0, raw: {}, unresolved: {}, warnings: [] }
   let pending = [],
     imageRequest = null,
+    primaryBackground = false,
     speaker = '',
     selected = 'BG',
     pc = meta.scene ? (d.labels?.find((l) => l.name === meta.scene)?.pc ?? -1) : 0,
     variables = { ...ctx.initialVariables, ...o.initialVariables }
   const state = new Map(),
     bodies = new Map(),
+    poses = new Map(),
     properties = {},
+    propertyMotions = {},
     stack = [],
     branches = []
+  let motionSequence = 0
   const emit = (c) => pending.push(c),
     finish = () => {
       if (pending.length) {
@@ -119,40 +123,93 @@ export function parse(text, ctx = {}, meta = {}) {
     emit(spec)
   }
   const removeLayer = (slot) => {
+    if (slot === 'BG' && primaryBackground) {
+      emit({ op: 'bgoff' })
+      primaryBackground = false
+    }
     emit({ op: 'overlayOff', slot: 'yuris:' + slot })
     emit({ op: 'overlayOff', prefix: 'yuris:' + slot + ':' })
     state.delete(slot)
     bodies.delete(slot)
+    poses.delete(slot)
   }
   const clearProperties = () => {
     for (const key of Object.keys(properties)) delete properties[key]
+    for (const key of Object.keys(propertyMotions)) delete propertyMotions[key]
     imageRequest = null
+  }
+  const project = (p) => {
+    // ERIS depth: camera distance 0/100/200 -> 400%/200%/100%.
+    const zoom = 4 * 2 ** (-p.depth / 100)
+    return { x: p.x * zoom, y: p.y * zoom, scaleX: p.scaleX * zoom, scaleY: p.scaleY * zoom, alpha: p.alpha }
+  }
+  const place = (slot, spec, placement) => {
+    const previous = poses.get(slot) || { x: 0, y: 0, depth: 200, scaleX: 1, scaleY: 1, alpha: 1 }
+    const next = { ...previous, ...placement },
+      timed = Object.keys(placement).some((k) => propertyMotions[k]?.seconds > 0)
+    const out = { ...spec, ...project(next) }
+    if (timed) {
+      const channels = Object.fromEntries(
+        Object.keys(previous).map((key) => {
+          const m = propertyMotions[key]
+          return [
+            key,
+            {
+              from: m?.seconds > 0 ? (m.from ?? previous[key]) : next[key],
+              to: next[key],
+              seconds: m?.seconds || 0,
+              ease: m?.ease || 0,
+            },
+          ]
+        }),
+      )
+      const start = project(Object.fromEntries(Object.entries(channels).map(([k, v]) => [k, v.from])))
+      out.motion = {
+        key: `yuris:${d.name || d.id}:${motionSequence++}`,
+        projection: 'eris-depth',
+        channels,
+        from: [start.x, start.y],
+        to: [out.x, out.y],
+        fromScale: [start.scaleX, start.scaleY],
+        toScale: [out.scaleX, out.scaleY],
+        fromAlpha: start.alpha,
+        toAlpha: out.alpha,
+        seconds: Math.max(...Object.values(channels).map((c) => c.seconds)),
+      }
+    } else if (Object.keys(placement).length) out.motion = null
+    poses.set(slot, next)
+    return out
   }
   const layer = (slot, file, kind, placement = {}) => {
     const src = find(file, o.imageExts)
     if (!src) return
+    if (slot === 'BG' && primaryBackground) {
+      emit({ op: 'bgoff' })
+      primaryBackground = false
+    }
     const previous = state.get(slot),
-      spec = {
-        ...previous,
-        op: 'overlay',
-        slot: 'yuris:' + slot,
-        src,
-        stage,
-        fit: 'none',
-        ...(() => {
-          const origins = ctx.imageOrigins || {},
-            key = Object.keys(origins)
-              .filter((k) => file === k || file.startsWith(k + '_'))
-              .sort((a, b) => b.length - a.length)[0]
-          return { origin: key ? origins[key] : undefined }
-        })(),
-        x: previous?.x ?? 0,
-        y: previous?.y ?? 0,
-        z: previous?.z ?? (kind === 'stand' ? 10 + state.size : 1),
-        ...placement,
-        kind,
-        cg: kind === 'cg',
-      }
+      spec = place(
+        slot,
+        {
+          ...previous,
+          op: 'overlay',
+          slot: 'yuris:' + slot,
+          src,
+          stage,
+          fit: 'none',
+          ...(() => {
+            const origins = ctx.imageOrigins || {},
+              key = Object.keys(origins)
+                .filter((k) => file === k || file.startsWith(k + '_'))
+                .sort((a, b) => b.length - a.length)[0]
+            return { origin: key ? origins[key] : undefined }
+          })(),
+          z: previous?.z ?? (kind === 'stand' ? 10 + state.size : 1),
+          kind,
+          cg: kind === 'cg',
+        },
+        placement,
+      )
     // E-ris registers the body with SPC.DEF.SET. The longer expression name
     // names a separate transparent overlay, not a complete standing portrait.
     const base =
@@ -266,7 +323,7 @@ export function parse(text, ctx = {}, meta = {}) {
           const scope = { ...variables }
           for (const [key, value] of Object.entries(args)) {
             const m = /^P(INT|FLT|STR)(\d*)$/.exec(key)
-            if (m) scope[(m[1] === 'STR' ? '36:55' : '64:53') + '[' + (m[2] || '1') + ']'] = value
+            if (m) scope[{ STR: '36:55', INT: '64:53', FLT: '64:54' }[m[1]] + '[' + (m[2] || '1') + ']'] = value
           }
           const mapped = Object.fromEntries(wrapper[0].args.map((a) => [a.name, yurisExpr(a.hex, scope)]))
           for (const assignment of wrapper.slice(1)) {
@@ -294,15 +351,19 @@ export function parse(text, ctx = {}, meta = {}) {
       }
       if (o.runtime === 'eris' && ['MAC.BG', 'MAC.EV'].includes(label)) {
         const f = v(1)
-        // The native scene macro replaces scene surfaces, including temporary
-        // CG/zoom layers. Keep character slots independent of this operation.
-        for (const [slot, spec] of state) if (spec.kind === 'bg' || spec.kind === 'cg') removeLayer(slot)
+        // Native MAC.BG / MAC.EV finish with DELALL keeping only BG.
+        // This includes portraits and their separately registered bodies.
+        for (const slot of state.keys()) removeLayer(slot)
         clearProperties()
         if (typeof f === 'string' && /black|white/i.test(f) && !find(f, o.imageExts)) {
           emit({ op: 'bg', color: /white/i.test(f) ? [255, 255, 255] : [0, 0, 0] })
+          primaryBackground = true
         } else if (f) {
           const src = find(f, o.imageExts)
-          if (src) emit({ op: 'bg', src, cg: label === 'MAC.EV' })
+          if (src) {
+            emit({ op: 'bg', src, cg: label === 'MAC.EV' })
+            primaryBackground = true
+          }
         }
       } else if (o.runtime === 'eris' && label === 'es.SND') {
         const mode = Number(v(1)),
@@ -319,10 +380,14 @@ export function parse(text, ctx = {}, meta = {}) {
         })
       } else if (o.runtime === 'eris' && label === 'es.STEXEC') {
         selected = String(v(1) || 'character')
+        if (v(2) === '') {
+          removeLayer(selected)
+          clearProperties()
+          continue
+        }
         // TIME is argument 3; X/Y/Z are optional arguments 4/5/6. Omitting
         // them on a new expression keeps the sprite's current placement.
         const placement = { ...properties }
-        clearProperties()
         for (const [n, key] of [
           [4, 'x'],
           [5, 'y'],
@@ -330,6 +395,7 @@ export function parse(text, ctx = {}, meta = {}) {
         ])
           if (Number.isFinite(v(n))) placement[key] = v(n)
         layer(selected, v(2), 'stand', placement)
+        clearProperties()
       } else if (o.runtime === 'eris' && label === 'es.SP.SET.SET') {
         selected = String(v(1) || 'BG')
         // SP property setters build a transaction; SET.SET chooses its target.
@@ -340,7 +406,7 @@ export function parse(text, ctx = {}, meta = {}) {
           const kind = /^char/i.test(selected) ? 'stand' : /^BG(?:F)?$/i.test(selected) ? 'bg' : 'cg'
           layer(selected, imageRequest.file, kind, properties)
         } else if (old && Object.keys(properties).length) {
-          const spec = { ...old, ...properties }
+          const spec = place(selected, old, properties)
           state.set(selected, spec)
           emitLayer(selected, spec)
         }
@@ -353,15 +419,40 @@ export function parse(text, ctx = {}, meta = {}) {
       } else if (o.runtime === 'eris' && label === 'es.SP.DELALL.SET') {
         const keep = new Set([v(1), v(2), v(3), v(4)].filter((x) => typeof x === 'string' && x))
         for (const slot of state.keys()) if (!keep.has(slot)) removeLayer(slot)
+        if (primaryBackground && !keep.has('BG')) removeLayer('BG')
       } else if (o.runtime === 'eris' && /^es\.SP\.(X|Y|A|Z|BX|BY)\.SET$/.test(label)) {
         const k = label.split('.')[2],
           value = v(2)
         if (Number.isFinite(value)) {
-          properties[{ X: 'x', Y: 'y', A: 'alpha', Z: 'z', BX: 'scaleX', BY: 'scaleY' }[k]] =
-            k === 'A' ? Math.max(0, Math.min(1, value / 256)) : k === 'BX' || k === 'BY' ? value / 100 : value
+          const key = { X: 'x', Y: 'y', A: 'alpha', Z: 'depth', BX: 'scaleX', BY: 'scaleY' }[k]
+          const convert = (n) =>
+            k === 'A' ? Math.max(0, Math.min(1, n / 256)) : k === 'BX' || k === 'BY' ? n / 100 : n
+          properties[key] = convert(value)
+          let from
+          const first = c.args.find((a) => /^P(?:INT|FLT|STR)$/.test(a.name))
+          if (first) {
+            try {
+              const value = yurisExpr(first.hex)
+              if (Number.isFinite(value)) from = convert(value)
+            } catch {
+              if (Number(v(3)) > 0) raw(c, 'motion-start-from-current')
+            }
+          }
+          propertyMotions[key] = {
+            from,
+            seconds: Math.min(120, Math.max(0, Number(v(3)) || 0) / 1000),
+            ease: Number(v(4)) || 0,
+          }
+          if (propertyMotions[key].seconds > 0) {
+            if (Number.isFinite(v(5)) && v(5) !== 1) raw(c, 'motion-repeat:' + v(5))
+            if (Number.isFinite(v(4)) && ![0, 1, 2, 3, 4].includes(v(4))) raw(c, 'motion-easing:' + v(4))
+          }
         } else raw(c, 'dynamic-layer-property')
       } else if (o.runtime === 'eris' && label === 'es.WA.SET') {
         emit({ op: 'wait', seconds: Math.min(o.maxWait, Math.max(0, Number(v(1)) || 0) / 1000) })
+      } else if (o.runtime === 'eris' && label === 'es.SP.WA.SET') {
+        const seconds = state.get(String(v(1) || selected))?.motion?.seconds || 0
+        if (seconds > 0) emit({ op: 'wait', seconds: Math.min(o.maxWait, seconds) })
       } else if (d.labels?.some((l) => l.name === label && l.script === d.id)) {
         const target = d.labels.find((l) => l.name === label && l.script === d.id)
         if (c.name === 'GOSUB') stack.push(pc)

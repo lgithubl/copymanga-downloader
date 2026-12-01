@@ -2,6 +2,23 @@
 export function transformPose(motion, seconds) {
   const m = motion
   if (!m) return null
+  if (m.projection === 'eris-depth' && m.channels) {
+    const pose = {}
+    let moving = false
+    for (const key of ['x', 'y', 'depth', 'scaleX', 'scaleY', 'alpha']) {
+      const c = m.channels[key]
+      if (!c || ![c.from, c.to, c.seconds].every(Number.isFinite)) return null
+      const elapsed = seconds - Math.max(0, Number(m.delay) || 0)
+      const p = m.done ? 1 : c.seconds > 0 ? Math.max(0, Math.min(1, elapsed / c.seconds)) : 1
+      // Preserve the native acceleration direction; curves are approximations
+      // of the documented fast/slow modes, not the proprietary MATH3D runtime.
+      const eased = c.ease === 1 ? 1 - (1 - p) ** 2 : c.ease === 2 ? p * p : c.ease === 3 ? p * p * (3 - 2 * p) : c.ease === 4 ? (p < .5 ? Math.sqrt(p * .5) : 1 - Math.sqrt((1 - p) * .5)) : p
+      pose[key] = c.from + (c.to - c.from) * eased
+      moving ||= p < 1
+    }
+    const zoom = 4 * 2 ** (-pose.depth / 100)
+    return { x: pose.x * zoom, y: pose.y * zoom, scaleX: pose.scaleX * zoom, scaleY: pose.scaleY * zoom, alpha: pose.alpha, moving }
+  }
   const delay = Math.max(0, Number(m.delay) || 0)
   const p = m.done ? 1 : m.seconds > 0 ? Math.max(0, Math.min(1, (seconds - delay) / m.seconds)) : seconds >= delay ? 1 : 0
   const value = (a, b) => a + (b - a) * p
