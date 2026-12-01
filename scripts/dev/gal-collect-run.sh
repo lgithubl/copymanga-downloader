@@ -110,7 +110,7 @@ set -uo pipefail
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
-VERSION="3.33"
+VERSION="3.34"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec02-proof$'
@@ -2072,7 +2072,7 @@ def nov29_detail_files(items,label):
 
 def dec02_proof_files(items,label):
     lookup={e.rel.replace('\\','/').casefold():e for e in items};report={'game':label,'sourceReadOnly':True,'files':[]};used=0
-    for row in ([{'source': 'res/res2001.grp', 'sourceBytes': 198231496, 'offset': 0, 'bytes': 74844}, {'source': 'res/res2001.grp', 'sourceBytes': 198231496, 'offset': 55587764, 'bytes': 17959}, {'source': 'res/res2001.grp', 'sourceBytes': 198231496, 'offset': 55605723, 'bytes': 38234}, {'source': 'res/g/ch/00040000/00040000P000.gyu', 'sourceBytes': 2561147, 'offset': 0, 'bytes': 2561147}, {'source': 'res/g/ch/00040000/00040000F.gyu', 'sourceBytes': 214446, 'offset': 0, 'bytes': 214446}, {'source': 'res/c/replay1.rnf', 'sourceBytes': 380, 'offset': 0, 'bytes': 380}] if label=='straysheep1' else []):
+    for row in ([{'source': 'res/res2001.grp', 'sourceBytes': 198260736, 'offset': 0, 'bytes': 74844}, {'source': 'res/res2001.grp', 'sourceBytes': 198260736, 'offset': 55587764, 'bytes': 17959}, {'source': 'res/res2001.grp', 'sourceBytes': 198260736, 'offset': 55605723, 'bytes': 38234}, {'source': 'res/g/ch/00040000/00040000P000.gyu', 'sourceBytes': 2561147, 'offset': 0, 'bytes': 2561147}, {'source': 'res/g/ch/00040000/00040000F.gyu', 'sourceBytes': 214446, 'offset': 0, 'bytes': 214446}, {'source': 'res/c/replay1.rnf', 'sourceBytes': 380, 'offset': 0, 'bytes': 380}] if label=='straysheep1' else []):
         e=lookup.get(row['source'].casefold())
         if not e or e.size!=row['sourceBytes']or row['offset']<0 or row['offset']+row['bytes']>e.size:raise RuntimeError('Proof source version/bounds mismatch')
         with open(e.path,'rb')as f:f.seek(row['offset']);data=f.read(row['bytes'])
