@@ -18,7 +18,7 @@
 // 叠加层（overlay 指令）在 createOverlayLayer：静态图 / 矩形，见该函数上面的注释。
 import { atlasFrames, framePlacement, parsePlist, resolveAtlasFrames } from '/gal-atlas.js'
 import { easeOf } from '/gal-engine.js'
-import { animationFrame, cyclePose } from '/gal-overlay-animation.js'
+import { animationFrame, cyclePose, transformPose } from '/gal-overlay-animation.js'
 
 const DESIGN_W = 1920
 const DESIGN_H = 1080
@@ -297,9 +297,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
   const seenFrames = new Map(), effectAudio = new Set();let heldAnimationImages=new Set()
   let paused = !animated, pausedAt = 0
   const pose = (m, now) => {
-    if (!m) return null
-    const p = m.done ? 1 : m.seconds > 0 ? Math.max(0, Math.min(1, ((now - m.at) / 1000 - m.delay) / m.seconds)) : now >= m.at + m.delay * 1000 ? 1 : 0
-    return { x: m.from[0] + (m.to[0] - m.from[0]) * p, y: m.from[1] + (m.to[1] - m.from[1]) * p, moving: p < 1 }
+    return m ? transformPose(m, (now - m.at) / 1000) : null
   }
 
   // Multiply RGB while preserving original transparency; keep at most four variants per image.
@@ -364,14 +362,14 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     let count = 0
     let moving = false
     for (const item of drawn) {
-      const at = pose(motions.get(String(item.spec.slot)), now)
-      if (at?.moving) moving = true
-      let paintItem = at ? { ...item, spec: { ...item.spec, x: at.x, y: at.y } } : item
+      const at = pose(motions.get(String(item.spec.slot)), paused ? pausedAt : now)
+      if (at?.moving && !paused && animated) moving = true
+      let paintItem = at ? { ...item, spec: { ...item.spec, ...at } } : item
       const a = item.spec.animation, c = item.spec.cycle, clock = clocks.get(String(a?.key || c?.key || item.spec.slot)), cycleClock=clocks.get(String(c?.key||item.spec.slot))
       if (clock != null && (a || c)) {
         const time = ((paused ? pausedAt : now) - clock) / 1000
         const frame = animationFrame(a, time), pose = cyclePose(c,cycleClock==null?time:((paused?pausedAt:now)-cycleClock)/1000),frameSpec={...paintItem.spec,...(frame?.placement||{})}
-        paintItem = {...paintItem, img: frame ? item.frames?.get(frame.src) : item.img, spec: {...frameSpec, x:num(frameSpec.x)+(pose.x||0),y:num(frameSpec.y)+(pose.y||0),pixelated: frame?.pixelated ?? item.spec.pixelated, scaleX: num(item.spec.scaleX,1)*pose.scale*(pose.scaleX??1), scaleY: num(item.spec.scaleY,1)*pose.scale*(pose.scaleY??1), alpha: clamp01(item.spec.alpha)*pose.alpha}}
+        paintItem = {...paintItem, img: frame ? item.frames?.get(frame.src) : item.img, spec: {...frameSpec, x:num(frameSpec.x)+(pose.x||0),y:num(frameSpec.y)+(pose.y||0),pixelated: frame?.pixelated ?? item.spec.pixelated, scaleX: num(frameSpec.scaleX,1)*pose.scale*(pose.scaleX??1), scaleY: num(frameSpec.scaleY,1)*pose.scale*(pose.scaleY??1), alpha: clamp01(frameSpec.alpha)*pose.alpha}}
         if (frame) {
           canvas.dataset.animationFrame = String(frame.index)
           const key=String(item.spec.slot),token=String(a.key)+':'+frame.token,old=seenFrames.get(key)
@@ -390,7 +388,13 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     const mine = ++seq
     cancelAnimationFrame(frameRaf)
     frameRaf = 0
-    const specs = (Array.isArray(overlays) ? overlays : []).filter((o) => o && typeof o === 'object' && (o.src || o.rect || o.color) && clamp01(o.alpha) > 0 && num(o.scaleX, 1) > 0 && num(o.scaleY, 1) > 0)   // 隐藏的（alpha / scale <= 0）不加载
+    const specs = (Array.isArray(overlays) ? overlays : []).filter((o) => {
+      if (!o || typeof o !== 'object' || !(o.src || o.rect || o.color)) return false
+      const m = live && animated ? o.motion : null
+      return (clamp01(o.alpha) > 0 || Number(m?.fromAlpha) > 0) &&
+        (num(o.scaleX, 1) > 0 || Number(m?.fromScale?.[0]) > 0) &&
+        (num(o.scaleY, 1) > 0 || Number(m?.fromScale?.[1]) > 0)
+    }) // Hidden final poses still need their source image while fading/scaling out.
     const images = await Promise.all(specs.map((spec) => (spec.src ? shared.image(String(spec.src)) : null)))
     const animationImages = await Promise.all(specs.map(async spec => {
       const names = [...new Set((spec.animation?.frames || []).slice(0,10000).map(f => f.src).filter(Boolean))]
@@ -409,9 +413,11 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       if (!m || typeof m.key !== 'string' || !Array.isArray(m.from) || !Array.isArray(m.to) || m.from.length !== 2 || m.to.length !== 2 || ![...m.from, ...m.to].every(Number.isFinite)) { motions.delete(key); continue }
       keep.add(key)
       if (old?.key === m.key) continue // Repaint/next sentence must not restart a long pan.
-      const prev = previous.get(key), current = old && prev?.spec.src === spec.src ? pose(old, now) : null
-      motions.set(key, { key: m.key, from: current ? [current.x, current.y] : [...m.from], to: [...m.to],
-        seconds: Math.max(0, Math.min(120, num(m.seconds))), delay: Math.max(0, Math.min(120, num(m.delay))), at: now, done: !live })
+      const prev = previous.get(key), current = old && prev?.spec.src === spec.src ? pose(old, paused ? pausedAt : now) : null
+      motions.set(key, { ...m, key: m.key, from: current ? [current.x, current.y] : [...m.from], to: [...m.to],
+        ...(current && Array.isArray(m.fromScale) && Number.isFinite(current.scaleX) && Number.isFinite(current.scaleY) ? { fromScale: [current.scaleX, current.scaleY] } : {}),
+        ...(current && Number.isFinite(m.fromAlpha) && Number.isFinite(current.alpha) ? { fromAlpha: current.alpha } : {}),
+        seconds: Math.max(0, Math.min(120, num(m.seconds))), delay: Math.max(0, Math.min(120, num(m.delay))), at: paused ? pausedAt : now, done: !live })
     }
     for (const key of motions.keys()) if (!keep.has(key)) motions.delete(key)
     drawn = specs.map((spec, i) => ({ spec, geo: geometry(spec.stage), img: images[i], frames: animationImages[i] })).filter((item) => !item.spec.src || item.img)
@@ -426,7 +432,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     if (value===paused) return
     const now=performance.now()
     if(value) pausedAt=now
-    else for(const [key,at]of clocks) clocks.set(key,at+now-pausedAt)
+    else {for(const [key,at]of clocks) clocks.set(key,at+now-pausedAt); for(const m of motions.values())m.at+=now-pausedAt}
     paused=value; for(const audio of effectAudio) { if(value)audio.pause();else audio.play().catch(()=>{}) }
     cancelAnimationFrame(frameRaf);paint(now)
   }

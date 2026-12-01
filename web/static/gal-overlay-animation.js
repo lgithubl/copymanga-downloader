@@ -1,4 +1,18 @@
 // Declarative timelines only: no game JS is executed. Time is seconds.
+export function transformPose(motion, seconds) {
+  const m = motion
+  if (!m) return null
+  const delay = Math.max(0, Number(m.delay) || 0)
+  const p = m.done ? 1 : m.seconds > 0 ? Math.max(0, Math.min(1, (seconds - delay) / m.seconds)) : seconds >= delay ? 1 : 0
+  const value = (a, b) => a + (b - a) * p
+  const pose = { x: value(m.from[0], m.to[0]), y: value(m.from[1], m.to[1]) }
+  if ([m.fromScale, m.toScale].every(v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite))) {
+    pose.scaleX = value(m.fromScale[0], m.toScale[0])
+    pose.scaleY = value(m.fromScale[1], m.toScale[1])
+  }
+  if (Number.isFinite(m.fromAlpha) && Number.isFinite(m.toAlpha)) pose.alpha = value(m.fromAlpha, m.toAlpha)
+  return { ...pose, moving: p < 1 }
+}
 export function animationFrame(animation, seconds) {
   const frames = animation?.frames
   if (!Array.isArray(frames) || !frames.length || frames.length > 10000) return null

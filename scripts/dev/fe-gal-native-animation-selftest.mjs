@@ -123,6 +123,25 @@ try {
   assert.ok(snapshot.length > 1000)
   await writeFile(output + '/frame-0.png', Buffer.from(first.png.split(',')[1], 'base64'))
   await writeFile(output + '/frame-1.png', Buffer.from(second.png.split(',')[1], 'base64'))
+  if (fixture.stopScene) {
+    const stopped = stateAt(fixture.stopScene, 0)
+    await page.evaluate(async (overlays) => {
+      layer.setPaused(false)
+      await layer.set(overlays, { live: true })
+    }, stopped.overlays)
+    // A later snapshot can contain an earlier finite zoom as well as the loop
+    // stop. Let that finite transform settle; only the loop must stay stopped.
+    await page.waitForTimeout(
+      Math.min(5000, Math.max(0, ...stopped.overlays.map((o) => Number(o.motion?.seconds) || 0)) * 1000 + 100),
+    )
+    const png = await page.evaluate(() => layer.canvas.toDataURL('image/png'))
+    await page.waitForTimeout(250)
+    assert.ok(
+      (await page.evaluate(() => layer.canvas.toDataURL('image/png'))) === png,
+      'native stop keeps original image pixels stable',
+    )
+    await page.screenshot({ path: output + '/native-stopped.png' })
+  }
   const released = await page.evaluate(async () => {
     await layer.set([])
     let released = true
@@ -146,6 +165,7 @@ try {
         visibleParts: [first.parts, second.parts],
         pixelsChanged: true,
         pauseVerified: true,
+        ...(fixture.stopScene ? { nativeStopVerified: true } : {}),
         errors,
         misses,
       },

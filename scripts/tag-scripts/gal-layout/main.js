@@ -104,6 +104,7 @@ export const ADAPTER_RULES = {
   "initialVariables": {}
 },
 "nekosdk::advscript2":{
+  "fps": 60,
   "resDir": "arc/res",
   "scriptDir": "arc/script",
   "stage": [

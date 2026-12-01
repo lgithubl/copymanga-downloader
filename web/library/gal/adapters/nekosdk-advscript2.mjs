@@ -8,6 +8,7 @@ export const DEFAULT_OPTIONS = {
   resDir: 'arc/res',
   scriptDir: 'arc/script',
   stage: [1920, 1080],
+  fps: 60,
   maxNodes: 100000,
   maxWait: 5,
   imageExts: ['png', 'bmp'],
@@ -157,18 +158,26 @@ export function parse(text, ctx = {}, meta = {}) {
         }
         const key = u[7] || 0,
           kind = /(?:^|[/\\])cg[/\\]/i.test(s[1]) ? 'cg' : /(?:^|[/\\])bg[/\\]/i.test(s[1]) ? 'bg' : 'stand'
-        const spec = {
-          op: 'overlay',
-          slot: 'neko:image:' + key,
-          src,
-          kind,
-          cg: kind === 'cg',
-          stage: o.stage,
-          fit: 'none',
-          x: u[5] || 0,
-          y: u[6] || 0,
-          z: key,
+        const old = sprites.get(key)
+        if (n.op === 23 && !old) {
+          raw(n, 'difference-before-load')
+          break
         }
+        const spec =
+          n.op === 23
+            ? { ...old, src }
+            : {
+                op: 'overlay',
+                slot: 'neko:image:' + key,
+                src,
+                kind,
+                cg: kind === 'cg',
+                stage: o.stage,
+                fit: 'none',
+                x: u[5] || 0,
+                y: u[6] || 0,
+                z: key,
+              }
         sprites.set(key, spec)
         emit(spec)
         break
@@ -190,6 +199,7 @@ export function parse(text, ctx = {}, meta = {}) {
           break
         }
         const spec = { ...old }
+        spec.motion = null
         if (n.op === 18 || u[20]) {
           spec.x = u[5]
           spec.y = u[6]
@@ -199,9 +209,22 @@ export function parse(text, ctx = {}, meta = {}) {
           spec.scaleY = u[9] / 1000
         }
         if (n.op === 18 || u[23]) spec.alpha = u[19] / 256
+        if (n.op === 25) {
+          const seconds = u[29] / (Number(o.fps) || 60)
+          if (seconds > 0 && seconds <= 120) {
+            spec.motion = {
+              key: 'neko:ex:' + d.name + ':' + n.id + ':' + steps.length,
+              from: [Number(old.x) || 0, Number(old.y) || 0],
+              to: [Number(spec.x) || 0, Number(spec.y) || 0],
+              seconds,
+              ...(u[21] ? { fromScale: [old.scaleX ?? 1, old.scaleY ?? 1], toScale: [spec.scaleX, spec.scaleY] } : {}),
+              ...(u[23] ? { fromAlpha: old.alpha ?? 1, toAlpha: spec.alpha } : {}),
+            }
+          } else if (u[29]) raw(n, 'transform-ex-duration')
+          if (u[22]) raw(n, 'transform-ex-rotation')
+        }
         sprites.set(key, spec)
         emit(spec)
-        if (n.op === 25) raw(n, 'transform-ex-timing')
         break
       }
       case 20: {
@@ -213,8 +236,18 @@ export function parse(text, ctx = {}, meta = {}) {
         }
         break
       }
-      case 26:
-        break // cancels an in-progress EX interpolation; final pose retained
+      case 26: {
+        const old = sprites.get(u[4])
+        if (old?.motion) {
+          // Keep a diagnosable terminal pose until native mid-frame freeze is
+          // supported, rather than continuing an explicitly cancelled pan.
+          const spec = { ...old, motion: null }
+          sprites.set(u[4], spec)
+          emit(spec)
+          raw(n, 'transform-ex-cancel-terminal-pose')
+        }
+        break
+      }
       case 9:
         break // commit already accumulated native layer updates at next text
       case 3:
