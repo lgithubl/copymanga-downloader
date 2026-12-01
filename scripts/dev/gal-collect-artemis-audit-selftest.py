@@ -14,3 +14,9 @@ parts=list(scope['artemis_audit_files'](items,'amakano3'));report=json.loads(par
 for row in report['files']:
  raw=pathlib.Path(next(e.path for e in items if e.rel==row['source'])).read_bytes()[row['offset']:row['offset']+row['bytes']];assert hashlib.sha256(raw).hexdigest()==row['sha256']
 print('PASS exact Artemis routing, valid index/target script capture, non-pf8 evidence and read-only hashes')
+
+main=next(n for n in a.body if isinstance(n,ast.FunctionDef)and n.name=='main')
+assignment=next(n for n in ast.walk(main)if isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id=='new_games'for t in n.targets))
+exec(compile(ast.Module(body=[assignment],type_ignores=[]),'routing','exec'),scope)
+assert scope['new_games']is True
+print('PASS top-level new-games dispatch includes Artemis audit mode')
