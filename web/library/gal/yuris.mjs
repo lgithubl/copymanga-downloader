@@ -69,12 +69,15 @@ const mode = (vals) => {
   for (const v of vals) m.set(v, (m.get(v) || 0) + 1)
   return [...m].sort((a, b) => b[1] - a[1])[0]?.[0] || 0
 }
-export function guessYurisKey(b, defs, labelNames = []) {
+export function yurisKeyCandidates(b, defs, labelNames = []) {
+  if (b.length < 32 || b.toString('ascii', 0, 4) !== 'YSTB') throw Error('Missing YSTB key sample')
   const count = b.readUInt32LE(8),
     cs = b.readUInt32LE(12),
     as = b.readUInt32LE(16),
     es = b.readUInt32LE(20)
-  if (!count || !as) return [0, 0, 0, 0]
+  if (!count || !as) return [] // An empty program cannot establish an archive key.
+  if (count > 500000 || cs !== count * 4 || as % 12 || 32 + cs + as + es > b.length)
+    throw Error('Invalid YU-RIS key sample sections')
   const a = b.subarray(32 + cs, 32 + cs + as)
   const key = [
     mode(Array.from({ length: as / 12 }, (_, i) => a[i * 12 + 8])),
@@ -129,14 +132,28 @@ export function guessYurisKey(b, defs, labelNames = []) {
     }
     return calls > 0
   }
-  if (valid([0, 0, 0, 0])) return [0, 0, 0, 0]
+  if (valid([0, 0, 0, 0])) return [[0, 0, 0, 0]]
   const candidates = []
   for (let a0 = 0; a0 < 256; a0++) {
     const k = [a0, key[1], key[2], key[3]]
     if (valid(k)) candidates.push(k)
   }
+  return candidates
+}
+export function guessYurisKey(b, defs, labelNames = []) {
+  const candidates = yurisKeyCandidates(b, defs, labelNames)
+  if (!b.readUInt32LE(8) || !b.readUInt32LE(16)) return [0, 0, 0, 0]
   if (candidates.length !== 1) throw Error(`YU-RIS XOR key ambiguous (${candidates.length}); provide a verified key`)
   return candidates[0]
+}
+
+export function intersectYurisKeys(current, next) {
+  if (!next.length) throw Error('YU-RIS key sample has no structurally valid candidates')
+  if (current === null) return next
+  const allowed = new Set(next.map((k) => k.join(',')))
+  const common = current.filter((k) => allowed.has(k.join(',')))
+  if (!common.length) throw Error('YU-RIS script key samples disagree')
+  return common
 }
 export function decodeYurisScript(b, defs, { name = '', id = 0, key, labels = [] } = {}) {
   if (b.toString('ascii', 0, 4) !== 'YSTB' || b.readUInt32LE(4) < 300) throw Error('Only YSTB >=300 supported')

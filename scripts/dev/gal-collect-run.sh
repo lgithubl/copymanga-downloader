@@ -109,7 +109,7 @@ set -uo pipefail
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.20"
+VERSION="3.21"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:yuris-audit$'
@@ -1918,6 +1918,11 @@ def yuris_audit_files(items,label):
         elif re.search(r'(?:^|/)(?:ysc|yscfg|yst_list|ysl|ysv)\.ybn$',rel,re.I) or re.search(r'(?:^|/)06_002h\.(?:yuris|ybn|txt)$',rel,re.I) or re.search(r'(?:^|/)(?:native-catalog|\.stamp|\.unity-stamp)\.json$',rel,re.I):
             if e.size<=4*MB and used+e.size<=19*MB:yield part(e,0,e.size,'runtime-or-script')
             else:report['omitted'].append({'source':rel,'sourceBytes':e.size,'reason':'Runtime file exceeds audit budget'})
+    media_plan = {'karakoiinvitation': [{'source': 'pac/cg.ypf', 'sourceBytes': 1946072663, 'offset': 920718269, 'bytes': 979236, 'resource': 'cg/ev/cg_b09aa.png'}], 'secretdrawing': [{'source': 'pac/cg.ypf', 'sourceBytes': 1212162810, 'offset': 197489351, 'bytes': 929643, 'resource': 'cg/ev/ev_siz09a.png'}, {'source': 'pac/voice.ypf', 'sourceBytes': 201644069, 'offset': 51155446, 'bytes': 51676, 'resource': 'voice/siz/fem_siz_00797.ogg'}], 'amanee': [{'source': 'pac/cg.ypf', 'sourceBytes': 1625337243, 'offset': 203488938, 'bytes': 1440048, 'resource': 'cg/ev/cg09_amane_a.png'}]}
+    for wanted in media_plan.get(label,[]):
+        e=next((e for e in items if e.rel.replace('\\','/').casefold()==wanted['source'].casefold()),None)
+        if not e or e.size!=wanted['sourceBytes']:raise RuntimeError('YU-RIS media source version mismatch '+wanted['source'])
+        yield part(e,wanted['offset'],wanted['bytes'],'original-media')
     report['sampleBytes']=used
     yield '__yuris_audit/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 

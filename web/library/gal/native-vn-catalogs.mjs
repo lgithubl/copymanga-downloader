@@ -31,6 +31,30 @@ export function yurisReplayRows(programs, labels) {
     }
   return replay
 }
+// Only straight-line forwarding macros are safe to collapse. Complex game
+// functions retain their unsupported-call diagnostics instead of being guessed.
+export function yurisForwarders(programs, labels) {
+  const out = {}
+  for (const label of labels) {
+    const program = programs.find((p) => p.id === label.script)
+    if (!program) continue
+    const body = program.commands.slice(label.pc, label.pc + 16)
+    const stop = body.findIndex((c) => c.name === 'RETURN')
+    if (stop < 1) continue
+    const commands = body.slice(0, stop)
+    if (commands[0].name !== 'GOSUB' || commands.slice(1).some((c) => c.name !== 'LET')) continue
+    let target
+    try {
+      target = yurisExpr(commands[0].args.find((a) => a.name === '#').hex)
+    } catch {
+      continue
+    }
+    if (!['MAC.EV', 'MAC.BG', 'es.STEXEC', 'es.SND'].includes(target) || label.name === target) continue
+    if (labels.some((l) => l.script === label.script && l.pc > label.pc && l.pc <= label.pc + stop)) continue
+    out[label.name] = commands
+  }
+  return out
+}
 export async function nekoNativeCatalog(file) {
   const dir = path.dirname(file),
     names = await readdir(dir),

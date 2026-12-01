@@ -1,5 +1,5 @@
 import { indexBssImage } from './bishop-animation.mjs'
-import { yurisReplayRows, yurisImageDefinitions, nekoNativeCatalog } from './native-vn-catalogs.mjs'
+import { yurisReplayRows, yurisForwarders, yurisImageDefinitions, nekoNativeCatalog } from './native-vn-catalogs.mjs'
 import path from 'node:path'
 import { open, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { readNativeIndex, readNativeEntry, nativePath } from './native-vn-archives.mjs'
@@ -10,7 +10,8 @@ import {
   yurisScriptNames,
   yurisLabels,
   decodeYurisScript,
-  guessYurisKey,
+  yurisKeyCandidates,
+  intersectYurisKeys,
   yurisVariables,
 } from './yuris.mjs'
 import { bsgMetadata, bsgPng } from './bishop-graphics.mjs'
@@ -61,17 +62,28 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
       initialVariables: yurisVariables(await read('ysv')),
       stage: [config.readUInt32LE(16), config.readUInt32LE(20)],
     }
-    const candidate = entries.find(
+    const candidates = entries.filter(
       (e) =>
         /yst\d+\.ybn$/i.test(e.name) &&
         names.find((n) => n.id === Number(/yst(\d+)\.ybn$/i.exec(e.name)?.[1]) && /\/story\//i.test(n.name)),
     )
-    if (candidate)
-      key = guessYurisKey(
-        await readNativeEntry(file, candidate),
-        defs,
-        labels.map((l) => l.name),
-      )
+    let common = null,
+      sampleBytes = 0
+    const samples = [],
+      labelNames = labels.map((l) => l.name)
+    for (const candidate of candidates.slice(0, 16)) {
+      const bytes = await readNativeEntry(file, candidate)
+      sampleBytes += bytes.length
+      if (sampleBytes > 32 * 1024 * 1024) throw Error('YU-RIS key sample byte limit exceeded')
+      if (bytes.length < 32 || !bytes.readUInt32LE(8) || !bytes.readUInt32LE(16)) continue
+      common = intersectYurisKeys(common, yurisKeyCandidates(bytes, defs, labelNames))
+      samples.push(candidate.name)
+      if (common.length === 1 && samples.length >= 2) break
+    }
+    if (common?.length !== 1)
+      throw Error(`YU-RIS XOR key ambiguous (${common?.length || 0}) after ${samples.length} script samples`)
+    key = common[0]
+    result.keySamples = samples
   }
   const metadata = { format: cfg.format === 'ypf' ? 'yuris-catalog/1' : 'nekosdk-catalog/1', programs: [], replay: [] }
   let nekoCatalog = null
@@ -81,11 +93,12 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
     for (const e of entries.filter((e) => /yst\d+\.ybn$/i.test(e.name))) {
       const id = Number(/yst(\d+)\.ybn$/i.exec(e.name)[1]),
         source = tables.names.find((n) => n.id === id)
-      if (!source || !/\/userdefine\//i.test(source.name)) continue
+      if (!source || !/\/(?:userdefine|userscript\/macro)\//i.test(source.name)) continue
       definitions.push(
         decodeYurisScript(await readNativeEntry(file, e), tables.defs, { id, key, labels: tables.labels }),
       )
     }
+    metadata.forwarders = yurisForwarders(definitions, tables.labels)
     metadata.replay = yurisReplayRows(definitions, tables.labels)
     Object.assign(metadata, yurisImageDefinitions(definitions))
   }

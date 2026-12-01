@@ -1,6 +1,6 @@
 # YU-RIS 三作通用性审计
 
-范围：karakoiinvitation、secretdrawing、amanee / 06_002h。用户本轮要求分析；没有修改生产展开/适配器代码，也没有为本轮运行镜像构建。
+范围：karakoiinvitation、secretdrawing、amanee / 06_002h。最初分析后，用户已授权修复；下文保留故障证据，并补充本轮修复与验收。
 
 ## karakoiinvitation / secretdrawing：实际失败点
 
@@ -52,3 +52,20 @@ overlays[yuris:BG].src   = cg/ev/cg09_amane_a.png
 后续修复应以格式/原生表/宏定义区分能力：多样本密钥验证、图像 setter 延迟提交、CG 替换生命周期及真实浏览器验收。本轮结论没有把结构解码或 stateAt 结果当作实际画面播放通过。
 
 采集 3.19/3.20 只读，原游戏目录未改动；只取包索引、有限脚本包和现有运行证据。样本与本地输出保留于 .cache/gal-five-20261129/round11、round12、yuris-audit-runtime、yuris-key-audit.json、yuris-corpus-audit.json、amanee-real-render-audit.json，不提交游戏资源。
+
+
+## 修复与验收（2026-12-01）
+
+- 密钥推断改为同包多个非空正文的结构候选交集，最多 16 个样本 / 32 MiB；歧义或冲突明确报错，不硬编码游戏名或密钥。
+- SP.CG.SET 与属性 setter 同样暂存，由 SP.SET.SET 指定槽位后提交。MAC.BG / MAC.EV 清理旧背景/CG 表面；原生 DELALL 的保留列表同步处理。独立人物身体/表情槽仍通过旧场景回归。
+- 从原生宏定义发现简单、无分支的转发函数（已验证 karakoi 的 OR.DrawCG），按原参数数组转发图片/音频调用并执行直接赋值。复杂包装宏继续记入诊断，未宣称完整执行所有原生宏或还原所有过渡动画。
+- 首页找不到脚本根且容器展开失败时，显示具体归档及错误；注入坏 YPF 的完整 provider 验证显示 `pac/ysbin.ypf: Not YPF`，不再只让用户重跑 layout。
+- YPF 展开指纹单独升级，现有生成目录会重新生成本轮元数据；其他容器格式指纹不变。无需更换适配器或手写密钥。
+
+真实数据结果：karakoi 99 个正文 / 23 个特殊场景；secret 47 / 14；amanee 54 / 17。三作均走通完整 import → gal-layout → 列表 → 原生回想打开。不是只直接调用 parse。
+
+采集 3.21 只额外读取三张 PNG 与一段 Ogg 的精确归档范围（约 3.4 MB），以源大小、范围和 SHA-256 验证，未改 NAS 原始目录。数据在 `.cache/gal-five-20261129/round13/`，恢复到本地稀疏归档后用生产 virtualEntry 取出验证。
+
+浏览器实际验收：karakoi `mashiro_12_03h` 第 8 句、secret `com_18h` 第 2 句、amanee `06_002h` 前 3 句，共 5 个真实原图状态；等待 CSS 背景图片实际解码，secret 还验证 Audio 的 playing 事件。截图人工检查 amanee 无重复 CG。双子 RP_012 第119/121/122/123/151/180句与 Bishop 4 个旧状态，共 10 个原图回归通过。没有把这些有限样本外推成全部场景演出无遗漏。
+
+便携回归：`gal-yuris-cg-transaction-selftest.mjs`、`gal-native-display-regression-selftest.mjs`、`gal-native-vn-selftest.mjs`、`gal-layout-rules-selftest.mjs` 通过。图像/音频和浏览器验证输出留在 `.cache/gal-five-20261129/yuris-three-browser`、`yuris-portrait-regression-browser`、`yuris-provider-verification.json`。

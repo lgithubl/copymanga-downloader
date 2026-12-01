@@ -114,6 +114,23 @@ try {
         expectedParts,
         { timeout: 30000 },
       )
+    if (stateAt(f.scene, 0).bg?.src) {
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('.gal-bg')].some((e) => e.style.backgroundImage.includes('url(')),
+      )
+      await page.evaluate(async () => {
+        const urls = [...document.querySelectorAll('.gal-bg')].flatMap((e) =>
+          [...e.style.backgroundImage.matchAll(/url\(["']?(.*?)["']?\)/g)].map((m) => m[1]),
+        )
+        if (!urls.length) throw Error('Expected original CG background')
+        for (const src of urls) {
+          const image = new Image()
+          image.src = src
+          await image.decode()
+          if (!image.naturalWidth || !image.naturalHeight) throw Error('Original CG has no decoded pixels')
+        }
+      })
+    }
     const info = await page.evaluate(() => ({
       text: document.querySelector('.gal-text')?.textContent,
       parts: [...document.querySelectorAll('canvas.gal-overlay')].map((c) => Number(c.dataset.parts || 0)),

@@ -51,6 +51,7 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
         }
       : null,
     initialVariables: metadata?.initialVariables || {},
+    forwarders: metadata?.forwarders || {},
     imageOrigins: metadata?.origins || {},
     imageAliases: metadata?.aliases || {},
     opts: opts(options),
@@ -71,6 +72,7 @@ export function parse(text, ctx = {}, meta = {}) {
     steps = [],
     stats = { messages: 0, raw: {}, unresolved: {}, warnings: [] }
   let pending = [],
+    imageRequest = null,
     speaker = '',
     selected = 'BG',
     pc = meta.scene ? (d.labels?.find((l) => l.name === meta.scene)?.pc ?? -1) : 0,
@@ -115,6 +117,16 @@ export function parse(text, ctx = {}, meta = {}) {
     const body = bodies.get(slot)
     if (body) emit({ ...spec, ...body, slot: spec.slot + ':body', z: spec.z - 0.001 })
     emit(spec)
+  }
+  const removeLayer = (slot) => {
+    emit({ op: 'overlayOff', slot: 'yuris:' + slot })
+    emit({ op: 'overlayOff', prefix: 'yuris:' + slot + ':' })
+    state.delete(slot)
+    bodies.delete(slot)
+  }
+  const clearProperties = () => {
+    for (const key of Object.keys(properties)) delete properties[key]
+    imageRequest = null
   }
   const layer = (slot, file, kind, placement = {}) => {
     const src = find(file, o.imageExts)
@@ -165,8 +177,8 @@ export function parse(text, ctx = {}, meta = {}) {
   let end = 0
   if (pc < 0) throw Error('YU-RIS label missing: ' + meta.scene)
   for (; pc < d.commands.length && end++ < o.maxInstructions; pc++) {
-    const c = d.commands[pc],
-      args = {}
+    const c = d.commands[pc]
+    let args = {}
     for (const a of c.args) {
       if (c.name === 'WORD') {
         args[a.name] = sjis.decode(Buffer.from(a.hex, 'hex'))
@@ -247,17 +259,45 @@ export function parse(text, ctx = {}, meta = {}) {
       if (stack.length) pc = stack.pop()
       else break
     } else if (c.name === 'GOSUB' || c.name === 'GO') {
-      const label = args['#'],
-        v = (n) =>
-          Object.entries(args).find(([key]) =>
-            new RegExp('^P(?:INT|FLT|STR)' + (n === 1 ? '' : n) + '$').test(key),
-          )?.[1]
+      let label = args['#']
+      const wrapper = ctx.forwarders?.[label]
+      if (wrapper) {
+        try {
+          const scope = { ...variables }
+          for (const [key, value] of Object.entries(args)) {
+            const m = /^P(INT|FLT|STR)(\d*)$/.exec(key)
+            if (m) scope[(m[1] === 'STR' ? '36:55' : '64:53') + '[' + (m[2] || '1') + ']'] = value
+          }
+          const mapped = Object.fromEntries(wrapper[0].args.map((a) => [a.name, yurisExpr(a.hex, scope)]))
+          for (const assignment of wrapper.slice(1)) {
+            if (assignment.name !== 'LET' || assignment.args.length % 2) throw Error('unsafe forwarding macro')
+            for (let i = 0; i < assignment.args.length; i += 2) {
+              const a = assignment.args[i]
+              if (a.assign !== 0) throw Error('unsupported forwarding assignment')
+              const key = yurisExpr(a.hex, scope, { reference: true })
+              if (!key) throw Error('invalid forwarding assignment')
+              variables[key] = scope[key] = yurisExpr(assignment.args[i + 1].hex, scope)
+            }
+          }
+          args = mapped
+          label = args['#']
+        } catch (error) {
+          raw(c, 'forwarding-call:' + label + ':' + error.message)
+          continue
+        }
+      }
+      const v = (n) =>
+        Object.entries(args).find(([key]) => new RegExp('^P(?:INT|FLT|STR)' + (n === 1 ? '' : n) + '$').test(key))?.[1]
       if (typeof label !== 'string') {
         raw(c, 'dynamic-call')
         continue
       }
       if (o.runtime === 'eris' && ['MAC.BG', 'MAC.EV'].includes(label)) {
         const f = v(1)
+        // The native scene macro replaces scene surfaces, including temporary
+        // CG/zoom layers. Keep character slots independent of this operation.
+        for (const [slot, spec] of state) if (spec.kind === 'bg' || spec.kind === 'cg') removeLayer(slot)
+        clearProperties()
         if (typeof f === 'string' && /black|white/i.test(f) && !find(f, o.imageExts)) {
           emit({ op: 'bg', color: /white/i.test(f) ? [255, 255, 255] : [0, 0, 0] })
         } else if (f) {
@@ -282,7 +322,7 @@ export function parse(text, ctx = {}, meta = {}) {
         // TIME is argument 3; X/Y/Z are optional arguments 4/5/6. Omitting
         // them on a new expression keeps the sprite's current placement.
         const placement = { ...properties }
-        for (const key of Object.keys(properties)) delete properties[key]
+        clearProperties()
         for (const [n, key] of [
           [4, 'x'],
           [5, 'y'],
@@ -296,20 +336,23 @@ export function parse(text, ctx = {}, meta = {}) {
         // Applying them to the previous STEXEC target can fade/move the wrong
         // person when two characters are present (RP_012 line 786 onward).
         const old = state.get(selected)
-        if (old && Object.keys(properties).length) {
+        if (imageRequest) {
+          const kind = /^char/i.test(selected) ? 'stand' : /^BG(?:F)?$/i.test(selected) ? 'bg' : 'cg'
+          layer(selected, imageRequest.file, kind, properties)
+        } else if (old && Object.keys(properties).length) {
           const spec = { ...old, ...properties }
           state.set(selected, spec)
           emitLayer(selected, spec)
         }
-        for (const key of Object.keys(properties)) delete properties[key]
+        clearProperties()
       } else if (o.runtime === 'eris' && label === 'es.SP.CG.SET') {
-        layer(selected, v(2), /^char/i.test(selected) ? 'stand' : 'bg')
+        imageRequest = { file: v(2) }
       } else if (o.runtime === 'eris' && label === 'es.SP.DEL.SET') {
         const slot = String(v(1) || selected)
-        emit({ op: 'overlayOff', slot: 'yuris:' + slot })
-        emit({ op: 'overlayOff', prefix: 'yuris:' + slot + ':' })
-        state.delete(slot)
-        bodies.delete(slot)
+        removeLayer(slot)
+      } else if (o.runtime === 'eris' && label === 'es.SP.DELALL.SET') {
+        const keep = new Set([v(1), v(2), v(3), v(4)].filter((x) => typeof x === 'string' && x))
+        for (const slot of state.keys()) if (!keep.has(slot)) removeLayer(slot)
       } else if (o.runtime === 'eris' && /^es\.SP\.(X|Y|A|Z|BX|BY)\.SET$/.test(label)) {
         const k = label.split('.')[2],
           value = v(2)
@@ -334,10 +377,7 @@ export function parse(text, ctx = {}, meta = {}) {
       }
     } else if (c.name === 'CGEND') {
       const slot = String(args.ID ?? args.IDNO ?? selected)
-      emit({ op: 'overlayOff', slot: 'yuris:' + slot })
-      emit({ op: 'overlayOff', prefix: 'yuris:' + slot + ':' })
-      state.delete(slot)
-      bodies.delete(slot)
+      removeLayer(slot)
     } else if (c.name === 'SOUND') {
       const src = find(args.FILE, o.audioExts)
       if (src) emit({ op: 'se', src })
