@@ -6,6 +6,7 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { virtualEntry } from '../../web/library/gal/containers.mjs'
+import { stateAt } from '../../web/static/gal-engine.js'
 const fixtureFile = process.env.GAL_NATIVE_FIXTURES
 if (!fixtureFile) {
   console.log('SKIP original-media browser verification: set GAL_NATIVE_FIXTURES to a local fixture manifest')
@@ -100,7 +101,19 @@ try {
     )
     await page.waitForFunction(() => document.querySelector('.gal-text')?.textContent?.length > 0)
     if (!f.portraitOnly) await page.waitForFunction(() => window.__played.length > 0, null, { timeout: 20000 })
-    await page.waitForTimeout(500)
+    // Dialogue is committed before asynchronous images finish loading. A large
+    // screenshot of the text box alone is not proof that a CG was rendered.
+    const expectedParts = stateAt(f.scene, 0).overlays.filter(
+      (p) => p.src && p.visible !== false && (p.alpha === undefined || p.alpha > 0),
+    ).length
+    if (expectedParts)
+      await page.waitForFunction(
+        (expected) =>
+          [...document.querySelectorAll('canvas.gal-overlay')].reduce((n, c) => n + Number(c.dataset.parts || 0), 0) ===
+          expected,
+        expectedParts,
+        { timeout: 30000 },
+      )
     const info = await page.evaluate(() => ({
       text: document.querySelector('.gal-text')?.textContent,
       parts: [...document.querySelectorAll('canvas.gal-overlay')].map((c) => Number(c.dataset.parts || 0)),
@@ -115,12 +128,12 @@ try {
     assert.ok(bytes.length > 30000, 'Actual original image pixels must be present')
     if (!f.portraitOnly) assert.ok(info.played.length)
     results.push({ name: f.name, script: f.originalScript, step: f.originalStep, ...info })
-    console.log('Rendered and audio playing', f.name, info.parts)
+    console.log(f.portraitOnly ? 'Rendered original images' : 'Rendered images and playing audio', f.name, info.parts)
   }
   assert.deepEqual(errors, [])
   assert.deepEqual(misses, [])
   await fs.writeFile(work + '/verification.json', JSON.stringify({ results, errors, misses }, null, 2))
-  console.log('PASS four original scenes rendered; original OGG played. ' + work)
+  console.log('PASS original-media browser verification (' + results.length + ' scene states). ' + work)
 } finally {
   await browser?.close()
   server.kill('SIGTERM')

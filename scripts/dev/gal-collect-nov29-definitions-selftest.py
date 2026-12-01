@@ -5,10 +5,14 @@ names={'nov29_definition_files','new_game_label','NOV29_DEFINITION_PLAN','NOV29_
 nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef)and n.name in names or isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id in names for t in n.targets)]
 scope={'base64':base64,'zlib':zlib,'json':json,'re':re,'hashlib':hashlib,'time':time,'struct':struct,'MB':1<<20,'RULES_RE':re.compile('^new-games:nov29-defs$')};exec(compile(ast.Module(body=nodes,type_ignores=[]),'defs','exec'),scope)
 assert scope['new_game_label']('mkmp')=='mkmp'
-for decoy in ['yumemiruappli','TODAYS2X','bokukano2','futagonokoihaminukenai','mkmp2']:assert scope['new_game_label'](decoy)is None
+for decoy in ['yumemiruappli','TODAYS2X','bokukano2','mkmp2']:assert scope['new_game_label'](decoy)is None
 plans=json.loads(zlib.decompress(base64.b64decode(scope['NOV29_DEFINITION_PLAN'])));guards=json.loads(zlib.decompress(base64.b64decode(scope['NOV29_DEFINITION_GUARDS'])))
-assert set(plans)==set(guards)=={'mkmp'} and len(plans['mkmp'])==2
-for row in plans['mkmp']:assert row['bssFrames']==3 and row['source'] in guards['mkmp']
+assert scope['new_game_label']('futagonokoihaminukenai')=='futagonokoihaminukenai'
+assert set(plans)==set(guards)=={'mkmp','futagonokoihaminukenai'}
+assert len([r for r in plans['mkmp'] if r.get('bssFrames')])==2
+for label,rows in plans.items():
+ for row in rows:assert row['source'] in guards[label] and (not row.get('bssFrames') or row['bssFrames']==3)
+ assert sum(r['bytes'] for r in rows if not r.get('bssFrames'))<24*(1<<20)
 work=pathlib.Path(tempfile.mkdtemp(prefix='gal-bss-collect-'));source=work/'fixture.bsa';header=bytearray(32);header[:16]=b'BSS-Composition\0';header[17]=4;frames=[]
 for i in range(4):
  frame=bytearray(192);frame[:12]=b'BSS-Graphics';struct.pack_into('<I',frame,54,128);frame[64:]=bytes([i])*128;frames.append(frame)
@@ -23,4 +27,4 @@ except RuntimeError as e:assert 'tail index changed'in str(e)
 source.write_bytes(raw);broken=bytearray(raw);struct.pack_into('<I',broken,offset+32+54,1000000);source.write_bytes(broken)
 try:list(scope['nov29_definition_files']([item],'mkmp'));raise AssertionError('out of entry frame accepted')
 except RuntimeError as e:assert 'outside entry'in str(e)
-print('PASS mkmp-only routing, complete frame headers + first3 bodies, exact ranges, read-only source, tail-index SHA guard and invalid frame rejection; artifacts:',work)
+print('PASS requested mkmp/futakoi routing, complete frame headers + first3 bodies, exact ranges, read-only source, tail-index SHA guard and invalid frame rejection; artifacts:',work)

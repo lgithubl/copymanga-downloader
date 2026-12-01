@@ -109,7 +109,7 @@ set -uo pipefail
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.14"
+VERSION="3.17"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:nov29-defs$'
@@ -1509,7 +1509,7 @@ def new_game_label(name):
     import unicodedata
     name = unicodedata.normalize('NFKC', name).strip()
     if RULES_RE is not None and RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$'):
-        return next((label for label,pattern in NOV29_GAME_PATTERNS if (RULES_RE.pattern!='^new-games:nov29-defs$' or label in ('mkmp',)) and re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
+        return next((label for label,pattern in NOV29_GAME_PATTERNS if (RULES_RE.pattern!='^new-games:nov29-defs$' or label in ('mkmp','futagonokoihaminukenai')) and re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
     patterns = PAIR_GAME_PATTERNS if RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS
     for label,_pattern in patterns:
         if label.startswith('RJ') and re.search(r'(?<![A-Za-z0-9])'+re.escape(label)+r'(?![0-9])',name,re.I):return label
@@ -1839,8 +1839,8 @@ def fuyu_edo_detail_files(items,label):
     yield '__pair_runtime/index.json',json.dumps(runtime,ensure_ascii=False,indent=2).encode(),int(time.time())
 
 
-NOV29_DEFINITION_PLAN='eJyFjsEKwjAQRP9lz0Gzm6Y0OQrqH3gRkbSkVSRtydZDKf13U/RUCh5nhsebCcIr9GCvE3D3jpUHC+fo+sez4uMFdyU7EL/pMA6ewWqpSJKSSoBvhzgmwrXPsG9QZiXhfQmJaxLX1TX7ASzmAsovXWiTGaUxFcyn6MJSqlls+mnTj1luUCta+9Mrkv/0sjCaDK30t/kDaApSlA=='
-NOV29_DEFINITION_GUARDS='eJx9kctKRDEMQP+l60GaR5N0loK4dCG4b5sUB1GHuQqKzL97lRFExWwCZ5EDJ2/p/u5+n7Zv6fLQ9re7sVzcwFlf2gdaHp8PI85fn2JJ25IJM1KmTdofYu5eThxkk5bbhkXSNul0CqMJXj62RTW3UahSqT279A44++hgmYGANDI7mEOLWduoaZN2Dx4vV3Mu8fQpBV2nnvjJiVyQT+j6y73esaqKpKOTk1gzzUohxbRlD4shuVsJK1CVco1iAzuRWxakmY6bbxHw7wjAUqEQ/hfBvVTK6Jg7d5QaYOhTwxSlUxAat85VqzhM5EaEMqEB2mTLU39FWKUilu1nBP0dQc3D1Rl4tKpz8GBhEoYiuRGGV6ZuXWjgEFpDUOvrIyRiOIqXdDwe3wHYoJge'
+NOV29_DEFINITION_PLAN='eJy1WNtqGzEQ/Zd9NsmMRtc8Ftr+QV9KWdaub3W9NlnnIZT8e8/2JmUlaKESxJA4rM9o5lxG/tadT+dr9/DxWzddnh432+6he/84XA/HzfT2A9+tp6Fb/frXm+fbduoeDIkiJSSrbjveHp/xxDAez/d7Jr1W3M9/4Lk9nrvsdtP21j2wXXXrn097E3QQw3hjmt49Duf5TXlZFfFVEZ+1DWxELfFRlaK/wZMPRgX1T/D/evw9s2JagCobrHZs/R9s1uycUBWwXQbnmKz2IcKZEEyoA8YLsPlcwWstCZhiVQdM5ydTwQVL6cmUqQI2LsFwMs8OeBHMGeeqgN1sBqZIwMfYRsXG2hpgy4mhiY61sIlsFKMcVTmZys8F3vsfKvsjO5YqMlOFkWFcjlRyNJzLycunVbd7ug37y3g5XY6H4Xwcn07bcTi+trvrsLn/Xczd83W3rERIERkB6WIpm/39dBvGz/fnYZxf/bkfn6gnxi8buruOr3rvYUxegotz1hj763b8VxUHVIFXP/XT9tiT6g/9KavCeCvsbTIVdFhsvSoWvVD45chZL7Rl0NDFaUFxllr2Im8EyKWDi40whqzR9Tvxq4YyK4IocURKR/X7EEKzKqRchSaHmbgYkYq4BStiFYsShNjDc72KJWgXnK04jwUnGPr4nOtjthcEi0n0YXVFZuZekYmDA7xLnEvWJcE7TTtxKHXCzIER/UrmVjR1ioJraiwYCP4kipHNFV2zoI9jQR+MFPIubh8CUrimVeTchEo9UJOME8aEmlbxpdQLYeuCpAliVdMc25dyjMimvBAs9BV9s6CRTZZj0Aj2RHAjmpYlbuAWSYYcsiqChk/iPqOTzQKXq6YT2RYmMkcqJRs6JkIN2Bn9IjcLwUB0kulMxMG2tYt8yZolgmDnRCJYeBrYRWKd+UBgncEGciHSAoHabuGcJfK1FCNewzxToWrfNsxyA0cVlkwQmxp4qLjglOyiVMV84eKkF8ZT05UzX7MIMY4rQMzTmSNVWLGef8gM/bRAdQpXWtEcZWmQpqbdVjULYl+4dRiQwCY3beulJhULbl3IT9giAjT1SVHeN6XiWKAiPkE5nVQRsPg2nciX0j0QRonwihNhrapkxg8y9uuvw+a0QGXvGNdwlfiiDm25mEcETg4NaB8NyShwsykLClsU0tKg4+lG6alpRORrgxJ8RPJVAETKvl1kz6rMOgFfnL85tRJXB40rl3/59PIdxME0DA=='
+NOV29_DEFINITION_GUARDS='eJx90U1r2zEMBvDv4nPoLMmW5B4HY8cdBrvblryEkBfyT6Cl5LvPGSmUZswXw3PwI//0Fnbb3TE8v4Xvp3pcb/ry7Rc8taXeouVwOXX/+nr2JTznSBiRIq3C8eRj83LPgVdhWVfMHJ6DDCNXGmD5dqsXNe2ZCuXSonFrgKP1BhoTEJB4TAZqUH2U2ktYhc3e/OXHGIuf/5aCzFPu+b0TU8Z0j36+d893tIggSW9kxFpVopBzVqnRXL1zbJpdMxShWDxrx0ZkGhlphOvqAwL+GwESF8iE/0Mwy4UiGsaWGnJxULQhroLcyAk11ZaKFDYYmCoR8oAKqCNpHPKAMEuZNepnBHlEEDU3sQSp1yKjp544ESfIHCuhW0nUtDF17EwTgmqbi2D3bsiWw3UqjMu5/j7sD9vDZl13m/1l6/u6uWEca//ybvT0ehwPQPPfMea57fJJSAoSfVQqg5oAaOU5bvI+dwWtmwhVL26dq4ziTtNpYB6xValGSj74NjTOSa9/AHkhzTU='
 def nov29_definition_files(items,label):
     plan=json.loads(zlib.decompress(base64.b64decode(NOV29_DEFINITION_PLAN)))[label]
     guards=json.loads(zlib.decompress(base64.b64decode(NOV29_DEFINITION_GUARDS)))[label]
@@ -2853,7 +2853,7 @@ def main():
                 ds[:]=[]  # Other games cannot contain a requested game; avoid scanning their media/runtime trees.
             else:
                 ds[:]=sorted(x for x in ds if depth<7 and x.lower() not in ('gal-download','bundles','runs','repair-backups','bundle-backups','node_modules','img','audio','movies') and not EXCL.search(x+'/'))
-        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('mkmp',)) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
+        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('mkmp','futagonokoihaminukenai')) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
         say('本轮%s；找到%d个目录；未找到：%s' % ('指定游戏引擎定向探测' if RULES_RE.pattern=='^new-games:fuyu-edo$' else '指定场景故障定向采集' if bug_cases else 'AGE SP剧情及初始化表诊断采集' if RULES_RE.pattern=='^new-games:age-display$' else 'AGE开场两张CG定向采集' if RULES_RE.pattern=='^new-games:age-scene$' else 'AGE原版备份引擎静态分析采集' if RULES_RE.pattern=='^new-games:age-code$' else 'AGE序章依赖定向采集' if age_link else '下一批五作引擎探测' if new_games_next else '两作缺失定义验证' if new_games_remaining else '两作定向媒体验证' if new_games_media else '五作引擎探测',len(games),'；'.join(missing) or '无'))
         if 'underworld' in missing:
             for x in os.listdir(root):

@@ -76,6 +76,8 @@ export function parse(text, ctx = {}, meta = {}) {
     pc = meta.scene ? (d.labels?.find((l) => l.name === meta.scene)?.pc ?? -1) : 0,
     variables = { ...ctx.initialVariables, ...o.initialVariables }
   const state = new Map(),
+    bodies = new Map(),
+    properties = {},
     stack = [],
     branches = []
   const emit = (c) => pending.push(c),
@@ -109,30 +111,56 @@ export function parse(text, ctx = {}, meta = {}) {
     if (ctx.hasIndex) stats.unresolved[file] = (stats.unresolved[file] || 0) + 1
     return ctx.hasIndex ? '' : file
   }
-  const layer = (slot, file, kind) => {
+  const emitLayer = (slot, spec) => {
+    const body = bodies.get(slot)
+    if (body) emit({ ...spec, ...body, slot: spec.slot + ':body', z: spec.z - 0.001 })
+    emit(spec)
+  }
+  const layer = (slot, file, kind, placement = {}) => {
     const src = find(file, o.imageExts)
     if (!src) return
-    const spec = {
-      op: 'overlay',
-      slot: 'yuris:' + slot,
-      src,
-      stage,
-      fit: 'none',
-      ...(() => {
-        const origins = ctx.imageOrigins || {},
-          key = Object.keys(origins)
-            .filter((k) => file === k || file.startsWith(k + '_'))
-            .sort((a, b) => b.length - a.length)[0]
-        return key ? { origin: origins[key] } : {}
-      })(),
-      x: 0,
-      y: 0,
-      z: kind === 'stand' ? 10 : 1,
-      kind,
-      cg: kind === 'cg',
+    const previous = state.get(slot),
+      spec = {
+        ...previous,
+        op: 'overlay',
+        slot: 'yuris:' + slot,
+        src,
+        stage,
+        fit: 'none',
+        ...(() => {
+          const origins = ctx.imageOrigins || {},
+            key = Object.keys(origins)
+              .filter((k) => file === k || file.startsWith(k + '_'))
+              .sort((a, b) => b.length - a.length)[0]
+          return { origin: key ? origins[key] : undefined }
+        })(),
+        x: previous?.x ?? 0,
+        y: previous?.y ?? 0,
+        z: previous?.z ?? (kind === 'stand' ? 10 + state.size : 1),
+        ...placement,
+        kind,
+        cg: kind === 'cg',
+      }
+    // E-ris registers the body with SPC.DEF.SET. The longer expression name
+    // names a separate transparent overlay, not a complete standing portrait.
+    const base =
+      kind === 'stand' &&
+      Object.keys(ctx.imageAliases || {})
+        .filter((key) =>
+          String(file)
+            .toLowerCase()
+            .startsWith(key.toLowerCase() + '_'),
+        )
+        .sort((a, b) => b.length - a.length)[0]
+    const bodySrc = base ? find(base, o.imageExts) : ''
+    if (bodySrc && bodySrc !== src) {
+      bodies.set(slot, { src: bodySrc, origin: ctx.imageOrigins?.[base] || spec.origin })
+    } else {
+      if (bodies.has(slot)) emit({ op: 'overlayOff', slot: spec.slot + ':body' })
+      bodies.delete(slot)
     }
     state.set(slot, spec)
-    emit(spec)
+    emitLayer(slot, spec)
   }
   let end = 0
   if (pc < 0) throw Error('YU-RIS label missing: ' + meta.scene)
@@ -251,30 +279,43 @@ export function parse(text, ctx = {}, meta = {}) {
         })
       } else if (o.runtime === 'eris' && label === 'es.STEXEC') {
         selected = String(v(1) || 'character')
-        layer(selected, v(2), 'stand')
+        // TIME is argument 3; X/Y/Z are optional arguments 4/5/6. Omitting
+        // them on a new expression keeps the sprite's current placement.
+        const placement = { ...properties }
+        for (const key of Object.keys(properties)) delete properties[key]
+        for (const [n, key] of [
+          [4, 'x'],
+          [5, 'y'],
+          [6, 'z'],
+        ])
+          if (Number.isFinite(v(n))) placement[key] = v(n)
+        layer(selected, v(2), 'stand', placement)
       } else if (o.runtime === 'eris' && label === 'es.SP.SET.SET') {
         selected = String(v(1) || 'BG')
-        if (v(2)) layer(selected, v(2), 'stand')
+        // SP property setters build a transaction; SET.SET chooses its target.
+        // Applying them to the previous STEXEC target can fade/move the wrong
+        // person when two characters are present (RP_012 line 786 onward).
+        const old = state.get(selected)
+        if (old && Object.keys(properties).length) {
+          const spec = { ...old, ...properties }
+          state.set(selected, spec)
+          emitLayer(selected, spec)
+        }
+        for (const key of Object.keys(properties)) delete properties[key]
       } else if (o.runtime === 'eris' && label === 'es.SP.CG.SET') {
         layer(selected, v(2), /^char/i.test(selected) ? 'stand' : 'bg')
       } else if (o.runtime === 'eris' && label === 'es.SP.DEL.SET') {
         const slot = String(v(1) || selected)
-        emit({ op: 'overlayOff', prefix: 'yuris:' + slot })
-        for (const name of state.keys()) if (name.startsWith(slot)) state.delete(name)
+        emit({ op: 'overlayOff', slot: 'yuris:' + slot })
+        emit({ op: 'overlayOff', prefix: 'yuris:' + slot + ':' })
+        state.delete(slot)
+        bodies.delete(slot)
       } else if (o.runtime === 'eris' && /^es\.SP\.(X|Y|A|Z|BX|BY)\.SET$/.test(label)) {
         const k = label.split('.')[2],
           value = v(2)
         if (Number.isFinite(value)) {
-          const old = state.get(selected)
-          if (old) {
-            const spec = {
-              ...old,
-              [{ X: 'x', Y: 'y', A: 'alpha', Z: 'z', BX: 'scaleX', BY: 'scaleY' }[k]]:
-                k === 'A' ? Math.max(0, Math.min(1, value / 256)) : k === 'BX' || k === 'BY' ? value / 100 : value,
-            }
-            state.set(selected, spec)
-            emit(spec)
-          }
+          properties[{ X: 'x', Y: 'y', A: 'alpha', Z: 'z', BX: 'scaleX', BY: 'scaleY' }[k]] =
+            k === 'A' ? Math.max(0, Math.min(1, value / 256)) : k === 'BX' || k === 'BY' ? value / 100 : value
         } else raw(c, 'dynamic-layer-property')
       } else if (o.runtime === 'eris' && label === 'es.WA.SET') {
         emit({ op: 'wait', seconds: Math.min(o.maxWait, Math.max(0, Number(v(1)) || 0) / 1000) })
@@ -292,7 +333,11 @@ export function parse(text, ctx = {}, meta = {}) {
         layer(slot, args.FILE, 'stand')
       }
     } else if (c.name === 'CGEND') {
-      emit({ op: 'overlayOff', slot: 'yuris:' + String(args.ID ?? args.IDNO ?? selected) })
+      const slot = String(args.ID ?? args.IDNO ?? selected)
+      emit({ op: 'overlayOff', slot: 'yuris:' + slot })
+      emit({ op: 'overlayOff', prefix: 'yuris:' + slot + ':' })
+      state.delete(slot)
+      bodies.delete(slot)
     } else if (c.name === 'SOUND') {
       const src = find(args.FILE, o.audioExts)
       if (src) emit({ op: 'se', src })

@@ -100,7 +100,8 @@ export function parse(text, ctx = {}, meta = {}) {
     vars = new Map(Object.entries(o.initialVariables)),
     registers = new Map(),
     seen = new Map(),
-    layers = new Map()
+    layers = new Map(),
+    imageList = []
   let pending = [],
     pc = 0,
     result = 0
@@ -142,7 +143,38 @@ export function parse(text, ctx = {}, meta = {}) {
       else registers.set(type + ':' + n, v)
     },
     reg = (n) => registers.get('260:' + n) ?? 0
-  function image(file, slot, r, position = null) {
+  // BSX load modes are not layer IDs. In particular mode 16 appends another
+  // patch, while opcode 0x21 addresses the resulting ordered image list.
+  function image(file, mode, r, position = null, replaceIndex = null) {
+    let slot = replaceIndex
+    if (slot === null) {
+      if (mode === 1) {
+        emit({ op: 'overlayOff', prefix: 'bishop:' })
+        layers.clear()
+        imageList.length = 0
+      }
+      // A new standing portrait at the same placement replaces that portrait;
+      // separate placements remain independent for multi-character dialogue.
+      if (mode === 3)
+        slot = imageList.findIndex(
+          (item) =>
+            item?.mode === mode &&
+            (item.position?.[0] ?? 0) === (position?.[0] ?? 0) &&
+            (item.position?.[1] ?? 0) === (position?.[1] ?? 0),
+        )
+      if (slot === null || slot < 0) slot = imageList.length
+    }
+    if (!Number.isSafeInteger(slot) || slot < 0 || slot > imageList.length) {
+      raw(r, 'image-index-invalid:' + slot)
+      return
+    }
+    const previous = imageList[slot]
+    if (replaceIndex !== null && !previous) {
+      raw(r, 'image-index-missing:' + slot)
+      return
+    }
+    position ??= previous?.position ?? null
+    imageList[slot] = { mode: replaceIndex === null ? mode : previous.mode, position }
     stats.images ??= []
     if (stats.images.length < 200) stats.images.push({ file, slot, position, step: steps.length, offset: r.at })
     if (typeof file !== 'string') {
@@ -288,12 +320,23 @@ export function parse(text, ctx = {}, meta = {}) {
       continue
     }
     if (r.op === 0x21) {
-      image(reg(2), reg(1), r)
+      image(reg(2), null, r, null, Number(reg(1)))
       continue
     }
     if (r.op === 0x22) {
-      emit({ op: 'overlayOff', prefix: 'bishop:' + reg(1) + ':' })
-      for (const key of layers.keys()) if (key.startsWith('bishop:' + reg(1) + ':')) layers.delete(key)
+      const first = Number(reg(1)),
+        last = Number(reg(2)) < 0 ? imageList.length - 1 : Number(reg(2))
+      if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(last)) {
+        raw(r, 'image-delete-range-invalid')
+        continue
+      }
+      for (let i = first; i <= Math.min(last, imageList.length - 1); i++) {
+        const prefix = 'bishop:' + i + ':'
+        emit({ op: 'overlayOff', prefix })
+        for (const key of layers.keys()) if (key.startsWith(prefix)) layers.delete(key)
+        imageList[i] = null
+      }
+      while (imageList.length && !imageList.at(-1)) imageList.pop()
       continue
     }
     if (r.op === 0x3f) {
