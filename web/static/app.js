@@ -252,6 +252,12 @@ const els = {
   configEpubTtsSpeakerAudio: document.querySelector('#config-epub-tts-speaker-audio'),
   configEpubTtsPromptAudio: document.querySelector('#config-epub-tts-prompt-audio'),
   configEpubTtsPromptText: document.querySelector('#config-epub-tts-prompt-text'),
+  configEpubTtsVoice: document.querySelector('#config-epub-tts-voice'),
+  configEpubTtsVoiceLoad: document.querySelector('#config-epub-tts-voice-load'),
+  configEpubTtsVoiceList: document.querySelector('#config-epub-tts-voice-list'),
+  configEpubTtsVoiceResult: document.querySelector('#config-epub-tts-voice-result'),
+  configEpubTtsGptModel: document.querySelector('#config-epub-tts-gpt-model'),
+  configEpubTtsSovitsModel: document.querySelector('#config-epub-tts-sovits-model'),
   configEpubTtsTextLanguage: document.querySelector('#config-epub-tts-text-language'),
   configEpubTtsPromptLanguage: document.querySelector('#config-epub-tts-prompt-language'),
   configEpubTtsReplacements: document.querySelector('#config-epub-tts-replacements'),
@@ -1507,6 +1513,9 @@ function applyConfig(config) {
   els.configEpubTtsSpeakerAudio.value = config.epubTtsSpeakerAudio || ''
   els.configEpubTtsPromptAudio.value = config.epubTtsPromptAudio || ''
   els.configEpubTtsPromptText.value = config.epubTtsPromptText || ''
+  els.configEpubTtsVoice.value = config.epubTtsVoice || ''
+  els.configEpubTtsGptModel.value = config.epubTtsGptModel || ''
+  els.configEpubTtsSovitsModel.value = config.epubTtsSovitsModel || ''
   els.configEpubTtsTextLanguage.value = config.epubTtsTextLanguage || ''
   els.configEpubTtsPromptLanguage.value = config.epubTtsPromptLanguage || ''
   els.configEpubTtsReplacements.value = config.epubTtsTextReplacements || ''
@@ -9377,6 +9386,9 @@ els.configSave.addEventListener('click', async () => {
         epubTtsSpeakerAudio: els.configEpubTtsSpeakerAudio.value,
         epubTtsPromptAudio: els.configEpubTtsPromptAudio.value,
         epubTtsPromptText: els.configEpubTtsPromptText.value,
+        epubTtsVoice: els.configEpubTtsVoice.value,
+        epubTtsGptModel: els.configEpubTtsGptModel.value,
+        epubTtsSovitsModel: els.configEpubTtsSovitsModel.value,
         epubTtsTextLanguage: els.configEpubTtsTextLanguage.value,
         epubTtsPromptLanguage: els.configEpubTtsPromptLanguage.value,
         epubTtsTextReplacements: els.configEpubTtsReplacements.value,
@@ -9763,3 +9775,16 @@ if (bootMediaRoute) {
 } else {
   startBackgroundSync()
 }
+
+// 配置页「读取语音列表」：经服务端转发 GSV 的 /api/voices（浏览器直连 GSV 会被跨域拦），填进 voice 输入框的候选里
+els.configEpubTtsVoiceLoad?.addEventListener('click', async () => {
+  els.configEpubTtsVoiceResult.textContent = '读取中...'
+  try {
+    const data = await api('/api/epub-tts/voices')
+    const names = Object.keys(data.voices || {})
+    els.configEpubTtsVoiceList.replaceChildren(...names.map((name) => Object.assign(document.createElement('option'), { value: name, label: data.voices[name]?.loaded ? `${name}（已加载）` : name })))
+    els.configEpubTtsVoiceResult.textContent = names.length ? `${names.length} 个语音：${names.join('、')}` : `GSV 里没有配置语音（${data.voices_file || 'voices.json'}）`
+  } catch (error) {
+    els.configEpubTtsVoiceResult.textContent = `读取失败：${error.message}`
+  }
+})

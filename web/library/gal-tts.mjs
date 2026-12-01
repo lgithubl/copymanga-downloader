@@ -81,7 +81,7 @@ export function createGalTts({ getConfig, cacheDir, synth, spoken = (t) => (Stri
     return {
       enabled: Boolean(c.galTtsEnabled),
       apiBase: String(c.epubTtsApiBase || ''),
-      defaults: { speakerAudio: c.epubTtsSpeakerAudio || '', promptAudio: c.epubTtsPromptAudio || '', promptText: c.epubTtsPromptText || '', textLanguage: c.epubTtsTextLanguage || '', promptLanguage: c.epubTtsPromptLanguage || '' },
+      defaults: { speakerAudio: c.epubTtsSpeakerAudio || '', promptAudio: c.epubTtsPromptAudio || '', promptText: c.epubTtsPromptText || '', textLanguage: c.epubTtsTextLanguage || '', promptLanguage: c.epubTtsPromptLanguage || '', voice: c.epubTtsVoice || '', gptModel: c.epubTtsGptModel || '', sovitsModel: c.epubTtsSovitsModel || '' },
       maxConcurrency: Math.max(1, Math.min(8, Math.floor(Number(c.epubTtsMaxConcurrency) || 1))),
       batchSentences: Math.max(1, Math.min(20, Math.floor(Number(c.epubTtsBatchMaxSentences) || 5))),
       batchChars: Math.max(20, Math.min(2000, Math.floor(Number(c.epubTtsBatchMaxChars) || 200))),
@@ -122,7 +122,7 @@ export function createGalTts({ getConfig, cacheDir, synth, spoken = (t) => (Stri
   async function runBatch(entries) {
     const c = cfg()
     const params = entries[0].params
-    const callSynth = (list) => { synthCalls += 1; return synth({ apiBase: c.apiBase, speakerAudio: params.speakerAudio, promptAudio: params.promptAudio, promptText: params.promptText, textLanguage: params.textLanguage, promptLanguage: params.promptLanguage, texts: list.map((e) => e.spoken) }) }
+    const callSynth = (list) => { synthCalls += 1; return synth({ apiBase: c.apiBase, speakerAudio: params.speakerAudio, promptAudio: params.promptAudio, promptText: params.promptText, textLanguage: params.textLanguage, promptLanguage: params.promptLanguage, voice: params.voice, gptModel: params.gptModel, sovitsModel: params.sovitsModel, texts: list.map((e) => e.spoken) }) }
     let results
     try {
       results = await callSynth(entries)

@@ -14,6 +14,12 @@
 //                    参考音频三件套（speaker_audio、prompt_audio、prompt_text 是配套的，prompt_text 是 prompt_audio 的文字稿）
 //                    只要规则里写了其中任何一个，这三个就整组取规则里的（没写的留空，交给 GSV 服务端自己的默认），不和默认混用；
 //                    两个语言各自单独回落。
+//   voice / gpt_model / sovits_model
+//                    （都可选）选模型，名字和 GSV-TTS-Lite 接口一致：voice = GSV 的 voices.json 里配好的语音（绑定了模型、
+//                    参考音频、参考文本、语言）；gpt_model / sovits_model = 直接给模型路径（GSV 要开 GSV_TTS_ALLOW_MODEL_PATHS=1）。
+//                    这三个也是一组：规则里写了任何一个，就整组取规则里的，不和默认混用。
+//                    写了 voice 但没写参考音频三件套时，参考音频也不继承默认的 —— GSV 的优先级是「请求里显式传的 > voice 里配的」，
+//                    带上默认的参考音频会盖掉这个语音自己的参考音频（等于拿 A 的声音去配 B 的模型）。
 // 同一个 flag 写在多条规则里：参数只取第一条。没有任何规则命中的句子、没配参数的 flag，都用默认。
 // 选择器语法见 css-lite.mjs。
 
@@ -23,7 +29,8 @@ const FLAG_NAME = /^[\w\-一-鿿぀-ヿ]{1,24}$/u
 const KANA = /[぀-ヿ]/
 const LANGUAGES = ['ja', 'zh', 'en']
 const AUDIO_TRIO = ['speaker_audio', 'prompt_audio', 'prompt_text']
-const PARAM_FIELDS = [...AUDIO_TRIO, 'text_language', 'prompt_language']
+const MODEL_FIELDS = ['voice', 'gpt_model', 'sovits_model']
+const PARAM_FIELDS = [...AUDIO_TRIO, 'text_language', 'prompt_language', ...MODEL_FIELDS]
 const MAX_RULES = 50
 const MAX_PARAM_LENGTH = 2000
 
@@ -39,7 +46,7 @@ function cleanRule(raw) {
     const value = raw[field]
     if (value === undefined || value === null || value === '') continue
     if (typeof value !== 'string') return { error: `${field} 必须是字符串` }
-    const text = AUDIO_TRIO.includes(field) && field !== 'prompt_text' ? value.trim() : value
+    const text = field !== 'prompt_text' ? value.trim() : value
     if (text.length > MAX_PARAM_LENGTH) return { error: `${field} 太长（最多 ${MAX_PARAM_LENGTH} 个字符）` }
     if (field === 'text_language' || field === 'prompt_language') {
       const language = value.trim().toLowerCase()
@@ -94,25 +101,35 @@ export function parseTtsRules(value) {
 
 // 这个 flag 实际发给 TTS 的参数：规则里没写的用 defaults（{ speakerAudio, promptAudio, promptText, textLanguage, promptLanguage }）。
 // 参考音频三件套整组取规则里的（只要写了其中一个），两个语言各自回落；flag 为空/没有这个 flag 的规则 = 全用默认
+// 模型三件套（voice、gpt_model、sovits_model）同样整组取；规则写了 voice 而没写参考音频时，参考音频留空交给这个语音自己的配置。
 export function ttsParamsFor(defaults, parsed, flag) {
+  const base = { voice: '', gptModel: '', sovitsModel: '', ...defaults }
   const own = flag ? parsed?.params?.get(flag) : null
-  if (!own) return { ...defaults }
+  if (!own) return base
   const hasAudio = AUDIO_TRIO.some((field) => own[field])
+  const hasModel = MODEL_FIELDS.some((field) => own[field])
+  // 规则自己选了 voice：参考音频不继承默认（显式传的会盖掉 voice 里配的参考音频）
+  const inheritAudio = !hasAudio && !own.voice
   return {
-    speakerAudio: hasAudio ? own.speaker_audio || '' : defaults.speakerAudio,
-    promptAudio: hasAudio ? own.prompt_audio || '' : defaults.promptAudio,
-    promptText: hasAudio ? own.prompt_text || '' : defaults.promptText,
-    textLanguage: own.text_language || defaults.textLanguage,
-    promptLanguage: own.prompt_language || defaults.promptLanguage,
+    speakerAudio: hasAudio ? own.speaker_audio || '' : inheritAudio ? base.speakerAudio : '',
+    promptAudio: hasAudio ? own.prompt_audio || '' : inheritAudio ? base.promptAudio : '',
+    promptText: hasAudio ? own.prompt_text || '' : inheritAudio ? base.promptText : '',
+    textLanguage: own.text_language || base.textLanguage,
+    promptLanguage: own.prompt_language || base.promptLanguage,
+    voice: hasModel ? own.voice || '' : base.voice,
+    gptModel: hasModel ? own.gpt_model || '' : base.gptModel,
+    sovitsModel: hasModel ? own.sovits_model || '' : base.sovitsModel,
   }
 }
 
-// 缓存键里的「音色」部分：参考音频 + 语言 + 参考文字稿（它们变了合成结果就变）。
-// 没有语言、没有文字稿时和只有参考音频的键完全一样
+// 缓存键里的「音色」部分：参考音频 + 语言 + 参考文字稿 + 模型（它们变了合成结果就变）。
+// 没有语言、没有文字稿、没有模型时和只有参考音频的键完全一样 —— 不用模型的老缓存不会因为加了模型字段而作废。
+// 模型（voice / gpt_model / sovits_model）必须进键：只换 voice 不换参考音频时，不进键就会命中旧缓存，读出来还是旧声音
 export function ttsVoiceKey(params) {
   const language = params.textLanguage || params.promptLanguage ? `\n${params.textLanguage}|${params.promptLanguage}` : ''
   const text = params.promptText ? `\n~${params.promptText}` : ''
-  return `${params.speakerAudio}\n${params.promptAudio}${language}${text}`
+  const model = params.voice || params.gptModel || params.sovitsModel ? `\n@${params.voice || ''}|${params.gptModel || ''}|${params.sovitsModel || ''}` : ''
+  return `${params.speakerAudio}\n${params.promptAudio}${language}${text}${model}`
 }
 
 // nodes: [{ node, block }]，按文档顺序。返回与 nodes 等长的 flag 数组（'' = 没有 flag）

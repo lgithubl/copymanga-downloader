@@ -27,6 +27,7 @@ const sha1 = (v) => createHash('sha1').update(v).digest('hex')
 
 // ================= 1) 纯逻辑 =================
 const DEFAULTS = { speakerAudio: 'S.wav', promptAudio: 'P.wav', promptText: 'T', textLanguage: '', promptLanguage: 'zh' }
+const DEFAULTS_FULL = { voice: '', gptModel: '', sovitsModel: '', ...DEFAULTS }   // 参数里总带着模型三件套（没设 = 空）
 {
   const rules = [
     { match: 'p[style*="opacity"]', flag: 'ja', text_language: 'ja', prompt_audio: '/refs/ja.wav', prompt_text: 'あ' },
@@ -39,7 +40,7 @@ const DEFAULTS = { speakerAudio: 'S.wav', promptAudio: 'P.wav', promptText: 'T',
   check('参数回落：text_language 用规则的；prompt_language 没写 → 落回默认', ja.textLanguage === 'ja' && ja.promptLanguage === 'zh')
   const zh = ttsParamsFor(DEFAULTS, p, 'zh')
   check('只写了语言的规则：三件套全用默认；text_language 用规则的', zh.speakerAudio === 'S.wav' && zh.promptAudio === 'P.wav' && zh.promptText === 'T' && zh.textLanguage === 'zh' && zh.promptLanguage === 'zh', J(zh))
-  check('没有规则的 flag / 空 flag / 不认识的 flag：全用默认', J(ttsParamsFor(DEFAULTS, p, 'xx')) === J(DEFAULTS) && J(ttsParamsFor(DEFAULTS, p, '')) === J(DEFAULTS) && J(ttsParamsFor(DEFAULTS, null, 'ja')) === J(DEFAULTS))
+  check('没有规则的 flag / 空 flag / 不认识的 flag：全用默认', J(ttsParamsFor(DEFAULTS, p, 'xx')) === J(DEFAULTS_FULL) && J(ttsParamsFor(DEFAULTS, p, '')) === J(DEFAULTS_FULL) && J(ttsParamsFor(DEFAULTS, null, 'ja')) === J(DEFAULTS_FULL))
   const only = parseTtsRules([{ match: '@kana', flag: 'ja', speaker_audio: 'only-speaker.wav' }])
   const o = ttsParamsFor(DEFAULTS, only, 'ja')
   check('只写 speaker_audio 也算「写了三件套」：prompt_audio/prompt_text 留空（不拿默认的混进去）', o.speakerAudio === 'only-speaker.wav' && o.promptAudio === '' && o.promptText === '', J(o))
@@ -55,6 +56,29 @@ const DEFAULTS = { speakerAudio: 'S.wav', promptAudio: 'P.wav', promptText: 'T',
   check('清理（存进配置用）：只留合法字段、语言规整成小写、auto 去掉、多余字段丢、非法规则丢', canon(cleaned) === canon([{ match: 'p', flag: 'ja', text_language: 'ja', prompt_audio: '/a.wav', prompt_text: '  文字稿 ' }, { match: 'p', flag: 'zz' }]), J(cleaned))
   check('最多 50 条', cleanTtsRules(Array.from({ length: 80 }, (_, i) => ({ match: 'p', flag: `f${i}` }))).length === 50)
   check('参数太长 → 这条规则非法', parseTtsRules([{ match: 'p', flag: 'a', prompt_text: 'x'.repeat(2001) }]).errors.length === 1)
+}
+// ---- 模型（GSV-TTS-Lite 的 voice / gpt_model / sovits_model）----
+{
+  const MD = { ...DEFAULTS, voice: 'base-voice', gptModel: 'g.ckpt', sovitsModel: 's.pth' }
+  const rules = parseTtsRules([
+    { match: 'a', flag: 'v', voice: ' alice ' },
+    { match: 'b', flag: 'm', gpt_model: 'voices/b.ckpt', sovits_model: 'voices/b.pth' },
+    { match: 'c', flag: 'va', voice: 'bob', prompt_audio: 'bob-ref.wav' },
+    { match: 'd', flag: 'lang', text_language: 'ja' },
+  ])
+  check('模型字段：规则里能写 voice / gpt_model / sovits_model（去首尾空格），没有报错', rules.errors.length === 0 && rules.params.get('v').voice === 'alice', J([rules.errors, rules.params.get('v')]))
+  const v = ttsParamsFor(MD, rules, 'v')
+  check('规则写了 voice：模型整组取规则的（gpt/sovits 不混默认的），参考音频也不继承默认（不然会盖掉语音自己的参考音频）；语言照常回落', v.voice === 'alice' && v.gptModel === '' && v.sovitsModel === '' && v.speakerAudio === '' && v.promptAudio === '' && v.promptText === '' && v.promptLanguage === 'zh', J(v))
+  const m = ttsParamsFor(MD, rules, 'm')
+  check('规则只给了模型路径（没写 voice）：模型整组取规则的，参考音频继承默认（模型路径不带参考音频）', m.voice === '' && m.gptModel === 'voices/b.ckpt' && m.sovitsModel === 'voices/b.pth' && m.speakerAudio === 'S.wav' && m.promptAudio === 'P.wav', J(m))
+  const va = ttsParamsFor(MD, rules, 'va')
+  check('规则同时写了 voice 和参考音频：都用规则的（显式参考音频照传，GSV 会用它盖掉 voice 里的）', va.voice === 'bob' && va.promptAudio === 'bob-ref.wav' && va.speakerAudio === '', J(va))
+  const lang = ttsParamsFor(MD, rules, 'lang')
+  check('规则只写了语言：模型和参考音频都继承默认', lang.voice === 'base-voice' && lang.gptModel === 'g.ckpt' && lang.speakerAudio === 'S.wav' && lang.textLanguage === 'ja', J(lang))
+  check('模型字段不是字符串 → 这条规则非法', parseTtsRules([{ match: 'p', flag: 'x', voice: 5 }]).errors.length === 1)
+  check('缓存键：没有模型时和以前的公式完全一样（已有缓存继续命中）', ttsVoiceKey({ ...DEFAULTS_FULL, speakerAudio: 'S', promptAudio: 'P', promptText: '', promptLanguage: '' }) === 'S\nP')
+  const k0 = ttsVoiceKey(DEFAULTS_FULL), k1 = ttsVoiceKey({ ...DEFAULTS_FULL, voice: 'alice' }), k2 = ttsVoiceKey({ ...DEFAULTS_FULL, voice: 'bob' }), k3 = ttsVoiceKey({ ...DEFAULTS_FULL, gptModel: 'g' }), k4 = ttsVoiceKey({ ...DEFAULTS_FULL, sovitsModel: 'g' })
+  check('缓存键：只换 voice / gpt_model / sovits_model（参考音频不变）键也变 —— 不会命中旧声音的缓存', new Set([k0, k1, k2, k3, k4]).size === 5)
 }
 {
   check('缓存键：只有参考音频时和以前的公式完全一样（已有缓存继续命中）', ttsVoiceKey({ speakerAudio: 'S', promptAudio: 'P', promptText: '', textLanguage: '', promptLanguage: '' }) === 'S\nP')
@@ -98,6 +122,7 @@ const gsv = http.createServer(async (req, res) => {
     return
   }
   if (req.method === 'GET' && req.url.startsWith('/audio/')) { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(WAV); return }
+  if (req.method === 'GET' && req.url === '/api/voices') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ voices_file: '/models/voices.json', voices: { alice: { loaded: true }, bob: { loaded: false } } })); return }
   res.writeHead(404); res.end()
 })
 await new Promise((r) => gsv.listen(8196, '127.0.0.1', r))
@@ -170,6 +195,31 @@ const chunk = (texts, flags) => postJson(`/api/epub/${ITEM}/tts-chunk`, flags ==
   // 发出去时句尾补了 300ms 静音（倍速朗读防吃尾，见 web/library/wav-pad.mjs）：22050Hz 16 位单声道 = 6615 帧 × 2 字节
   const served = Buffer.from(await audio.arrayBuffer())
   check('缓存的音频能取回（wav，句尾补了 300ms 静音）', audio.status === 200 && served.length === WAV.length + 6615 * 2 && served.readUInt32LE(40) === 2205 * 2 + 6615 * 2, `${served.length}`)
+}
+// 模型：默认 voice 和 flag 自己的 voice 都发给 GSV；不同 voice 分批、各自一份缓存
+{
+  await setConfig({ epubTtsVoice: 'base-voice', epubTtsRules: [{ match: 'p[style*="opacity"]', flag: 'ja', voice: 'ja-voice' }, { match: '*', flag: 'zh', gpt_model: 'voices/zh.ckpt', sovits_model: 'voices/zh.pth' }] })
+  gsvCalls.length = 0
+  const M1 = '模型测试句子一。', M2 = 'モデルのテスト。'
+  const r = await chunk([M1, M2, `${M1}再`], ['', 'ja', 'zh'])
+  const byText = (t) => gsvCalls.find((c) => c.texts.includes(t))
+  const base = byText(M1), ja = byText(M2), zh = byText(`${M1}再`)
+  check('模型：三种参数分 3 批发（默认 voice / ja 的 voice / zh 的模型路径）', r.status === 200 && gsvCalls.length === 3, J(gsvCalls.map((c) => [c.texts, c.voice, c.gpt_model])))
+  check('模型：没有 flag 的句子带默认 voice，参考音频也照默认传', base?.voice === 'base-voice' && base?.speaker_audio === 'S.wav' && base?.gpt_model === undefined, J(base))
+  check('模型：ja 带自己的 voice，不带参考音频（交给语音自己的配置），也不带默认的 voice', ja?.voice === 'ja-voice' && ja?.speaker_audio === undefined && ja?.prompt_audio === undefined && ja?.prompt_text === undefined, J(ja))
+  check('模型：zh 带 gpt_model / sovits_model，不带 voice，参考音频继承默认', zh?.gpt_model === 'voices/zh.ckpt' && zh?.sovits_model === 'voices/zh.pth' && zh?.voice === undefined && zh?.speaker_audio === 'S.wav', J(zh))
+  const urlA = r.body.chunks[0].url
+  await setConfig({ epubTtsVoice: 'other-voice', epubTtsRules: [] })
+  gsvCalls.length = 0
+  const again = await chunk([M1])
+  check('模型：只换默认 voice（参考音频不变）→ 缓存地址变了、重新合成，不会读出旧声音', again.body.chunks[0].url !== urlA && gsvCalls.length === 1 && gsvCalls[0].voice === 'other-voice', J([urlA, again.body.chunks[0].url, gsvCalls]))
+  const voices = await api('/api/epub-tts/voices')
+  check('配置页「读取语音列表」：服务端转发 GSV 的 /api/voices', voices.status === 200 && J(Object.keys(voices.body.voices || {})) === J(['alice', 'bob']), J(voices))
+  await setConfig({ epubTtsVoice: '' })
+  gsvCalls.length = 0
+  const plain = await chunk([M1])
+  check('模型：不设 voice → 请求里不带 voice / gpt_model / sovits_model（和以前一样）', gsvCalls.length === 1 && !('voice' in gsvCalls[0]) && !('gpt_model' in gsvCalls[0]) && !('sovits_model' in gsvCalls[0]), J(gsvCalls))
+  await setConfig()
 }
 // 同一句话在不同 flag（不同音色）下是两份缓存
 {

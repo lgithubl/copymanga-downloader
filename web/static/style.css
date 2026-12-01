@@ -5114,3 +5114,7 @@ h2 {
 .gal-cache-dialog::backdrop { background: rgba(0,0,0,.5); }
 .gal-cache-status { display: grid; gap: 8px; margin: 16px 0; overflow-wrap: anywhere; font-size: 14px; }
 .gal-cache-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 配置页：输入框 + 旁边的小按钮放一行（voice + 读取语音列表） */
+.config-inline { align-items: center; display: flex; gap: 8px; }
+.config-inline input { flex: 1; min-width: 0; }

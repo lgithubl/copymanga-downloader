@@ -393,6 +393,12 @@ function defaultConfig() {
     epubTtsSpeakerAudio: '',
     epubTtsPromptAudio: '',
     epubTtsPromptText: '',
+    // 默认模型（GSV-TTS-Lite 的 voice / gpt_model / sovits_model，'' = 不传，用 GSV 的默认底模）。
+    // voice 是 GSV voices.json 里配好的语音；gpt_model / sovits_model 直接给模型路径（GSV 要开 GSV_TTS_ALLOW_MODEL_PATHS=1）。
+    // 用 voice 时，默认参考音频一般留空：GSV 里「请求显式传的 > voice 里配的」，填了会盖掉语音自己的参考音频
+    epubTtsVoice: '',
+    epubTtsGptModel: '',
+    epubTtsSovitsModel: '',
     // 文本/参考音频文本的语言：'' = 不传，GSV 自己 auto；ja/zh/en = 传给 /tts/batched。
     // 全局配置，不分书。
     epubTtsTextLanguage: '',
@@ -585,6 +591,9 @@ function normalizeConfig(value) {
     epubTtsSpeakerAudio: String(value?.epubTtsSpeakerAudio || defaults.epubTtsSpeakerAudio).trim(),
     epubTtsPromptAudio: String(value?.epubTtsPromptAudio || defaults.epubTtsPromptAudio).trim(),
     epubTtsPromptText: String(value?.epubTtsPromptText || defaults.epubTtsPromptText),
+    epubTtsVoice: String(value?.epubTtsVoice ?? defaults.epubTtsVoice).trim().slice(0, 300),
+    epubTtsGptModel: String(value?.epubTtsGptModel ?? defaults.epubTtsGptModel).trim().slice(0, 2000),
+    epubTtsSovitsModel: String(value?.epubTtsSovitsModel ?? defaults.epubTtsSovitsModel).trim().slice(0, 2000),
     epubTtsTextLanguage: normalizeEpubTtsLanguage(value?.epubTtsTextLanguage),
     epubTtsPromptLanguage: normalizeEpubTtsLanguage(value?.epubTtsPromptLanguage),
     epubTtsTextReplacements: String(value?.epubTtsTextReplacements || '').slice(0, 20000),
@@ -5601,6 +5610,17 @@ if (pathname === '/api/library/items/sample' && req.method === 'POST') {
         } : null,
       })
     }
+    // 配置页「读取语音列表」：转发 GSV-TTS-Lite 的 GET /api/voices（浏览器直连 GSV 会被跨域拦）
+    if (pathname === '/api/epub-tts/voices' && req.method === 'GET') {
+      if (!config.epubTtsApiBase) return json(res, 400, { error: '没有配置 TTS 服务地址' })
+      try {
+        const response = await fetch(`${String(config.epubTtsApiBase).replace(/\/+$/, '')}/api/voices`, { signal: AbortSignal.timeout(10000) })
+        if (!response.ok) return json(res, 502, { error: `GSV 返回 ${response.status}（GSV 版本太旧没有 /api/voices？）` })
+        return json(res, 200, await response.json())
+      } catch (error) {
+        return json(res, 502, { error: `连不上 GSV：${error.message}` })
+      }
+    }
     if (pathname.startsWith('/api/epub/') && pathname.endsWith('/tts-chunk') && req.method === 'POST') {
       const parts = pathname.split('/').filter(Boolean)
       const itemId = parts[2]
@@ -5852,6 +5872,9 @@ function epubTtsDefaultParams() {
     promptText: config.epubTtsPromptText,
     textLanguage: config.epubTtsTextLanguage,
     promptLanguage: config.epubTtsPromptLanguage,
+    voice: config.epubTtsVoice || '',
+    gptModel: config.epubTtsGptModel || '',
+    sovitsModel: config.epubTtsSovitsModel || '',
   }
 }
 // 这个 flag 实际用的 TTS 参数。flag 不是配置里的（页面传来的不能信）就是默认
@@ -6002,6 +6025,9 @@ async function resolveEpubTtsChunks(itemId, texts, flags = []) {
     promptText: paramsList[indexes[0]].promptText,
     textLanguage: paramsList[indexes[0]].textLanguage,
     promptLanguage: paramsList[indexes[0]].promptLanguage,
+    voice: paramsList[indexes[0]].voice,
+    gptModel: paramsList[indexes[0]].gptModel,
+    sovitsModel: paramsList[indexes[0]].sovitsModel,
     texts: indexes.map((i) => spokenTexts[i]),
   })
 
