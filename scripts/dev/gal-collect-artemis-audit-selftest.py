@@ -10,7 +10,7 @@ name=b'script/3_sayr17-1h.ast';code=b'astver=2.0';n=4+4+len(name)+12;index=struc
 work=pathlib.Path(tempfile.mkdtemp(prefix='artemis-audit-'));items=[]
 for i,(rel,raw)in enumerate([('test.pfs',pack),('test.pfs.010',b'DATA-NOT-PF8')]):
  p=work/str(i);p.write_bytes(raw);items.append(types.SimpleNamespace(rel=rel,path=str(p),size=len(raw),mtime=0))
-parts=list(scope['artemis_audit_files'](items,'amakano3'));report=json.loads(parts[-1][1]);assert any(r.get('member')=='script/3_sayr17-1h.ast' for r in report['files']);assert len(report['archives'])==2
+parts=list(scope['artemis_audit_files'](items,'amakano3',{}));report=json.loads(parts[-1][1]);assert any(r.get('member')=='script/3_sayr17-1h.ast' for r in report['files']);assert len(report['archives'])==2
 for row in report['files']:
  raw=pathlib.Path(next(e.path for e in items if e.rel==row['source'])).read_bytes()[row['offset']:row['offset']+row['bytes']];assert hashlib.sha256(raw).hexdigest()==row['sha256']
 print('PASS exact Artemis routing, valid index/target script capture, non-pf8 evidence and read-only hashes')

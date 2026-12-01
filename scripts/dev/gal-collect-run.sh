@@ -109,7 +109,7 @@ set -uo pipefail
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.24"
+VERSION="3.25"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:artemis-audit$'
@@ -515,10 +515,10 @@ def sha_file_stream(path, limit=None):
 PFS_SCRIPT_EXT = ('.ast', '.lua', '.tbl', '.asb', '.ini', '.ipt', '.sli', '.dat', '.csv', '.txt', '.json', '.xml')
 PFS_ENTRY_MAX = 80 * MB   # 一个 pfs 里选中的条目总量上限
 
-def pf8_entries(f, size):
+def pf8_entries(f, size, allowed=(b'pf8',)):
     """pf8 档案：'pf8' + u32 索引大小 + u32 条目数；索引块 = 前 索引大小 + 7 字节；每条 u32 名字长 + 名字(utf-8，\\ 分隔) + u32 0 + u32 偏移 + u32 大小。解析不了返回 None。"""
     f.seek(0); head = f.read(11)
-    if len(head) < 11 or head[:3] != b'pf8': return None
+    if len(head) < 11 or head[:3] not in allowed: return None
     isz, cnt = struct.unpack('<II', head[3:11])
     if isz <= 0 or isz + 7 > size or cnt <= 0 or cnt > 2000000: return None
     f.seek(0); idx = f.read(isz + 7); p = 11; ents = []
@@ -1895,7 +1895,7 @@ def nov29_definition_files(items,label):
     yield '__nov29_defs/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
 
-def artemis_audit_files(items,label):
+def artemis_audit_files(items,label,verify_plan=None):
     """Exact two-game source evidence. Read-only; archive headers/indices and small code only."""
     used=0;code_used=0;report={'game':label,'sourceReadOnly':True,'files':[],'archives':[],'omitted':[]}
     def part(e,off,n,kind,member=None):
@@ -1912,12 +1912,12 @@ def artemis_audit_files(items,label):
             with open(e.path,'rb')as f:h=f.read(64)
             arc={'source':rel,'sourceBytes':e.size,'headHex':h.hex()};report['archives'].append(arc)
             yield part(e,0,len(h),'archive-header')
-            if h[:3]!=b'pf8':
+            if h[:3]not in (b'pf6',b'pf8'):
                 if e.size>64:yield part(e,max(0,e.size-64),min(64,e.size),'archive-tail')
                 continue
             n=struct.unpack_from('<I',h,3)[0]+7
             if n>4*MB or n>e.size:raise RuntimeError('Artemis index bounds '+rel)
-            with open(e.path,'rb')as f:got=pf8_entries(f,e.size)
+            with open(e.path,'rb')as f:got=pf8_entries(f,e.size,allowed=(b'pf6',b'pf8'))
             if not got:raise RuntimeError('Artemis index parse failed '+rel)
             idx,entries=got;arc['entries']=len(entries);arc['indexSha1']=hashlib.sha1(idx[7:]).hexdigest()
             yield part(e,0,n,'archive-index')
@@ -1929,6 +1929,11 @@ def artemis_audit_files(items,label):
                 code_used+=size;yield part(e,off,size,'code',member)
         elif (label=='amakano3' and re.search(r'(?:^|/)3_sayr17-1h\.ast$',rel,re.I)) or re.search(r'(?:^|/)\.stamp\.json$',rel,re.I):
             if e.size<=2*MB and code_used+e.size<=8*MB:code_used+=e.size;yield part(e,0,e.size,'runtime')
+    media_plan = verify_plan if verify_plan is not None else {'amakano3': [{'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 478510137, 'bytes': 2252436, 'member': 'image/ev/ev_say_h14/ev_say_h14_01.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480762573, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_02.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480762721, 'bytes': 51583, 'member': 'image/ev/ev_say_h14/ev_say_h14_02.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480814304, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_03.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480814452, 'bytes': 45266, 'member': 'image/ev/ev_say_h14/ev_say_h14_03.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480859718, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_04.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480859866, 'bytes': 47226, 'member': 'image/ev/ev_say_h14/ev_say_h14_04.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480907092, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_05.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480907240, 'bytes': 81452, 'member': 'image/ev/ev_say_h14/ev_say_h14_05.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480988692, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_06.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 480988840, 'bytes': 99568, 'member': 'image/ev/ev_say_h14/ev_say_h14_06.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 481088408, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_07.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 481088556, 'bytes': 91727, 'member': 'image/ev/ev_say_h14/ev_say_h14_07.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 481180283, 'bytes': 144, 'member': 'image/ev/ev_say_h14/ev_say_h14_08.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 481180427, 'bytes': 1138698, 'member': 'image/ev/ev_say_h14/ev_say_h14_08.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 482319125, 'bytes': 144, 'member': 'image/ev/ev_say_h14/ev_say_h14_09.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 482319269, 'bytes': 1139885, 'member': 'image/ev/ev_say_h14/ev_say_h14_09.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 483459154, 'bytes': 144, 'member': 'image/ev/ev_say_h14/ev_say_h14_10.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 483459298, 'bytes': 1137951, 'member': 'image/ev/ev_say_h14/ev_say_h14_10.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 484597249, 'bytes': 144, 'member': 'image/ev/ev_say_h14/ev_say_h14_11.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 484597393, 'bytes': 1149488, 'member': 'image/ev/ev_say_h14/ev_say_h14_11.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 485746881, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_12.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 485747029, 'bytes': 221650, 'member': 'image/ev/ev_say_h14/ev_say_h14_12.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 485968679, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_13.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 485968827, 'bytes': 223158, 'member': 'image/ev/ev_say_h14/ev_say_h14_13.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 486191985, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_14.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 486192133, 'bytes': 230307, 'member': 'image/ev/ev_say_h14/ev_say_h14_14.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 486422440, 'bytes': 148, 'member': 'image/ev/ev_say_h14/ev_say_h14_15.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 486422588, 'bytes': 234736, 'member': 'image/ev/ev_say_h14/ev_say_h14_15.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 486657324, 'bytes': 146, 'member': 'image/ev/ev_say_h14/ev_say_h14_16.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 486657470, 'bytes': 373755, 'member': 'image/ev/ev_say_h14/ev_say_h14_16.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 487031225, 'bytes': 146, 'member': 'image/ev/ev_say_h14/ev_say_h14_17.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 487031371, 'bytes': 469757, 'member': 'image/ev/ev_say_h14/ev_say_h14_17.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 487501128, 'bytes': 3683015, 'member': 'image/ev/ev_say_h14/zev_say_h14_01.png'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 491184143, 'bytes': 157, 'member': 'image/ev/ev_say_h14/zev_say_h14_02.ipt'}, {'source': 'Amakano3.pfs.003', 'sourceBytes': 1678656902, 'offset': 491184300, 'bytes': 82380, 'member': 'image/ev/ev_say_h14/zev_say_h14_02.png'}], 'amanatu': [{'source': 'amanatu.pfs.010', 'sourceBytes': 1601782431, 'offset': 419816, 'bytes': 39754, 'member': 'image/evmask/ev_kaz_h11.png'}, {'source': 'amanatu.pfs.011', 'sourceBytes': 1190379894, 'offset': 62037, 'bytes': 1373421, 'member': 'image/bg/bg05a.png'}]}
+    for wanted in media_plan.get(label,[]):
+        e=next((e for e in items if e.rel.replace('\\','/').casefold()==wanted['source'].casefold()),None)
+        if not e or e.size!=wanted['sourceBytes']:raise RuntimeError('Artemis verification source mismatch '+wanted['source'])
+        yield part(e,wanted['offset'],wanted['bytes'],'original-media',wanted['member'])
     report['sampleBytes']=used
     yield '__artemis_audit/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
