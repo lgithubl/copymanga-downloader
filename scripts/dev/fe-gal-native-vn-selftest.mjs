@@ -1,0 +1,128 @@
+// Optional verification against locally collected, original scene states.
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import net from 'node:net'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { virtualEntry } from '../../web/library/gal/containers.mjs'
+const fixtureFile = process.env.GAL_NATIVE_FIXTURES
+if (!fixtureFile) {
+  console.log('SKIP original-media browser verification: set GAL_NATIVE_FIXTURES to a local fixture manifest')
+  process.exit(0)
+}
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '@playwright/test'),
+  work = path.resolve(process.env.GAL_NATIVE_BROWSER_OUT || '.cache/gal-native-browser')
+await fs.mkdir(work, { recursive: true })
+const fixtures = JSON.parse(await fs.readFile(fixtureFile)),
+  errors = [],
+  misses = [],
+  logs = [],
+  results = []
+const probe = net.createServer()
+await new Promise((r) => probe.listen(0, '127.0.0.1', r))
+const port = probe.address().port
+await new Promise((r) => probe.close(r))
+const base = 'http://127.0.0.1:' + port,
+  server = spawn(process.execPath, ['web/server.mjs'], {
+    env: { ...process.env, DATA_DIR: work + '/server', HOST: '127.0.0.1', PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+server.stdout.on('data', (b) => logs.push(String(b)))
+server.stderr.on('data', (b) => logs.push(String(b)))
+let browser
+try {
+  let ready = false
+  for (let i = 0; i < 150; i++) {
+    try {
+      if ((await fetch(base + '/health')).ok) {
+        ready = true
+        break
+      }
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.ok(ready, logs.join(''))
+  browser = await chromium.launch({
+    headless: true,
+    args: ['--autoplay-policy=no-user-gesture-required'],
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  })
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await page.route(
+    (u) => u.pathname.startsWith('/native-fixture/'),
+    async (route) => {
+      const u = new URL(route.request().url()),
+        name = u.pathname.split('/').at(-1),
+        rel = u.searchParams.get('path'),
+        f = fixtures.find((f) => f.name === name)
+      try {
+        const e = await virtualEntry({
+          mediaDir: f.source,
+          config: f.config,
+          rels: f.config.resourceRoots.map((r) => r + '/' + rel),
+        })
+        assert.ok(e, 'Resource ' + rel)
+        const b = await e.read()
+        await route.fulfill({ status: 200, contentType: rel.endsWith('.ogg') ? 'audio/ogg' : 'image/png', body: b })
+      } catch (e) {
+        misses.push({ name, rel, error: e.message })
+        await route.fulfill({ status: 404, body: e.message })
+      }
+    },
+  )
+  await page.addInitScript(() => {
+    const Native = window.Audio
+    window.__played = []
+    window.Audio = function (src) {
+      const a = new Native(src)
+      a.addEventListener('playing', () => window.__played.push(a.src))
+      return a
+    }
+    window.Audio.prototype = Native.prototype
+  })
+  await page.goto(base)
+  await page.waitForLoadState('networkidle')
+  for (const f of fixtures) {
+    await page.evaluate(
+      async ({ reader }) => {
+        window.__player?.destroy()
+        window.__played = []
+        document.body.replaceChildren()
+        const host = document.createElement('div')
+        host.style.cssText = 'width:1200px;height:800px'
+        document.body.append(host)
+        const { createGalPlayer } = await import('/gal-player.js')
+        window.__player = createGalPlayer({ container: host, reader, startStep: 0 })
+      },
+      { reader: { resourceBase: base + '/native-fixture/' + f.name, node: { markers: [] }, scene: f.scene } },
+    )
+    await page.waitForFunction(() => document.querySelector('.gal-text')?.textContent?.length > 0)
+    if (!f.portraitOnly) await page.waitForFunction(() => window.__played.length > 0, null, { timeout: 20000 })
+    await page.waitForTimeout(500)
+    const info = await page.evaluate(() => ({
+      text: document.querySelector('.gal-text')?.textContent,
+      parts: [...document.querySelectorAll('canvas.gal-overlay')].map((c) => Number(c.dataset.parts || 0)),
+      played: window.__played,
+      image: [...document.querySelectorAll('.gal-stage img')].map((i) => ({
+        src: i.src,
+        w: i.naturalWidth,
+        h: i.naturalHeight,
+      })),
+    }))
+    const bytes = await page.screenshot({ path: work + '/' + f.name + '.png' })
+    assert.ok(bytes.length > 30000, 'Actual original image pixels must be present')
+    if (!f.portraitOnly) assert.ok(info.played.length)
+    results.push({ name: f.name, script: f.originalScript, step: f.originalStep, ...info })
+    console.log('Rendered and audio playing', f.name, info.parts)
+  }
+  assert.deepEqual(errors, [])
+  assert.deepEqual(misses, [])
+  await fs.writeFile(work + '/verification.json', JSON.stringify({ results, errors, misses }, null, 2))
+  console.log('PASS four original scenes rendered; original OGG played. ' + work)
+} finally {
+  await browser?.close()
+  server.kill('SIGTERM')
+  await fs.writeFile(work + '/server.log', logs.join(''))
+}

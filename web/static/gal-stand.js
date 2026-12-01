@@ -341,8 +341,8 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       if(crop&&(!crop.every(Number.isFinite)||crop[0]<0||crop[1]<0||crop[2]<=0||crop[3]<=0||crop[0]+crop[2]>img.naturalWidth||crop[1]+crop[3]>img.naturalHeight)){ctx.restore();return false}
       const w = (crop?crop[2]:img.naturalWidth) * f * sx * k
       const h = (crop?crop[3]:img.naturalHeight) * f * sy * k
-      const ax = Array.isArray(spec.anchor) ? Math.max(0, Math.min(1, num(spec.anchor[0], 0.5))) : 0.5
-      const ay = Array.isArray(spec.anchor) ? Math.max(0, Math.min(1, num(spec.anchor[1], 0.5))) : 0.5
+      const ax = Array.isArray(spec.origin)&&spec.origin.length===2&&spec.origin.every(Number.isFinite)?num(spec.origin[0])/img.naturalWidth:Array.isArray(spec.anchor) ? Math.max(0, Math.min(1, num(spec.anchor[0], 0.5))) : 0.5
+      const ay = Array.isArray(spec.origin)&&spec.origin.length===2&&spec.origin.every(Number.isFinite)?num(spec.origin[1])/img.naturalHeight:Array.isArray(spec.anchor) ? Math.max(0, Math.min(1, num(spec.anchor[1], 0.5))) : 0.5
       const left = geo.cx + k * num(spec.x) - w * (spec.flipX ? 1 - ax : ax), top = geo.cy + k * num(spec.y) - h * ay
       if(Number.isFinite(spec.rotation)&&spec.rotation){const px=geo.cx+k*num(spec.x),py=geo.cy+k*num(spec.y);ctx.translate(px,py);ctx.rotate(spec.rotation*Math.PI/180);ctx.translate(-px,-py)}
       if (spec.flipX) { ctx.translate(left * 2 + w, 0); ctx.scale(-1, 1) }

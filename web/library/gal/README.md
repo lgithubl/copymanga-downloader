@@ -1515,3 +1515,9 @@ Unity 2018 Mono，`Assembly-CSharp.dll` 没混淆（私有仓库 `arcrecord-d/` 
 - 原游戏目录只读；保存的是目录/卡片结果，不复制游戏图音资源。播放场景沿用原解析路径，不持久化为固定的播放结果。无需重新执行layout，更新镜像即可。
 
 接口：`GET /api/library/items/gal/<id>/cache-status`；`POST …/index-refresh` 接受当前 `sectionId`、`showMosaic`、`viewRules`，立即返回任务状态。reader 的 `cache` 字段包含当前可用快照和队列状态。
+
+### NekoSDK / YU-RIS / BISHOP 与原生分层 Artemis
+
+新增家族导入方案分别为 `nekosdk::advscript2`、`yuris::ystb`、`bishop::bsx`；Artemis 继续使用 `artemis::ast`。在“刷新 JSON”下拉选择家族，修改 rootDir、game.id 和 title，然后执行 gal-layout。新家族需要新版镜像及 layout 2.90.0。
+
+NEKOPACK4A / YPF / BSA 容器按需读取图片和声音，脚本转换后进入现有浏览流程，不执行原游戏程序。原生回想目录来自菜单/脚本的真实入口。未知指令保留定位诊断，基础音画可播放不代表全部原生动画或流程已经模拟。支持范围、真实画面/语音验收及剩余演出限制见 [四作接入记录](../../../scripts/dev/gal-native-four-20261201.md)。

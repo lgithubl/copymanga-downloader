@@ -22,6 +22,7 @@ import { createOptionsReader, safeRegex } from './options-merge.mjs'
 export const ADAPTER_ID = 'artemis::ast'
 export const DEFAULT_OPTIONS = {
   resDir: 'arc/res',
+  scriptDir:'arc/script',
   stage: [1280, 720],
   colorImages: [{ match: '^black$', color: [0, 0, 0] }, { match: '^white$', color: [255, 255, 255] }],
   speaker: { strip: [] },
@@ -37,6 +38,7 @@ export const DEFAULT_OPTIONS = {
   cgDirs: ['ev'],   // bg 的 path 是 ":<这些>/…"（:ev/ev_com_h05/）= 事件图（CG）：bg 指令带 cg: true，兜底封面当 CG 优先挑
   layers: { enabled: true, maxFade: 5 },   // bg 带 id（>= 1）= 叠在主背景上的图层（cinema 黑边 / 白闪 / sd 小人 / reco …），不是换背景；图都是 1280×720 的整幅画布（真实样本核对：cinema01 / reco / sd 都是 1280×720 带透明），按舞台 stage 原样叠；cgdel 去掉
   wait: { enabled: true, max: 10 },
+  nativePortraitParts: ['file','face','hoho','ex01','ex02','ex03','ex04','eye','mouth','brow','tear'],
   extraDirs: [],
 }
 const readOptions = createOptionsReader(DEFAULT_OPTIONS)
@@ -46,18 +48,21 @@ export const sniff = (text) => HEAD.test(String(text || '').replace(/^﻿/, '').
 export const explainSniff = () => '开头不是 astver = …（这个适配器吃 containers 从 pf8 里解密出来的 Artemis .ast 脚本）'
 
 export const contextFiles = () => []
-export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
-export const contextTextFilter = () => () => false
+export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, opt.scriptDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
+export const contextTextFilter = () => rel => /\.png\.pos\.json$|\.ast$/i.test(rel)
 export const contextWalkLimit = 800000
 export const contextSampleLimit = 20000
 
-export function prepare({ options, files, toResourcePath, resourceResolve, truncated }) {
+export function prepare({ options, files, texts, toResourcePath, resourceResolve, truncated }) {
   const opt = readOptions(options)
   const toRes = toResourcePath || ((rel) => rel)
   const resources = new Set()
   for (const rel of files || []) resources.add(toRes(rel))
   const resolver = createIndexResolver({ index: resources, cfg: { ...(resourceResolve || {}), caseInsensitive: true } })
-  return { opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
+  const pngInfo=new Map();for(const[rel,text]of Object.entries(texts||{})){try{pngInfo.set(toRes(rel).replace(/\.pos\.json$/i,'').toLowerCase(),JSON.parse(text))}catch{}}
+  const wrappers=[],stories=[];for(const[rel,text]of Object.entries(texts||{})){if(!/\.ast$/i.test(rel))continue;if(/\bselback\b/.test(text)){try{const ast=parseLua(text).get('ast');for(const b of ast?.map?.values()||[]){if(!(b instanceof LuaTable))continue;const back=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='selback'&&c.get('file')==='scene'),call=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='excall');if(back&&call){const stem=String(call.get('file')||''),target=(files||[]).find(f=>f.replace(/\\/g,'/').split('/').at(-1)===stem+'.ast');if(target)wrappers.push({id:target+'::'+(call.get('label')||'top'),title:stem,script:target+'::'+(call.get('label')||'top')})}}}catch{}}else if(/(?:^|\n)text\s*=\s*\{/.test(text))stories.push({id:rel,title:rel.replace(/\\/g,'/').split('/').at(-1).replace(/\.ast$/i,''),script:rel})}
+  const catalogTree=wrappers.length&&[...pngInfo.values()].some(v=>v.hasPosition)?{children:[{id:'special',title:'特殊场景',children:wrappers},{id:'story',title:'剧情',children:stories}]}:null
+  return { catalogTree, layeredPortraits:[...pngInfo.values()].some(v=>v.hasPosition), pngInfo, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
 }
 
 // ---------- Lua 表解析（只认 ast 用到的子集：表 / 字符串 / 数字 / true false nil / 标识符；注释） ----------
@@ -305,8 +310,25 @@ export function parse(text, ctx = null, meta = {}) {
     }
     dirty = true
   }
+  function clearNativeFg(ch) { for(const slot of overlays.keys())if(slot.startsWith('fg:')&&(!ch||slot.startsWith(`fg:${ch}:`))) {overlays.delete(slot);dirty=true} }
+  function onNativeFg(cmd) {
+    const ch=strParam(cmd,'ch')||strParam(cmd,'file'),dir=imageDirOf(strParam(cmd,'path')),head=strParam(cmd,'head')
+    clearNativeFg(ch)
+    const parts=opt.nativePortraitParts;let rendered=0
+    for(const [i,key]of parts.entries()){
+      const value=strParam(cmd,key);if(!value)continue
+      const hit=find([`${dir}/${value}`,`${dir}/${head}${value}`],opt.imageExts),img=imageRef(hit,value)
+      if(!img)continue
+      const info=ctx?.pngInfo?.get(hit.toLowerCase());if(!info?.hasPosition){count('raw',`fg:missing-png-origin:${value}`);continue}
+      const slot=`fg:${ch}:${key}`,scale=num(param(cmd,'zoom'),100)/100
+      const crop=info.animation?[0,0,info.animation.width,info.animation.height]:null
+      overlays.set(slot,{op:'overlay',slot,src:img.src,fit:'none',stage:opt.stage,kind:'stand',anchor:[0,0],x:info.x+num(param(cmd,'x'))-opt.stage[0]/2,y:info.y+num(param(cmd,'y'))-opt.stage[1]/2,z:num(param(cmd,'lv'),4)*10+i,scaleX:scale,scaleY:scale,...(crop?{crop}:{})});rendered++
+    }
+    if(rendered)stats.stands++;dirty=true
+  }
   function onFg(cmd) {
-    const mode = num(param(cmd, 'mode'), 0)
+    const native=Boolean(strParam(cmd,'path').startsWith(':fg/')&&(num(param(cmd,'mode'))===3||ctx?.layeredPortraits));const mode = num(param(cmd, 'mode'), native?3:0)
+    if(native&&opt.stand.enabled){const ch=strParam(cmd,'ch');if(mode===-2){clearNativeFg();return}if(mode===-1||mode===1){clearNativeFg(ch);return}if(mode>=2){onNativeFg(cmd);return}}
     if (mode === -2) { if (stands.size) { stands = new Map(); dirty = true } return }
     if (mode === -1) { if (stands.delete(strParam(cmd, 'ch') || strParam(cmd, 'file'))) dirty = true; return }   // 删这个角色的立绘（mx / time 的滑出动画不做）
     if (mode !== 2 || !opt.stand.enabled) { count('ignored', `fg:mode=${mode}`); return }
@@ -415,8 +437,9 @@ export function parse(text, ctx = null, meta = {}) {
   for (const [key, value] of ast.map) if (key !== 'label' && isTable(value)) blocks.set(key, value)
   stats.blocks.total = blocks.size
   const labels = ast.get('label')
-  const top = isTable(labels) && isTable(labels.get('top')) ? labels.get('top').get('block') : null
+  const top = isTable(labels) && isTable(labels.get(meta.scene||'top')) ? labels.get(meta.scene||'top').get('block') : null
   let key = typeof top === 'string' && blocks.has(top) ? top : [...blocks.keys()][0]
+  if(meta.scene&&!top)throw Error('Artemis 场景标签不存在：'+meta.scene)
   const seen = new Set()
   while (key && blocks.has(key) && !seen.has(key)) {
     seen.add(key)
@@ -438,7 +461,7 @@ export function parse(text, ctx = null, meta = {}) {
       else if (name === 'ex') { if (strParam(item, 'func') === 'wait') { if (opt.wait.enabled) { const seconds = Math.min(opt.wait.max, num(param(item, 'time')) / 1000); if (seconds > 0) emit({ op: 'wait', seconds }) } } else count('ignored', `ex:${strParam(item, 'func')}`) }
       else if (name === 'select') selects.push(item)
       else if (name === 'excall') { const file = strParam(item, 'file'); if (file) { lastExcall = file; count('links', `excall:${file}`) } }
-      else count('ignored', name)
+      else {count('ignored', name);if(ctx?.layeredPortraits&&!['savetitle','msg','selback','bookmark','scene','evset'].includes(name)){stats.warnings??=[];if(stats.warnings.length<200)stats.warnings.push({script:meta.rel||meta.stem||'',block:key,command:name,step:steps.length});emit({op:'raw',cmd:'artemis:'+name,args:(meta.rel||meta.stem||'')+' '+key})}}
     }
     if (selects.length) onSelect(block, selects)
     if (!textDone) onText(block)   // 没有 {"text"} 标记但有 text 表（保险）
@@ -452,4 +475,5 @@ export function parse(text, ctx = null, meta = {}) {
   return { steps, stats, ...(nextScript ? { next: { script: nextScript } } : {}) }
 }
 
-export const artemisAstAdapter = { id: ADAPTER_ID, label: 'Artemis（.ast，经 containers 从 pf8 展开）', sniff, explainSniff, parse, contextFiles, contextDirs, contextTextFilter, contextWalkLimit, contextSampleLimit, prepare }
+export const catalog=ctx=>ctx?.catalogTree
+export const artemisAstAdapter = { catalog,sceneInPath:true,sceneThumbs:true, id: ADAPTER_ID, label: 'Artemis（.ast，经 containers 从 pf8 展开）', sniff, explainSniff, parse, contextFiles, contextDirs, contextTextFilter, contextWalkLimit, contextSampleLimit, prepare }

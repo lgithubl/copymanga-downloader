@@ -1,3 +1,6 @@
+import{nekosdkAdapter}from'./nekosdk-advscript2.mjs'
+import{yurisAdapter}from'./yuris-ystb.mjs'
+import{bishopAdapter}from'./bishop-bsx.mjs'
 import{resisterScriptAdapter}from'./resister-script.mjs'
 import{kaijuScriptAdapter}from'./kaiju-script.mjs'
 import{unitySpineGalleryAdapter}from'./unity-spine-gallery.mjs'
@@ -49,6 +52,9 @@ export function registerGalAdapter(adapter) {
   if (!adapter?.id || typeof adapter.parse !== 'function') throw new Error('gal adapter needs id and parse()')
   adapters.set(adapter.id, adapter)
 }
+registerGalAdapter(nekosdkAdapter)
+registerGalAdapter(yurisAdapter)
+registerGalAdapter(bishopAdapter)
 registerGalAdapter(resisterScriptAdapter)
 registerGalAdapter(kaijuScriptAdapter)
 registerGalAdapter(unitySpineGalleryAdapter)

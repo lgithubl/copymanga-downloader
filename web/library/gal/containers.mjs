@@ -1,3 +1,4 @@
+import { NATIVE_FORMATS, expandNative, buildNativeVirtual, readNativeVirtual } from './native-vn-containers.mjs'
 import{SILKY_RESOURCE_VERSION,silkyPayload,decodeMes,akbInfo,decodeAkb,akbPng}from './silky.mjs'
 import {unityNativeIndex,expandUnityNative,invalidateUnityNative} from './unity-native.mjs'
 import {readSakanaIndex,readSakanaEntry,decodeSxEntry,sakanaMetadata,fafaValue,sakanaStorageSig} from './sakana.mjs'
@@ -48,6 +49,7 @@ import { DEFAULT_LANGUAGES, buildDramas, buildLineDramas, dramaGroup, mergeDrama
 import { decodeKrkrScnBuffer } from './krkr-scn.mjs'
 import { extractZipMember, parseZipCentral, parseZipEnd } from './l2d-zip.mjs'
 import { Psb, isPsb } from './psb.mjs'
+import { readArtemisPngInfo } from './artemis-png.mjs'
 import { pf8Decrypt, readPf8Index } from './pf8.mjs'
 import { convertEmotePsb, findEmoteSeed } from './emote-psb.mjs'
 import { unpremultiplyPng } from './png-unpremultiply.mjs'
@@ -154,6 +156,9 @@ const TOMOE_ARC04_DECODER = {
 }
 // 脚本解码器：id → { ext 的默认值, decode(buffer, { arc, name }) → 文本 }
 export const SCRIPT_DECODERS = Object.freeze({
+  'nekosdk-advscript2':{ext:'neko',decode(){throw Error('Neko requires its native archive pipeline')}},
+  'yuris-ystb':{ext:'yuris',decode(){throw Error('YU-RIS requires YSCM and YSTL metadata')}},
+  'bishop-bsx':{ext:'bishop',decode(){throw Error('BSX requires its native pipeline')}},
   'age-sys4': { ext: 'age', decode: encodeAgeScriptPackage },
   'bgi-bs': BGI_BS_DECODER,
   'artemis-ast': ARTEMIS_AST_DECODER,
@@ -207,7 +212,7 @@ export const SCRIPT_DECODERS = Object.freeze({
 export const SCRIPT_DECODER_IDS = Object.freeze([...Object.keys(SCRIPT_DECODERS),'naninovel','unity-utage','rpgmaker-unite','resister','celltalk','rexex','orcx','catpaw','unity-spine-gallery','kaiju'])
 
 // 各格式的「容器文件」文件名：dsm 里 .dsm = 脚本、.psm = 图（一个文件一个条目）
-const arcRegex = (cfg) => (cfg.format === 'sakana' ? /\.sx$/i : cfg.format === 'pac' ? /\.pac$/i : cfg.format === 'pf8' ? /\.pfs(\.\d+)?$/i : cfg.format === 'krkr' ? /\.xp3$/i : cfg.format === 'xfl' ? /\.xfl$/i : cfg.format === 'dsm' ? /\.(dsm|psm)$/i : cfg.format === 'mhp' ? /\.mhp$/i : cfg.format === 'tomoe' ? /^(Arc0\d|Data\d+)\.dat$/i : cfg.format === 'imys' ? /\.encrypted$/i : cfg.format === 'arcdrama' ? /\.txt$/i : /\.arc$/i)
+const arcRegex = (cfg) => (cfg.format === 'nekopack' ? /\.pak$/i : cfg.format === 'ypf' ? /\.ypf$/i : cfg.format === 'bishop' ? /(?:\.bsa$|^bsxx\.dat$)/i : cfg.format === 'sakana' ? /\.sx$/i : cfg.format === 'pac' ? /\.pac$/i : cfg.format === 'pf8' ? /\.pfs(\.\d+)?$/i : cfg.format === 'krkr' ? /\.xp3$/i : cfg.format === 'xfl' ? /\.xfl$/i : cfg.format === 'dsm' ? /\.(dsm|psm)$/i : cfg.format === 'mhp' ? /\.mhp$/i : cfg.format === 'tomoe' ? /^(Arc0\d|Data\d+)\.dat$/i : cfg.format === 'imys' ? /\.encrypted$/i : cfg.format === 'arcdrama' ? /\.txt$/i : /\.arc$/i)
 // ---------- ARC 读取 ----------
 // 按 config.containers.format：willplus（默认）/ buriko（BGI 的 BURIKO ARC20）。两种都返回 { size, entries: [{ name, offset, size }] }
 const readIndexFor = (file, cfg) => (cfg?.format === 'edo' ? readEdoIndex(file) : cfg?.format === 'pac' ? readPacIndex(file) : cfg?.format === 'buriko' ? readBurikoArcIndex(file) : cfg?.format === 'pf8' ? readPf8Index(file) : ['arcfam','silky'].includes(cfg?.format) ? readArcfamIndex(file) : cfg?.format === 'xfl' ? readXflIndex(file) : readArcIndex(file))
@@ -411,7 +416,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v2']:[]), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -1152,6 +1157,8 @@ function hitFor(v, rel) {
 }
 // 取一个虚拟条目的字节（转好格式 / 解好密的）
 async function readHit(hit) {
+  if(hit.transform==='native-vn')return readNativeVirtual(hit)
+  if(hit.transform==='pf8-png-info')return Buffer.from(JSON.stringify(await readArtemisPngInfo(hit)))
   if(hit.transform==='unity-native')return hit.readNative()
   if(hit.transform==='sakana'){const f=await open(hit.file,'r');try{return decodeSxEntry(await readRange(f,hit.offset,hit.size),hit.sx)}finally{await f.close()}}
   if(hit.transform==='edo'){const f=await open(hit.file,'r');try{return edoPayload(await readRange(f,hit.offset,hit.size))}finally{await f.close()}}
@@ -1357,6 +1364,7 @@ function imysAcbToWav(data, hit) {
 }
 
 async function buildVirtual(mediaDir, cfg, arcs, sig) {
+  if(NATIVE_FORMATS.includes(cfg.format))return buildNativeVirtual(cfg,arcs,sig)
   if (cfg.format === 'age') {
     if (cfg.scan.length !== 1) throw Error('AGE requires one scan root')
     const catalog = await readAgeCatalog(mediaDir, { root: cfg.scan[0], dir: cfg.dir, maxEntries: cfg.maxEntries }), map = new Map(), files = []
@@ -1554,6 +1562,7 @@ async function buildVirtual(mediaDir, cfg, arcs, sig) {
           }
           if (classifyPf8(name).kind !== 'res') continue
           if ((rule.include.length && !rule.include.some((re) => re.test(name))) || rule.exclude.some((re) => re.test(name))) continue
+          if (/^image\/fg\/(?!_blog\/).*\.png$/i.test(name)) add(`${cfg.dir}/${resRel(cfg, stem, name)}.pos.json`, { file, offset: entry.offset, size: entry.size, transform: 'pf8-png-info', key })
           add(`${cfg.dir}/${resRel(cfg, stem, name)}`, { file, offset: entry.offset, size: entry.size, transform: 'pf8', key })
           continue
         }
@@ -1823,7 +1832,7 @@ async function run(mediaDir, cfg) {
       const stem = cfg.format === 'pf8' ? pf8Stem(arcName) : withoutExt(arcName)
       const tmp = path.join(outRoot, `.tmp-${process.pid}-${Date.now()}`)
       try {
-        const result = await (cfg.format === 'sakana' ? expandSakana({file,cfg,outRoot:tmp,budget}) : cfg.format === 'krkr' ? expandKrkr({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'dsm' ? expandDsm({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'mhp' ? expandMhp({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'tomoe' ? expandTomoe({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'arcdrama' ? expandArcdrama({ file, arcName, rule, cfg, outRoot: tmp, budget }) : expandArc({ file, arcName, rule, cfg, outRoot: tmp, budget }))
+        const result = await (NATIVE_FORMATS.includes(cfg.format) ? expandNative({file,arcName,rule,cfg,outRoot:tmp,budget}) : cfg.format === 'sakana' ? expandSakana({file,cfg,outRoot:tmp,budget}) : cfg.format === 'krkr' ? expandKrkr({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'dsm' ? expandDsm({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'mhp' ? expandMhp({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'tomoe' ? expandTomoe({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'arcdrama' ? expandArcdrama({ file, arcName, rule, cfg, outRoot: tmp, budget }) : expandArc({ file, arcName, rule, cfg, outRoot: tmp, budget }))
         // 先展开到临时目录，再整体换掉这个容器的两个子目录（中途失败不会留下半截内容）
         for (const part of ['script', 'res', 'refs']) {
           const from = path.join(tmp, part, stem)

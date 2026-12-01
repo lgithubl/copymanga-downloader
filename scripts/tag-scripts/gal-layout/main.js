@@ -59,6 +59,70 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 //   · 只能写数据：数组 / 对象 / 字符串（正则写成源码字符串）/ 数字 / 布尔 / null。
 // ======================================================================
 export const ADAPTER_RULES = {
+"bishop::bsx":{
+  "resDir": "arc/res",
+  "scriptDir": "arc/script",
+  "stage": [
+    1024,
+    768
+  ],
+  "maxInstructions": 300000,
+  "maxWait": 5,
+  "initialVariables": {},
+  "exitLabels": [
+    "boot",
+    "title",
+    "Main",
+    "Map"
+  ],
+  "portrait": {
+    "match": "^(bu[0-9]{2}[a-z][0-9]{2})([0-9]{2})([a-z])([0-9]{2})$",
+    "body": "${1}${2}${3}",
+    "face": "${1}01${3}${4}",
+    "hairSuffix": "_hair"
+  }
+},
+"yuris::ystb":{
+  "resDir": "arc/res",
+  "stage": [
+    1280,
+    720
+  ],
+  "maxInstructions": 200000,
+  "maxWait": 5,
+  "runtime": "eris",
+  "imageExts": [
+    "png",
+    "jpg",
+    "bmp"
+  ],
+  "audioExts": [
+    "ogg",
+    "wav"
+  ],
+  "aliases": {},
+  "initialVariables": {}
+},
+"nekosdk::advscript2":{
+  "resDir": "arc/res",
+  "scriptDir": "arc/script",
+  "stage": [
+    1920,
+    1080
+  ],
+  "maxNodes": 100000,
+  "maxWait": 5,
+  "imageExts": [
+    "png",
+    "bmp"
+  ],
+  "audioExts": [
+    "ogg",
+    "wav"
+  ],
+  "entryNode": 1,
+  "replay": true
+},
   'kaiju::unity':{dir:'arc',language:'cn',voiceLanguage:'ja',maxCommands:200000},
   'unityspine::gallery':{dir:'arc',skin:'default',language:'zh-CN',interactionLimit:8,maxCommands:200000},
   'resister::unity':{dir:'arc',language:'zh-CN',maxCommands:200000},
@@ -1232,92 +1296,94 @@ export const ADAPTER_RULES = {
   },
   // artemis::ast：Artemis 家族的脚本适配器（.ast = Lua 表 → 场景）。抄自 web/library/gal/adapters/artemis-ast.mjs 的 DEFAULT_OPTIONS（漂移由 gal-layout-rules-selftest 把关）
   'artemis::ast': {
-    "resDir": "arc/res",
-    "stage": [
-      1280,
-      720
-    ],
-    "colorImages": [
-      {
-        "match": "^black$",
-        "color": [
-          0,
-          0,
-          0
-        ]
-      },
-      {
-        "match": "^white$",
-        "color": [
-          255,
-          255,
-          255
-        ]
-      }
-    ],
-    "speaker": {
-      "strip": []
+  "resDir": "arc/res",
+  "scriptDir": "arc/script",
+  "stage": [
+    1280,
+    720
+  ],
+  "colorImages": [
+    {
+      "match": "^black$",
+      "color": [
+        0,
+        0,
+        0
+      ]
     },
-    "imageDirs": {
-      "bg": "image/bg",
-      "ev": "image/ev",
-      "sd": "image/sd",
-      "sys": "image/sys"
-    },
-    "imageExts": [
-      "png",
-      "jpg",
-      "jpeg",
-      "webp"
-    ],
-    "videoExts": [
-      "mp4",
-      "webm",
-      "ogv"
-    ],
-    "audioExts": [
-      "ogg",
-      "flac",
-      "wav",
-      "mp3"
-    ],
-    "bgmDir": "sound/bgm",
-    "seDir": "sound/se",
-    "voiceDirs": [
-      "sound/vo",
-      "sound/vobin"
-    ],
-    "stand": {
-      "enabled": true,
-      "dir": "image/fg/_blog",
-      "ext": "png",
-      "align": "center",
-      "useX": true,
-      "zoom": 3.3333,
-      "xScale": 1.5
-    },
-    "emote": {
-      "enabled": true,
-      "dir": "image/fg",
-      "ext": "emote.psb",
-      "xScale": 1.5,
-      "view": "bust",
-      "zoom": 0.72,
-      "top": 0.04
-    },
-    "cgDirs": [
-      "ev"
-    ],
-    "layers": {
-      "enabled": true,
-      "maxFade": 5
-    },
-    "wait": {
-      "enabled": true,
-      "max": 10
-    },
-    "extraDirs": []
+    {
+      "match": "^white$",
+      "color": [
+        255,
+        255,
+        255
+      ]
+    }
+  ],
+  "speaker": {
+    "strip": []
   },
+  "imageDirs": {
+    "bg": "image/bg",
+    "ev": "image/ev",
+    "sd": "image/sd",
+    "sys": "image/sys"
+  },
+  "imageExts": [
+    "png",
+    "jpg",
+    "jpeg",
+    "webp"
+  ],
+  "videoExts": [
+    "mp4",
+    "webm",
+    "ogv"
+  ],
+  "audioExts": [
+    "ogg",
+    "flac",
+    "wav",
+    "mp3"
+  ],
+  "bgmDir": "sound/bgm",
+  "seDir": "sound/se",
+  "voiceDirs": [
+    "sound/vo",
+    "sound/vobin"
+  ],
+  "stand": {
+    "enabled": true,
+    "dir": "image/fg/_blog",
+    "ext": "png",
+    "align": "center",
+    "useX": true,
+    "zoom": 3.3333,
+    "xScale": 1.5
+  },
+  "emote": {
+    "enabled": true,
+    "dir": "image/fg",
+    "ext": "emote.psb",
+    "xScale": 1.5,
+    "view": "bust",
+    "zoom": 0.72,
+    "top": 0.04
+  },
+  "cgDirs": [
+    "ev"
+  ],
+  "layers": {
+    "enabled": true,
+    "maxFade": 5
+  },
+  "wait": {
+    "enabled": true,
+    "max": 10
+  },
+  "nativePortraitParts": ["file","face","hoho","ex01","ex02","ex03","ex04","eye","mouth","brow","tear"],
+  "extraDirs": []
+},
   // bgi::bs：BGI / Ethornell 家族的脚本适配器（BurikoCompiledScript 事件流 → 场景）。抄自 web/library/gal/adapters/bgi-bs.mjs 的 DEFAULT_OPTIONS（漂移由 gal-layout-rules-selftest 把关）
   'bgi::bs': {
     "resDir": "arc/res",
@@ -3252,6 +3318,359 @@ export const LAYOUTS = {
   // ---- Artemis（pf8 档案 .pfs / .pfs.000 …，脚本 .ast = Lua 表）家族：game.id = artemis::<游戏>（任何以 artemis:: 开头的 id 都走这一项）。
   //   目录：<根>/{*.exe, *.pfs（脚本 / 声音 / 系统）, *.pfs.000 …（图）}。pf8 由引擎（config.containers，format: pf8）在服务端读：.ast 解密后展开到 <根>/arc/script/<pfs 名>/<脚本>.ast；
   //   图 / 声音只在 hybrid 的虚拟索引里（<根>/arc/res/<档案里的路径>，如 arc/res/image/bg/bg01a.png），被请求时才解密取出。
+  nekosdk: {
+  "title": "NekoSDK ADVScript2",
+  "kind": "nekosdk",
+  "detector": "nativeVn",
+  "family": "nekosdk::",
+  "autoOrder": 139.51,
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "/\\.pak$/i"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "story",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    "arc/res"
+  ],
+  "adapters": [
+    "nekosdk::advscript2"
+  ],
+  "adapterOptions": {
+    "nekosdk::advscript2": {
+      "scriptDir": {"path":["arc/script"]},
+      "resDir": {
+        "path": [
+          "arc/res"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "nekosdk::advscript2"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "resourceResolve": {},
+    "limits": {
+      "walkFiles": 800000,
+      "sampleFiles": 20000,
+      "sampleBytes": 262144,
+      "scriptBytes": 67108864
+    },
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptDecoder": "nekosdk-advscript2",
+      "scriptExt": "neko",
+      "mode": "hybrid",
+      "format": "nekopack",
+      "flat": true,
+      "rules": [
+        {
+          "match": "\\.pak$"
+        }
+      ],
+      "maxEntries": 500000,
+      "maxTotalMB": 1024
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "neko"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "overlays": true
+    },
+    "sceneMarkers": [
+      {
+        "label": "CG",
+        "kind": "cmd",
+        "op": "overlay",
+        "pick": "each",
+        "max": 10
+      }
+    ],
+    "pageSize": 100
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".neko",
+      "depth": 6
+    }
+  ],
+  "cover": [],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "本地原始包只读，脚本展开、图像和声音按需解码；开发中，未还原的原生指令会在场景诊断中显示脚本/偏移/操作码。"
+  ]
+},
+  yuris: {
+  "title": "YU-RIS / E-ris",
+  "kind": "yuris",
+  "detector": "nativeVn",
+  "family": "yuris::",
+  "autoOrder": 139.51999999999998,
+  "bases": ["", "pac", "Pac", "data"],
+  "searchDepth": 3,
+  "anchors": ["/\\.ypf$/i"],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "story",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    "arc/res"
+  ],
+  "adapters": [
+    "yuris::ystb"
+  ],
+  "adapterOptions": {
+    "yuris::ystb": {
+      "resDir": {
+        "path": [
+          "arc/res"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "yuris::ystb"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "resourceResolve": {},
+    "limits": {
+      "walkFiles": 800000,
+      "sampleFiles": 20000,
+      "sampleBytes": 262144,
+      "scriptBytes": 67108864
+    },
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptDecoder": "yuris-ystb",
+      "scriptExt": "yuris",
+      "mode": "hybrid",
+      "format": "ypf",
+      "flat": true,
+      "rules": [
+        {
+          "match": "\\.ypf$"
+        }
+      ],
+      "maxEntries": 500000,
+      "maxTotalMB": 1024
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "yuris"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "overlays": true
+    },
+    "sceneMarkers": [
+      {
+        "label": "CG",
+        "kind": "cmd",
+        "op": "overlay",
+        "pick": "each",
+        "max": 10
+      }
+    ],
+    "pageSize": 100
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".yuris",
+      "depth": 6
+    }
+  ],
+  "cover": [],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "本地原始包只读，脚本展开、图像和声音按需解码；开发中，未还原的原生指令会在场景诊断中显示脚本/偏移/操作码。"
+  ]
+},
+  bishop: {
+  "title": "BISHOP BSXScript 3.x",
+  "kind": "bishop",
+  "detector": "nativeVn",
+  "family": "bishop::",
+  "autoOrder": 139.53,
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "/^bsxx\\.dat$/i"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "story",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    "arc/res"
+  ],
+  "adapters": [
+    "bishop::bsx"
+  ],
+  "adapterOptions": {
+    "bishop::bsx": {
+      "resDir": {
+        "path": [
+          "arc/res"
+        ]
+      },
+      "scriptDir": {
+        "path": [
+          "arc/script"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "bishop::bsx"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "resourceResolve": {},
+    "limits": {
+      "walkFiles": 800000,
+      "sampleFiles": 20000,
+      "sampleBytes": 262144,
+      "scriptBytes": 67108864
+    },
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptDecoder": "bishop-bsx",
+      "scriptExt": "bishop",
+      "mode": "hybrid",
+      "format": "bishop",
+      "flat": true,
+      "rules": [
+        {
+          "match": "(?:\\.bsa$|^bsxx\\.dat$)"
+        }
+      ],
+      "maxEntries": 500000,
+      "maxTotalMB": 1024
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "bishop"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "overlays": true
+    },
+    "sceneMarkers": [
+      {
+        "label": "CG",
+        "kind": "cmd",
+        "op": "overlay",
+        "pick": "each",
+        "max": 10
+      }
+    ],
+    "pageSize": 100
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".bishop",
+      "depth": 6
+    }
+  ],
+  "cover": [],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "本地原始包只读，脚本展开、图像和声音按需解码；开发中，未还原的原生指令会在场景诊断中显示脚本/偏移/操作码。"
+  ]
+},
   artemis: {
     title: 'Artemis（pf8 + ast 脚本）', kind: 'artemis', detector: 'artemis', autoOrder: 139.5, family: 'artemis::',   // 紧跟 bgi，uviewer（通用）之前；探测时还要看 .pfs 的魔数是 pf8
     bases: [''], searchDepth: 3,
@@ -3259,7 +3678,7 @@ export const LAYOUTS = {
     scriptRoots: [{ id: 'story', dir: 'arc/script', label: '剧情' }],
     resourceRoots: ['arc/res'],
     adapters: ['artemis::ast'],
-    adapterOptions: { 'artemis::ast': { resDir: { path: ['arc/res'] } } },
+    adapterOptions: { 'artemis::ast': { resDir: { path: ['arc/res'] },scriptDir:{path:['arc/script']} } },
     ruleTables: ['artemis::ast'], ruleOverrides: {},
     engine: {
       classify: [],
@@ -3790,6 +4209,7 @@ const DETECTORS = {
   edo: (scope) => detectEdo(scope),
   silky: (scope) => detectSilky(scope),
   sakana:(scope)=>detectSakana(scope),
+  nativeVn:scope=>detectNativeVn(scope),
   krkr: (scope) => detectKrkr(scope),
   rscript: (scope) => detectRscript(scope),
   unity: (scope) => detectUnity(scope),
@@ -4064,8 +4484,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'unity-native'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'unity-native'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致
@@ -4691,6 +5111,13 @@ async function arcfamTableOk(file) {
     }
     return total > 0 && good >= total * 0.8
   } catch { return false } finally { await handle?.close().catch(() => {}) }
+}
+async function detectNativeVn(scope){
+ const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
+ const family=loc.entry.kind,format={nekosdk:'nekopack',yuris:'ypf',bishop:'bishop'}[family],pattern=family==='nekosdk'?/\.pak$/i:family==='yuris'?/\.ypf$/i:/^bsxx\.dat$/i
+ let source='',scan='';for(const sub of['.','pac','Pac','data']){const names=await listNames(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub))));for(const name of names.filter(n=>pattern.test(n))){const f=await open(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub,name))),'r').catch(()=>null);if(!f)continue;try{const b=Buffer.alloc(16);await f.read(b,0,16,0);const signature=b.toString('ascii');if(family==='nekosdk'?signature.startsWith('NEKOPACK4A'):family==='yuris'?signature.startsWith('YPF\0'):/^BSXScript\s*3\.[0-3]/.test(signature)){source=name;scan=sub;break}}finally{await f.close()}}if(source)break}
+ if(!source)return null
+ const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[join(loc.base,scan==='.'?'':scan)||'.'];const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||family+'::'+path.basename(scope.media).toLowerCase().replace(/[^a-z0-9]/g,'');scope.logs.push(family+' 原始容器：'+source);for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
 async function detectSakana(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
