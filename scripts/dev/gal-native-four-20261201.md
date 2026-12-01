@@ -28,7 +28,8 @@
 2. Chrome 实际显示并播放原 OGG：TODAYS2X `ep_001_001_100`、双子 `RP_001`、mkmp `Makoto_ev01`、bokukano2 `file_18_h::scene`。前两作选择的句子各有两段同时语音，实际两路均进入 playing 状态。
 3. Chrome 合成显示：mkmp `Makoto_ev01_02` 第 8 个文本步骤，身体 link 与表情 BSG 合成；bokukano2 `file_02` 第 28 个步骤，三个原 PNG 部件合成。已人工检查截图：头部、表情和身体对齐；大尺寸立绘没有仅显示下半身。
 4. 本地浏览器证据：`browser/verification.json` 与截图；服务端导入证据：`provider-verification.json`。浏览器测试抽取的是原场景对应步骤的已解析画面状态，不是原 EXE 运行截图。
-5. 可移植回归：`gal-native-vn-selftest.mjs` 检查节点顺序、截断拒绝、IF 描述符、分支、回想登记后的正文、身体/表情、缺失 label 与多路语音。旧 Artemis 36 项、BGI、旧 KiriKiri layout、规则表漂移及真实导入下拉检查通过。
+5. 正式资源接口缓存：同一个 BSA 中 `g20110.png` / `g20111.png` 分别返回不同的原始转换图（1,100,992 / 1,034,968 字节），再次取第一张仍与首次一致。资源键包含条目偏移/大小、源包签名和图像/坐标 JSON 表示，避免同包资源或元数据串缓存。证据：`resource-cache-verification.json`。
+6. 可移植回归：`gal-native-vn-selftest.mjs` 检查节点顺序、截断拒绝、IF 描述符、分支、回想登记后的正文、身体/表情、缺失 label 与多路语音。旧 Artemis 36 项、BGI、旧 KiriKiri layout、规则表漂移及真实导入下拉检查通过。
 
 可重跑浏览器检查：
 

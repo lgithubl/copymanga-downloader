@@ -178,7 +178,15 @@ export async function buildNativeVirtual(cfg, arcs, sig) {
     if (entries.length > cfg.maxEntries) throw Error('Native virtual entry limit')
     for (const e of entries) {
       if (!allowed(e, rule)) continue
-      const hit = { file, entry: e, transform: 'native-vn', nativeFormat: cfg.format }
+      const hit = {
+        file,
+        entry: e,
+        offset: e.offset,
+        size: e.size,
+        version: 'native-vn-v3:' + sig + ':body',
+        transform: 'native-vn',
+        nativeFormat: cfg.format,
+      }
       const logical =
         cfg.format === 'nekopack' && !e.name.includes('/')
           ? path
@@ -197,7 +205,8 @@ export async function buildNativeVirtual(cfg, arcs, sig) {
         const name = logical.replace(/\.(?:bmp|bsg|link)$/i, '.png'),
           rel = cfg.dir + '/res/' + name
         add(rel, hit)
-        if (/\.(?:bsg|link)$/i.test(e.name)) add(rel + '.pos.json', { ...hit, metadata: true })
+        if (/\.(?:bsg|link)$/i.test(e.name))
+          add(rel + '.pos.json', { ...hit, metadata: true, version: 'native-vn-v3:' + sig + ':position' })
       }
     }
   }

@@ -169,3 +169,56 @@ assert.equal(
   'nekosdk-catalog/1',
 )
 console.log('PASS Neko family discovery accepts native scripts without game-specific filename prefixes')
+
+// Public virtual-resource keys feed the disk cache. Different entries in one
+// archive, and an image versus its origin metadata, must never share a key.
+const { virtualEntry } = await import('../../web/library/gal/containers.mjs')
+const { normalizeGalConfig } = await import('../../web/library/gal/config.mjs')
+function rawBsg(color) {
+  const b = Buffer.alloc(68)
+  b.write('BSS-Graphics')
+  b.writeUInt32LE(4, 18)
+  b.writeUInt16LE(1, 22)
+  b.writeUInt16LE(1, 24)
+  b.writeUInt32LE(64, 50)
+  b.writeUInt32LE(4, 54)
+  Buffer.from(color).copy(b, 64)
+  return b
+}
+const resourceBodies = [rawBsg([0, 0, 255, 255]), rawBsg([255, 0, 0, 255])],
+  resourceNames = [Buffer.from('first.bsg\0'), Buffer.from('second.bsg\0')],
+  bsaHeader = Buffer.alloc(16),
+  bsaIndex = Buffer.alloc(24)
+bsaHeader.write('BSArc\0')
+bsaHeader.writeUInt16LE(3, 8)
+bsaHeader.writeUInt16LE(2, 10)
+bsaHeader.writeUInt32LE(152, 12)
+for (let i = 0; i < 2; i++) {
+  bsaIndex.writeUInt32LE(i ? resourceNames[0].length : 0, i * 12)
+  bsaIndex.writeUInt32LE(16 + i * 68, i * 12 + 4)
+  bsaIndex.writeUInt32LE(68, i * 12 + 8)
+}
+await writeFile(
+  path.join(work, 'resources.bsa'),
+  Buffer.concat([bsaHeader, ...resourceBodies, bsaIndex, ...resourceNames]),
+)
+const resourceConfig = normalizeGalConfig({
+  containers: {
+    enabled: true,
+    format: 'bishop',
+    mode: 'hybrid',
+    dir: 'arc',
+    scan: ['.'],
+    rules: [{ match: '^resources\\.bsa$', kinds: ['res'] }],
+  },
+})
+const resourceEntries = await Promise.all(
+  ['first.png', 'second.png', 'first.png.pos.json'].map((rel) =>
+    virtualEntry({ mediaDir: work, config: resourceConfig, rels: ['arc/res/' + rel] }),
+  ),
+)
+assert.ok(resourceEntries.every(Boolean))
+assert.equal(new Set(resourceEntries.map((e) => e.key)).size, 3)
+assert.notDeepEqual(await resourceEntries[0].read(), await resourceEntries[1].read())
+assert.equal(JSON.parse(await resourceEntries[2].read()).width, 1)
+console.log('PASS public cache identities distinguish sibling BSA images and image-position JSON')
