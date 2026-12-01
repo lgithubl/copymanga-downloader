@@ -109,7 +109,7 @@ set -uo pipefail
 # 2.25 RJ01746557 Naninovel：仅资源元数据与剧情程序集约47MiB，不收2.8GB纹理流；后续按实际引用补样本。
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
-VERSION="3.19"
+VERSION="3.20"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:yuris-audit$'
@@ -1902,7 +1902,7 @@ def yuris_audit_files(items,label):
         name='__yuris_audit/files/'+str(len(report['files']))+'-'+kind+'.bin';used+=n
         report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':off,'bytes':n,'name':name,'sha256':hashlib.sha256(raw).hexdigest(),'kind':kind})
         return name,raw,e.mtime
-    for e in sorted(items,key=lambda e:(not bool(re.search(r'(scripts?|ysbin|ysdata)\.(ypf|dat)$',e.rel,re.I)),e.rel)):
+    for e in sorted(items,key=lambda e:(not bool(re.search(r'(scripts?|ysbin|ysdata|data)\.(ypf|dat)$',e.rel,re.I)),e.rel)):
         rel=e.rel.replace('\\','/')
         if rel.lower().endswith('.ypf'):
             with open(e.path,'rb')as f:h=f.read(32)
@@ -1910,12 +1910,12 @@ def yuris_audit_files(items,label):
             if h[:4]!=b'YPF\0' or len(h)!=32:
                 yield part(e,0,len(h),'archive-header');continue
             version,count,n=struct.unpack_from('<III',h,4);arc.update(version=version,count=count,indexBytes=n)
-            full=bool(re.search(r'(scripts?|ysbin|ysdata)\.ypf$',rel,re.I)) and e.size<=12*MB and used+e.size<=16*MB
+            full=bool(re.search(r'(scripts?|ysbin|ysdata|data)\.ypf$',rel,re.I)) and e.size<=12*MB and used+e.size<=16*MB
             if full:yield part(e,0,e.size,'script-archive')
             elif n<=4*MB and n+32<=e.size and used+n+32<=18*MB:yield part(e,0,n+32,'archive-index')
             else:
                 yield part(e,0,32,'archive-header');report['omitted'].append({'source':rel,'reason':'Index/full script pack exceeds bounded audit budget'})
-        elif re.search(r'(?:^|/)(?:ysc|yscfg|yst_list|ysl|ysv)\.ybn$',rel,re.I) or re.search(r'(?:^|/)06_002h\.(?:yuris|ybn|txt)$',rel,re.I) or re.search(r'(?:^|/)(?:\.stamp|\.unity-stamp)\.json$',rel,re.I):
+        elif re.search(r'(?:^|/)(?:ysc|yscfg|yst_list|ysl|ysv)\.ybn$',rel,re.I) or re.search(r'(?:^|/)06_002h\.(?:yuris|ybn|txt)$',rel,re.I) or re.search(r'(?:^|/)(?:native-catalog|\.stamp|\.unity-stamp)\.json$',rel,re.I):
             if e.size<=4*MB and used+e.size<=19*MB:yield part(e,0,e.size,'runtime-or-script')
             else:report['omitted'].append({'source':rel,'sourceBytes':e.size,'reason':'Runtime file exceeds audit budget'})
     report['sampleBytes']=used
