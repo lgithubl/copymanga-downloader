@@ -3,7 +3,7 @@ import{createSpineEventAudio}from'/gal-spine-event-audio.js'
 import {createGalInteraction} from '/gal-interaction.js'
 import { createRpgUiLayer } from '/gal-rpgmaker-ui.js'
 import { rpgShakeFrames } from '/gal-shake.js'
-import { cleanNekoShake, isNekoShake, withNekoShake } from '/gal-neko-shake.js'
+import { NEKO_SHAKE_GLOBAL_KEY, cleanNekoShake, combinedNekoShake, isNekoShake, withNekoShake } from '/gal-neko-shake.js'
 import { mountSceneFonts } from '/gal-fonts.js'
 // Gal 播放器（DOM + 音频）。纯逻辑在 gal-engine.js。输入是服务端给的规范场景（见 web/library/gal/scene.mjs）。
 // 目前渲染：背景（渐变/纯色）、说话人和台词（含描边/颜色等样式片段）、BGM/语音/音效、黑场、wait、视频。
@@ -426,14 +426,22 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   autoChoiceInput.className = 'gal-set-number gal-set-autochoice'
   // 分组标题用 ::before 画（data-title），不占子元素位置：每组里的行序号保持稳定
   const section = (title, ...rows) => { const d = el('div', 'gal-set-section'); d.dataset.title = title; d.append(...rows); return d }
-  const nekoShakeCtl = checkRow('启用晃动', '只控制 NekoSDK 的循环位置晃动，不影响普通镜头移动、缩放和声音；按当前游戏保存')
+  const nekoGlobalCtl = checkRow('全局启用晃动', '控制此浏览器内所有 NekoSDK 游戏；全局关闭后，各游戏的局部开关都不能开启晃动')
+  nekoGlobalCtl.input.classList.add('gal-neko-shake-global-enabled')
+  const nekoGlobalFrequency = range(1, 400, 1, '全局频率百分比，与当前游戏的频率相乘')
+  const nekoGlobalAmplitude = range(0, 400, 1, '全局幅度百分比，与当前游戏的幅度相乘')
+  nekoGlobalFrequency.classList.add('gal-neko-shake-global-frequency')
+  nekoGlobalAmplitude.classList.add('gal-neko-shake-global-amplitude')
+  const nekoGlobalFrequencyValue = el('span', 'gal-set-value'), nekoGlobalAmplitudeValue = el('span', 'gal-set-value')
+  const nekoEffective = el('span', 'gal-neko-shake-effective')
+  const nekoShakeCtl = checkRow('当前游戏启用晃动', '只控制 NekoSDK 的循环位置晃动，不影响普通镜头移动、缩放和声音；按当前游戏保存')
   nekoShakeCtl.input.classList.add('gal-neko-shake-enabled')
   const nekoFrequency = range(1, 400, 1, '晃动频率：100% 为脚本速度，25% 为四分之一速度；只影响当前游戏')
   const nekoAmplitude = range(0, 400, 1, '晃动幅度：100% 为脚本位移，25% 为四分之一位移；0% 不晃动')
   nekoFrequency.classList.add('gal-neko-shake-frequency')
   nekoAmplitude.classList.add('gal-neko-shake-amplitude')
   const nekoFrequencyValue = el('span', 'gal-set-value'), nekoAmplitudeValue = el('span', 'gal-set-value')
-  const nekoShakeSection = section('循环晃动', nekoShakeCtl.row, row('晃动频率', nekoFrequency, nekoFrequencyValue), row('晃动幅度', nekoAmplitude, nekoAmplitudeValue))
+  const nekoShakeSection = section('循环晃动', nekoGlobalCtl.row, row('全局频率', nekoGlobalFrequency, nekoGlobalFrequencyValue), row('全局幅度', nekoGlobalAmplitude, nekoGlobalAmplitudeValue), nekoShakeCtl.row, row('当前游戏频率', nekoFrequency, nekoFrequencyValue), row('当前游戏幅度', nekoAmplitude, nekoAmplitudeValue), row('实际效果（全局 × 当前游戏）', nekoEffective))
   nekoShakeSection.hidden = scene.adapter !== 'nekosdk::advscript2' && !scene.steps.some(step => step.commands.some(c => isNekoShake(c.cycle)))
   settings.append(
     section('显示', row('字体大小', fontRange, fontValue), row('文本框透明度', opacityRange, opacityValue), colorRow, detailBtn, immBtn, fsBtn),
@@ -755,6 +763,10 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     return { still: cleanView(saved.still || legacy || zoomDefault), actor: cleanView(saved.actor || zoomDefault), camera: cleanCamera(saved.camera || (pd.cameraMode ? { mode: pd.cameraMode } : undefined)), blend: ['noAdditive', 'allNormal'].includes(saved.blend) ? saved.blend : 'native', expressions: saved.expressions && typeof saved.expressions === 'object' ? saved.expressions : {}, confirmed: saved.confirmed && typeof saved.confirmed === 'object' ? saved.confirmed : {}, showMosaic: typeof saved.showMosaic === 'boolean' ? saved.showMosaic : undefined, emote: typeof saved.emote === 'boolean' ? saved.emote : undefined, stand: cleanStand(saved.stand), nekoShake: cleanNekoShake(saved.nekoShake) }
   }
   let views = loadViews()
+  const loadGlobalNekoShake = () => {
+    try { return cleanNekoShake(JSON.parse(localStorage.getItem(NEKO_SHAKE_GLOBAL_KEY) || '{}')) } catch { return cleanNekoShake() }
+  }
+  let globalNekoShake = loadGlobalNekoShake()
   // 表情预设表：内置初始值（gal-spine.js）← 服务端配置（adapterOptions['girlscreation-tag'].expressions）← 这个媒体自己调的（views.expressions）
   const configExpressions = reader.item?.config?.adapterOptions?.['girlscreation-tag']?.expressions || {}
   const expressionTable = (extra = null) => mergeExpressions(configExpressions, views.expressions, extra)
@@ -804,16 +816,34 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     try { localStorage.setItem(viewStorageKey, JSON.stringify(views)) } catch { /* 存不了就只在这一页生效 */ }
   }
   const syncNekoShake = () => {
-    const p = views.nekoShake
+    const p = views.nekoShake, g = globalNekoShake, effective = combinedNekoShake(p, g)
+    nekoGlobalCtl.input.checked = g.enabled
+    nekoGlobalFrequency.value = String(g.frequency); nekoGlobalAmplitude.value = String(g.amplitude)
+    nekoGlobalFrequencyValue.textContent = g.frequency + '%'; nekoGlobalAmplitudeValue.textContent = g.amplitude + '%'
+    nekoGlobalFrequency.disabled = nekoGlobalAmplitude.disabled = !g.enabled
+    nekoEffective.textContent = effective.enabled && effective.amplitude > 0 ? `频率 ${Number(effective.frequency.toFixed(2))}% / 幅度 ${Number(effective.amplitude.toFixed(2))}%` : '已关闭'
     nekoShakeCtl.input.checked = p.enabled
     nekoFrequency.value = String(p.frequency); nekoAmplitude.value = String(p.amplitude)
     nekoFrequencyValue.textContent = p.frequency + '%'; nekoAmplitudeValue.textContent = p.amplitude + '%'
-    nekoFrequency.disabled = nekoAmplitude.disabled = !p.enabled
+    nekoFrequency.disabled = nekoAmplitude.disabled = !p.enabled || !g.enabled
   }
   const applyNekoShake = () => {
     views = { ...views, nekoShake: cleanNekoShake({ enabled: nekoShakeCtl.input.checked, frequency: nekoFrequency.value, amplitude: nekoAmplitude.value }) }
     syncNekoShake(); saveViews(); paintOverlays(true)
   }
+  const applyGlobalNekoShake = () => {
+    globalNekoShake = cleanNekoShake({ enabled: nekoGlobalCtl.input.checked, frequency: nekoGlobalFrequency.value, amplitude: nekoGlobalAmplitude.value })
+    try { localStorage.setItem(NEKO_SHAKE_GLOBAL_KEY, JSON.stringify(globalNekoShake)) } catch { /* 当前页面仍生效 */ }
+    syncNekoShake(); paintOverlays(true)
+  }
+  const onGlobalNekoShakeStorage = (event) => {
+    if (event.key !== NEKO_SHAKE_GLOBAL_KEY && event.key !== null) return
+    globalNekoShake = loadGlobalNekoShake()
+    syncNekoShake(); paintOverlays(true)
+  }
+  window.addEventListener('storage', onGlobalNekoShakeStorage)
+  nekoGlobalCtl.input.addEventListener('change', applyGlobalNekoShake)
+  for (const input of [nekoGlobalFrequency, nekoGlobalAmplitude]) input.addEventListener('input', applyGlobalNekoShake)
   nekoShakeCtl.input.addEventListener('change', applyNekoShake)
   for (const input of [nekoFrequency, nekoAmplitude]) input.addEventListener('input', applyNekoShake)
   syncNekoShake()
@@ -1436,7 +1466,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     return [...(event.sounds?.length?[event]:[]),...(event.extraSounds||[])].filter(s=>s.sounds?.length).map(s=>playOnce(s.sounds[Math.floor(Math.random()*s.sounds.length)],'se',{volume:randomRange(s.volume,.9),pitch:randomRange(s.pitch,1)}))
   }
   function paintOverlays(live = false, reset = false) {
-    const adjusted = state.overlays.map(o => withNekoShake(o, views.nekoShake))
+    const adjusted = state.overlays.map(o => withNekoShake(o, views.nekoShake, globalNekoShake))
     const over = adjusted.filter((o) => !o.under)
     const under = adjusted.filter((o) => o.under)
     if (overlayLayer || over.length) {
@@ -2531,6 +2561,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     document.removeEventListener('keydown', onModDown)
     document.removeEventListener('keyup', onModUp)
     window.removeEventListener('blur', onBlur)
+    window.removeEventListener('storage', onGlobalNekoShakeStorage)
     clearTimeout(fastTimer)
     cancelAnimationFrame(fitRaf)
     stopFrames()

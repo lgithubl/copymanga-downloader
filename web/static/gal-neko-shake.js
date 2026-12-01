@@ -1,3 +1,4 @@
+export const NEKO_SHAKE_GLOBAL_KEY = 'copymanga.gal.nekoShake.global'
 // Playback preferences only. Never rewrite the adapter's cached scene/timeline.
 export function cleanNekoShake(value = {}) {
   const percent = (v, fallback, min) =>
@@ -17,9 +18,14 @@ export function isNekoShake(cycle) {
     cycle.tracks.every((t) => ['x', 'y'].includes(t.property))
   )
 }
-export function withNekoShake(spec, preferences) {
+// Normalize each factor, not their product: 400% * 400% must remain 1600%.
+export function combinedNekoShake(local, global) {
+  const a = cleanNekoShake(local), b = cleanNekoShake(global)
+  return { enabled: a.enabled && b.enabled, frequency: a.frequency * b.frequency / 100, amplitude: a.amplitude * b.amplitude / 100 }
+}
+export function withNekoShake(spec, preferences, globalPreferences) {
   if (!isNekoShake(spec?.cycle)) return spec
-  const p = cleanNekoShake(preferences)
+  const p = combinedNekoShake(preferences, globalPreferences)
   if (!p.enabled || p.amplitude === 0) return { ...spec, cycle: null }
   if (p.frequency === 100 && p.amplitude === 100) return spec
   const frequency = p.frequency / 100,

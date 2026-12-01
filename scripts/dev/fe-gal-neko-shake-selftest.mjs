@@ -38,7 +38,8 @@ try {
     headless: true,
     executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   })
-  const page = await browser.newPage(),
+  const context = await browser.newContext()
+  const page = await context.newPage(),
     errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   await page.goto('http://127.0.0.1:' + server.address().port)
@@ -111,6 +112,34 @@ try {
   await page.evaluate(() => mount('B'))
   assert.equal(await page.locator('.gal-neko-shake-enabled').isChecked(), true)
   assert.equal(await page.locator('.gal-neko-shake-frequency').inputValue(), '100')
+  // Global factors multiply local factors without rewriting either game's preferences.
+  for (const [selector,value] of [['.gal-neko-shake-global-frequency','50'],['.gal-neko-shake-global-amplitude','40']]) {
+    await page.locator(selector).evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))},value)
+  }
+  assert.match(await page.locator('.gal-neko-shake-effective').textContent(),/频率 50% \/ 幅度 40%/)
+  await page.evaluate(()=>mount('A'))
+  await page.locator('.gal-cfg').click()
+  await page.locator('.gal-neko-shake-enabled').check()
+  assert.match(await page.locator('.gal-neko-shake-effective').textContent(),/频率 12.5% \/ 幅度 12%/)
+  assert.equal(await page.locator('.gal-neko-shake-frequency').inputValue(),'25')
+  const otherTab=await page.context().newPage()
+  await otherTab.goto('http://127.0.0.1:'+server.address().port)
+  await otherTab.evaluate(()=>localStorage.setItem('copymanga.gal.nekoShake.global',JSON.stringify({enabled:false,frequency:50,amplitude:40})))
+  await page.waitForFunction(()=>!document.querySelector('.gal-neko-shake-global-enabled').checked)
+  assert.equal(await page.locator('.gal-neko-shake-effective').textContent(),'已关闭')
+  assert.ok(await page.locator('.gal-neko-shake-frequency').isDisabled())
+  await page.waitForTimeout(100)
+  const stopped=await page.evaluate(()=>document.querySelector('canvas.gal-overlay').toDataURL())
+  await page.waitForTimeout(250)
+  assert.equal(await page.evaluate(()=>document.querySelector('canvas.gal-overlay').toDataURL()),stopped)
+  await page.evaluate(()=>mount('B'))
+  assert.equal(await page.locator('.gal-neko-shake-global-enabled').isChecked(),false)
+  assert.equal(await page.locator('.gal-neko-shake-enabled').isChecked(),true)
+  assert.equal(await page.locator('.gal-neko-shake-effective').textContent(),'已关闭')
+  await otherTab.evaluate(()=>localStorage.setItem('copymanga.gal.nekoShake.global',JSON.stringify({enabled:true,frequency:50,amplitude:40})))
+  await page.waitForFunction(()=>document.querySelector('.gal-neko-shake-global-enabled').checked)
+  assert.match(await page.locator('.gal-neko-shake-effective').textContent(),/频率 50% \/ 幅度 40%/)
+  await otherTab.close()
   await page.evaluate(() => mount('A', 'other'))
   assert.equal(
     await page.locator('.gal-neko-shake-enabled').evaluate((e) => e.closest('.gal-set-section').hidden),
@@ -118,7 +147,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'PASS player UI shake toggle freezes/resumes pixels, percentages persist per game, other adapters hide controls',
+    'PASS player UI shake toggle freezes/resumes pixels, percentages persist per game, global factors multiply local values, cross-tab global off freezes all games, other adapters hide controls',
   )
 } finally {
   await browser?.close()
