@@ -3,6 +3,7 @@ import{createSpineEventAudio}from'/gal-spine-event-audio.js'
 import {createGalInteraction} from '/gal-interaction.js'
 import { createRpgUiLayer } from '/gal-rpgmaker-ui.js'
 import { rpgShakeFrames } from '/gal-shake.js'
+import { cleanNekoShake, isNekoShake, withNekoShake } from '/gal-neko-shake.js'
 import { mountSceneFonts } from '/gal-fonts.js'
 // Gal 播放器（DOM + 音频）。纯逻辑在 gal-engine.js。输入是服务端给的规范场景（见 web/library/gal/scene.mjs）。
 // 目前渲染：背景（渐变/纯色）、说话人和台词（含描边/颜色等样式片段）、BGM/语音/音效、黑场、wait、视频。
@@ -425,11 +426,21 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   autoChoiceInput.className = 'gal-set-number gal-set-autochoice'
   // 分组标题用 ::before 画（data-title），不占子元素位置：每组里的行序号保持稳定
   const section = (title, ...rows) => { const d = el('div', 'gal-set-section'); d.dataset.title = title; d.append(...rows); return d }
+  const nekoShakeCtl = checkRow('启用晃动', '只控制 NekoSDK 的循环位置晃动，不影响普通镜头移动、缩放和声音；按当前游戏保存')
+  nekoShakeCtl.input.classList.add('gal-neko-shake-enabled')
+  const nekoFrequency = range(1, 400, 1, '晃动频率：100% 为脚本速度，25% 为四分之一速度；只影响当前游戏')
+  const nekoAmplitude = range(0, 400, 1, '晃动幅度：100% 为脚本位移，25% 为四分之一位移；0% 不晃动')
+  nekoFrequency.classList.add('gal-neko-shake-frequency')
+  nekoAmplitude.classList.add('gal-neko-shake-amplitude')
+  const nekoFrequencyValue = el('span', 'gal-set-value'), nekoAmplitudeValue = el('span', 'gal-set-value')
+  const nekoShakeSection = section('循环晃动', nekoShakeCtl.row, row('晃动频率', nekoFrequency, nekoFrequencyValue), row('晃动幅度', nekoAmplitude, nekoAmplitudeValue))
+  nekoShakeSection.hidden = scene.adapter !== 'nekosdk::advscript2' && !scene.steps.some(step => step.commands.some(c => isNekoShake(c.cycle)))
   settings.append(
     section('显示', row('字体大小', fontRange, fontValue), row('文本框透明度', opacityRange, opacityValue), colorRow, detailBtn, immBtn, fsBtn),
     section('音频', row('BGM 音量', bgmRange, bgmValue), ...AUDIO_GROUPS.map((g) => { const r = row(`${g.label}音量`, audioRanges[g.key].range, audioRanges[g.key].value); r.dataset.audioGroup = g.key; audioRanges[g.key].row = r; return r })),
     section('播放', row('自动：语音播完后等', delayInput, delayUnit), row('自动选择（-1 关 / 0 随机 / 1 2 3）', autoChoiceInput), fastResumeCtl.row, autoNextCtl.row, autoTransCtl.row, blockRow, ttsSourceRow, ttsVoicedCtl.row),
     section('画面', animRow, slowRow, fpsRow, seamRow, movieBrightnessCtl.row, movieContrastCtl.row, standRow, cgZoomRow, zoomRow, centerRow, camModeRow, camRow, blendRow, exprRow, mosaicRow, emoteRow),
+    nekoShakeSection,
   )
   hud.append(box)
   // 工具栏不再叠在舞台里：放在舞台下面、播放器最底部，和列表页底部固定条同一个位置、同一个顺序（↑ 在最左）
@@ -741,7 +752,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     const legacyCenter = String(localStorage.getItem(GAL_SETTINGS.stillCenterKey) || '').split(',').map(Number)
     const legacy = !saved.still && localStorage.getItem(GAL_SETTINGS.stillZoomKey) !== null ? { zoom: Number(localStorage.getItem(GAL_SETTINGS.stillZoomKey)), cx: legacyCenter[0], cy: legacyCenter[1] } : null
     const zoomDefault = pd.zoom !== undefined ? { zoom: pd.zoom } : undefined
-    return { still: cleanView(saved.still || legacy || zoomDefault), actor: cleanView(saved.actor || zoomDefault), camera: cleanCamera(saved.camera || (pd.cameraMode ? { mode: pd.cameraMode } : undefined)), blend: ['noAdditive', 'allNormal'].includes(saved.blend) ? saved.blend : 'native', expressions: saved.expressions && typeof saved.expressions === 'object' ? saved.expressions : {}, confirmed: saved.confirmed && typeof saved.confirmed === 'object' ? saved.confirmed : {}, showMosaic: typeof saved.showMosaic === 'boolean' ? saved.showMosaic : undefined, emote: typeof saved.emote === 'boolean' ? saved.emote : undefined, stand: cleanStand(saved.stand) }
+    return { still: cleanView(saved.still || legacy || zoomDefault), actor: cleanView(saved.actor || zoomDefault), camera: cleanCamera(saved.camera || (pd.cameraMode ? { mode: pd.cameraMode } : undefined)), blend: ['noAdditive', 'allNormal'].includes(saved.blend) ? saved.blend : 'native', expressions: saved.expressions && typeof saved.expressions === 'object' ? saved.expressions : {}, confirmed: saved.confirmed && typeof saved.confirmed === 'object' ? saved.confirmed : {}, showMosaic: typeof saved.showMosaic === 'boolean' ? saved.showMosaic : undefined, emote: typeof saved.emote === 'boolean' ? saved.emote : undefined, stand: cleanStand(saved.stand), nekoShake: cleanNekoShake(saved.nekoShake) }
   }
   let views = loadViews()
   // 表情预设表：内置初始值（gal-spine.js）← 服务端配置（adapterOptions['girlscreation-tag'].expressions）← 这个媒体自己调的（views.expressions）
@@ -792,6 +803,20 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     if (!viewStorageKey) return
     try { localStorage.setItem(viewStorageKey, JSON.stringify(views)) } catch { /* 存不了就只在这一页生效 */ }
   }
+  const syncNekoShake = () => {
+    const p = views.nekoShake
+    nekoShakeCtl.input.checked = p.enabled
+    nekoFrequency.value = String(p.frequency); nekoAmplitude.value = String(p.amplitude)
+    nekoFrequencyValue.textContent = p.frequency + '%'; nekoAmplitudeValue.textContent = p.amplitude + '%'
+    nekoFrequency.disabled = nekoAmplitude.disabled = !p.enabled
+  }
+  const applyNekoShake = () => {
+    views = { ...views, nekoShake: cleanNekoShake({ enabled: nekoShakeCtl.input.checked, frequency: nekoFrequency.value, amplitude: nekoAmplitude.value }) }
+    syncNekoShake(); saveViews(); paintOverlays(true)
+  }
+  nekoShakeCtl.input.addEventListener('change', applyNekoShake)
+  for (const input of [nekoFrequency, nekoAmplitude]) input.addEventListener('input', applyNekoShake)
+  syncNekoShake()
   const syncStandInputs = () => { standScaleInput.value = String(Math.round(views.stand.scale * 100)); standXInput.value = String(Math.round(views.stand.x)); standYInput.value = String(Math.round(views.stand.y)) }
   const applyStand = () => {
     views = { ...views, stand: cleanStand({ scale: Number(standScaleInput.value) / 100, x: standXInput.value, y: standYInput.value }) }
@@ -1411,8 +1436,9 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     return [...(event.sounds?.length?[event]:[]),...(event.extraSounds||[])].filter(s=>s.sounds?.length).map(s=>playOnce(s.sounds[Math.floor(Math.random()*s.sounds.length)],'se',{volume:randomRange(s.volume,.9),pitch:randomRange(s.pitch,1)}))
   }
   function paintOverlays(live = false, reset = false) {
-    const over = state.overlays.filter((o) => !o.under)
-    const under = state.overlays.filter((o) => o.under)
+    const adjusted = state.overlays.map(o => withNekoShake(o, views.nekoShake))
+    const over = adjusted.filter((o) => !o.under)
+    const under = adjusted.filter((o) => o.under)
     if (overlayLayer || over.length) {
       if (!overlayLayer) overlayLayer = createOverlayLayer({ parent: world, url, onMissing: markMissing, onEvent: overlayEvent, media: media() })
       overlayLayer.set(over, { live, reset })

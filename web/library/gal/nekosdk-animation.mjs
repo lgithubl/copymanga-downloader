@@ -40,7 +40,15 @@ export function nekoMotion(text, base = {}, { loop = true, key = '' } = {}) {
     }
   }
   return {
-    cycle: tracks.length ? { key, tracks, period: Math.max(...tracks.map((t) => t.at + t.seconds)), loop } : null,
+    cycle: tracks.length
+      ? {
+          key,
+          tracks,
+          period: Math.max(...tracks.map((t) => t.at + t.seconds)),
+          loop,
+          ...(loop && tracks.every((t) => ['x', 'y'].includes(t.property)) ? { control: 'neko-shake' } : {}),
+        }
+      : null,
     unsupported,
   }
 }
