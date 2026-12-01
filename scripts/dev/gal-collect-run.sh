@@ -110,7 +110,7 @@ set -uo pipefail
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
-VERSION="3.36"
+VERSION="3.37"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec02-proof$'
@@ -2072,7 +2072,7 @@ def nov29_detail_files(items,label):
 
 def dec02_proof_files(items,label):
     lookup={e.rel.replace('\\','/').casefold():e for e in items};report={'game':label,'sourceReadOnly':True,'files':[]};used=0
-    for row in ([{'source': 'KKC6_Data/StreamingAssets/aa/StandaloneWindows64/voice_assets_all_11e27e8627c4db01e32cc82d8352b074.bundle', 'sourceBytes': 119337236, 'offset': 78625985, 'bytes': 130930}] if label=='KKC6' else [{'source': 'res/g/ch/00040000/00040002P000.gyu', 'sourceBytes': 1242111, 'offset': 0, 'bytes': 1242111}, {'source': 'res/g/ch/00040000/00040002F.gyu', 'sourceBytes': 107072, 'offset': 0, 'bytes': 107072}] if label=='straysheep1' else []):
+    for row in ([{'source': 'KKC6_Data/StreamingAssets/aa/StandaloneWindows64/voice_assets_all_11e27e8627c4db01e32cc82d8352b074.bundle', 'sourceBytes': 119337236, 'offset': 78625985, 'bytes': 130930}] if label=='KKC6' else [{'source': 'res/g/ch/00040000/00040002P000.gyu', 'sourceBytes': 1242111, 'offset': 0, 'bytes': 1242111}, {'source': 'res/g/ch/00040000/00040002F.gyu', 'sourceBytes': 107072, 'offset': 0, 'bytes': 107072}]+[{'source':'res/g/ev/02/0297.wmv','sourceBytes':9705961,'offset':0,'bytes':9705961}] if label=='straysheep1' else []):
         e=lookup.get(row['source'].casefold())
         if not e or e.size!=row['sourceBytes']or row['offset']<0 or row['offset']+row['bytes']>e.size:raise RuntimeError('Proof source version/bounds mismatch')
         with open(e.path,'rb')as f:f.seek(row['offset']);data=f.read(row['bytes'])
