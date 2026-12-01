@@ -51,7 +51,7 @@ export const explainSniff = () => '开头不是 astver = …（这个适配器�
 
 export const contextFiles = () => []
 export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, opt.scriptDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
-export const contextTextFilter = () => rel => /\.png\.pos\.json$|\.ast$/i.test(rel)
+export const contextTextFilter = () => rel => /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel)
 export const contextWalkLimit = 800000
 export const contextSampleLimit = 20000
 
@@ -61,10 +61,52 @@ export function prepare({ options, files, texts, toResourcePath, resourceResolve
   const resources = new Set()
   for (const rel of files || []) resources.add(toRes(rel))
   const resolver = createIndexResolver({ index: resources, cfg: { ...(resourceResolve || {}), caseInsensitive: true } })
-  const pngInfo=new Map();for(const[rel,text]of Object.entries(texts||{})){try{pngInfo.set(toRes(rel).replace(/\.pos\.json$/i,'').toLowerCase(),JSON.parse(text))}catch{}}
+  const pngInfo = new Map(), imageRecipes = new Map()
+  for (const [rel, text] of Object.entries(texts || {})) {
+    if (/\.png\.pos\.json$/i.test(rel)) {
+      try { pngInfo.set(toRes(rel).replace(/\.pos\.json$/i, '').toLowerCase(), JSON.parse(text)) } catch {}
+    } else if (/\.ipt$/i.test(rel)) {
+      // IPT is declarative Lua data. Never execute the game's Lua code.
+      try { imageRecipes.set(toRes(rel).toLowerCase(), readImageRecipe(text)) }
+      catch (error) { imageRecipes.set(toRes(rel).toLowerCase(), { error: error.message, unsupported: error.code === 'ARTEMIS_IPT_MODE' }) }
+    }
+  }
   const wrappers=[],stories=[];for(const[rel,text]of Object.entries(texts||{})){if(!/\.ast$/i.test(rel))continue;if(/\bselback\b/.test(text)){try{const ast=parseLua(text).get('ast');for(const b of ast?.map?.values()||[]){if(!(b instanceof LuaTable))continue;const back=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='selback'&&c.get('file')==='scene'),call=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='excall');if(back&&call){const stem=String(call.get('file')||''),target=(files||[]).find(f=>f.replace(/\\/g,'/').split('/').at(-1)===stem+'.ast');if(target)wrappers.push({id:target+'::'+(call.get('label')||'top'),title:stem,script:target+'::'+(call.get('label')||'top')})}}}catch{}}else if(/(?:^|\n)text\s*=\s*\{/.test(text))stories.push({id:rel,title:rel.replace(/\\/g,'/').split('/').at(-1).replace(/\.ast$/i,''),script:rel})}
   const catalogTree=wrappers.length&&[...pngInfo.values()].some(v=>v.hasPosition)?{children:[{id:'special',title:'特殊场景',children:wrappers},{id:'story',title:'剧情',children:stories}]}:null
-  return { catalogTree, layeredPortraits:[...pngInfo.values()].some(v=>v.hasPosition), pngInfo, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
+  return { catalogTree, layeredPortraits:[...pngInfo.values()].some(v=>v.hasPosition), pngInfo, imageRecipes, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
+}
+
+// Native system/image/image.lua prioritises IPT over a same-name PNG. A diff
+// PNG is only a cropped patch; cut recipes split one canvas into several PNGs.
+// Coordinates and canvas dimensions stay in the recipe's native pixel space.
+export function readImageRecipe(text) {
+  if (String(text).length > 65536) throw Error('IPT 超过 64KB')
+  const value = parseLua(text).get('ipt'), base = value?.get?.('base')
+  if (!(value instanceof LuaTable) || !(base instanceof LuaTable)) throw Error('IPT 缺少 base')
+  const mode = value.get('mode')
+  if (!['diff', 'cut'].includes(mode)) {
+    const error = Error(`IPT 模式尚未支持: ${mode}`); error.code = 'ARTEMIS_IPT_MODE'; throw error
+  }
+  const coordinate = (table, key, fallback = 0) => {
+    const n = table.get(key) ?? fallback
+    if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 32768) throw Error(`IPT ${key} 无效`)
+    return n
+  }
+  const x = coordinate(base, 'x'), y = coordinate(base, 'y')
+  const width = coordinate(base, 'w'), height = coordinate(base, 'h')
+  if (width <= 0 || height <= 0 || !value.list.length || value.list.length > 256) throw Error('IPT 画布 / 图层数无效')
+  const parts = []
+  if (mode === 'diff') {
+    if (typeof base.list[0] !== 'string' || !base.list[0]) throw Error('IPT 缺少底图')
+    parts.push({ file: base.list[0], x: 0, y: 0 })
+  }
+  for (const item of value.list) {
+    if (!(item instanceof LuaTable) || typeof item.get('file') !== 'string' || !item.get('file')) throw Error('IPT 图层无效')
+    parts.push({ file: item.get('file'), x: coordinate(item, 'x'), y: coordinate(item, 'y') })
+  }
+  const zoom = coordinate(base, 'zoom', 100) / 100
+  if (zoom <= 0) throw Error('IPT zoom 无效')
+  return { mode, x, y, width, height, zoom, ax: coordinate(base, 'ax', width / 2), ay: coordinate(base, 'ay', height / 2), parts }
 }
 
 // ---------- Lua 表解析（只认 ast 用到的子集：表 / 字符串 / 数字 / true false nil / 标识符；注释） ----------
@@ -269,11 +311,63 @@ export function parse(text, ctx = null, meta = {}) {
     return `${base}/${m[2]}`.replace(/\/+$/, '')
   }
 
+  function clearImageRecipe(slot) {
+    for (const key of overlays.keys()) if (key.startsWith(`${slot}:ipt:`)) { overlays.delete(key); dirty = true }
+  }
+  function imageRecipeWarning(file, reason) {
+    count('raw', `image:${file}: ${reason}`)
+    const warning = { script: meta.rel || meta.stem || '', block: key, command: 'ipt', step: steps.length, file, reason }
+    stats.warnings ??= []
+    if (stats.warnings.length < 200) stats.warnings.push(warning)
+    emit({ op: 'raw', cmd: 'artemis:ipt', args: `${warning.script} ${key} ${file}: ${reason}` })
+  }
+  function imageRecipe(dir, file, slot, cmd) {
+    const recipePath = dir ? find([`${dir}/${file}.ipt`], []) : findByName(`${file}.ipt`, [])
+    if (!recipePath) return null
+    const recipe = ctx?.imageRecipes?.get(recipePath.toLowerCase())
+    if (!recipe || recipe.error) {
+      imageRecipeWarning(file, recipe?.error || 'IPT 未读取（检查上下文抽样上限）')
+      // Preserve the existing PNG/movie fallback for other native IPT modes,
+      // while reporting their missing semantics rather than silently claiming support.
+      return recipe?.unsupported ? null : { failed: true }
+    }
+    const folder = recipePath.slice(0, recipePath.lastIndexOf('/') + 1)
+    const parts = recipe.parts.map(p => ({ ...p, src: find([folder + p.file], opt.imageExts) }))
+    if (parts.some(p => !p.src)) {
+      for (const part of parts) if (!part.src) imageRef('', part.file)
+      imageRecipeWarning(file, 'IPT 底图 / 差分资源缺失')
+      return { failed: true }
+    }
+    // Normal recipes declare the screen-sized canvas. Oversized CGs declare
+    // symmetric negative padding (e.g. 2560/-320 -> a 1920-wide viewport).
+    const stage = [recipe.width + 2 * Math.min(0, recipe.x), recipe.height + 2 * Math.min(0, recipe.y)]
+    if (stage.some(n => n <= 0)) { imageRecipeWarning(file, 'IPT 视口无效'); return { failed: true } }
+    const kind = opt.cgDirs.includes(/^:([A-Za-z0-9_]+)\//.exec(strParam(cmd, 'path'))?.[1] || '') ? 'still' : 'background'
+    const alpha = param(cmd, 'alpha') ?? param(cmd, 'a')
+    for (const [i, part] of parts.entries()) {
+      imageRef(part.src, part.file)
+      const key = `${slot}:ipt:${i}`, scale = recipe.zoom
+      overlays.set(key, {
+        op: 'overlay', slot: key, src: part.src, kind, cg: kind === 'still',
+        under: slot === 'bg0', fit: 'none', stage, anchor: [0, 0],
+        x: recipe.x + recipe.ax * (1 - scale) + part.x * scale - stage[0] / 2,
+        y: recipe.y + recipe.ay * (1 - scale) + part.y * scale - stage[1] / 2,
+        scaleX: scale, scaleY: scale, z: num(param(cmd, 'lv'), 5) + i / 1000,
+        ...(alpha === undefined ? {} : { alpha: Math.max(0, Math.min(1, num(alpha, 255) / 255)) }),
+      })
+    }
+    dirty = true
+    return { base: parts[0].src, cg: kind === 'still' }
+  }
+
   // 引擎（system/image/image_bg.lua image_view）：bg 不带 id（= 0）是主背景——换它会把所有立绘删掉（fgdelall）并重置所有图层（reset_bg），除非 face=1；
   // 带 id（>= 1）是叠在上面的图层（no = id + 1 > 1），不动立绘，由 cgdel（id = -1 全部 / id = N 一个）去掉
   function onLayerBg(cmd, id, file) {
     if (!opt.layers.enabled) { count('ignored', 'bg:layer'); return }
+    clearImageRecipe(`bg${id}`)
     const dir = imageDirOf(strParam(cmd, 'path'))
+    const recipe = imageRecipe(dir, file, `bg${id}`, cmd)
+    if (recipe) { overlays.delete(`bg${id}`); dirty = true; return }
     const hit = find([dir ? `${dir}/${file}` : ''], opt.imageExts) || findByName(file, opt.imageExts)
     const img = imageRef(hit, file)
     if (!img) return
@@ -288,7 +382,12 @@ export function parse(text, ctx = null, meta = {}) {
   }
   function onCgdel(cmd) {
     const id = num(param(cmd, 'id'), -1)
-    if (id === -1) { if (overlays.size) { overlays = new Map(); dirty = true } return }
+    if (id === -1) {
+      // cgdel(all) removes secondary CG layers, never the main background.
+      for (const slot of overlays.keys()) if (!slot.startsWith('bg0:ipt:')) { overlays.delete(slot); dirty = true }
+      return
+    }
+    clearImageRecipe(`bg${id}`)
     if (overlays.delete(`bg${id}`)) dirty = true
   }
   function onBg(cmd) {
@@ -296,8 +395,11 @@ export function parse(text, ctx = null, meta = {}) {
     if (!file) return
     const layerId = num(param(cmd, 'id'), 0)
     if (layerId >= 1) { onLayerBg(cmd, layerId, file); return }
+    clearImageRecipe('bg0')
     if (num(param(cmd, 'face'), 0) !== 1) { if (stands.size || overlays.size) dirty = true; stands = new Map(); overlays = new Map() }
     const dir = imageDirOf(strParam(cmd, 'path'))
+    const recipe = imageRecipe(dir, file, 'bg0', cmd)
+    if (recipe) { bgState = recipe.failed ? null : { src: recipe.base, ...(recipe.cg ? { cg: true } : {}) }; dirty = true; return }
     const hit = find([dir ? `${dir}/${file}` : ''], opt.imageExts) || findByName(file, opt.imageExts)
     if (hit) { bgState = imageRef(hit, file); if (bgState && opt.cgDirs.includes(/^:([A-Za-z0-9_]+)\//.exec(strParam(cmd, 'path'))?.[1] || '')) bgState = { ...bgState, cg: true } }
     else if (find([dir ? `${dir}/${file}` : ''], opt.videoExts) || findByName(file, opt.videoExts)) {
