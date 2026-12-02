@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.51"
+VERSION="3.52"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:wadv-audit$'
@@ -2253,6 +2253,22 @@ def compat_audit_files(items,label):
             for row in selected:
                 if row['bytes']>(8 if row['classId']==49 else 2)*MB or used+row['bytes']>60*MB:report['omitted'].append({'source':rel,**row,'reason':'object payload cap'});continue
                 value=part(e,row['offset'],row['bytes'],'unity-object');info['selected'].append({**row,'artifact':value[0]});yield value
+    # Explicit one-texture-per-game proof ranges only; compress before upload.
+    # These ranges are for local rendering verification, never runtime downloads.
+    visual_plan={'KKC1': [{'source': 'KKC1_Data/resources.assets.resS', 'offset': 437568, 'bytes': 16777216}], 'KKC3': [{'source': 'KKC3_Data/sharedassets0.assets.resS', 'offset': 10663488, 'bytes': 67108864}], 'DA2': [{'source': 'DA2_Data/sharedassets0.assets.resS', 'offset': 14699024, 'bytes': 51249152}]}
+    lookup={e.rel.replace('\\','/'):e for e in safe}
+    for row in visual_plan.get(label,[]):
+        e=lookup.get(row['source'])
+        if e is None:report['omitted'].append({'source':row['source'],'reason':'visual proof source absent'});continue
+        start,length=row['offset'],row['bytes']
+        if not 0<length<=80*MB or start<0 or start+length>e.size:raise RuntimeError('Visual proof source bounds changed: '+e.rel)
+        with open(e.path,'rb')as f:f.seek(start);raw=f.read(length)
+        if len(raw)!=length:raise RuntimeError('Visual proof source changed: '+e.rel)
+        data=zlib.compress(raw,6)
+        if used+len(data)>64*MB:raise RuntimeError('Visual proof compressed budget exceeded: '+e.rel)
+        used+=len(data);name='__compat/ranges/'+str(len(report['files']))+'.bin'
+        report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':start,'bytes':len(data),'kind':'visual-texture-zlib','encoding':'zlib','uncompressedBytes':length,'uncompressedSha256':hashlib.sha256(raw).hexdigest(),'name':name,'sha256':hashlib.sha256(data).hexdigest()})
+        yield name,data,e.mtime
     report['sampleBytes']=used
     yield '__compat/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
