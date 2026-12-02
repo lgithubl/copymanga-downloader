@@ -62,3 +62,7 @@
 三款 loaded=true，无 missing pages/animations、无浏览器异常；已人工查看截图确认人物组件完整可见。截图和详细结果保留在 `.cache/gal-compat-audit-20261202/`。这证明选定的真实人物骨架显示和动画播放，不等于逐句核验所有 CG 或逐条试听全部语音。
 
 旧 KKC6、WH3 的导入/场景/骨架索引回归通过，旧 WBC2、straysheep1 的导入/场景/图片读取通过。编解码/多版本字段、旧互动累计、流程、采集只读及压缩贴图校验、导入下拉检查通过；58 个方案仍覆盖全部 49 个既有适配器。
+
+## 发布
+
+正式运行时提交 `72c9797`，Action `46921346255` 成功（构建、容器冒烟、统一包上传均完成）。`build-gal-download` 中 `copymanga-downloader-web-gal-download.tar.gz` 于 2026-12-02T16:03:16Z 更新。使用该统一镜像包更新服务；仍选 `wadv::table`，WAdv 缓存版本会触发重建。
