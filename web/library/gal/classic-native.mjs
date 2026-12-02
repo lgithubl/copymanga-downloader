@@ -1,3 +1,4 @@
+import { exhibitReplayState } from './exhibit-control.mjs'
 import { nativeVideoMp4 } from './native-video.mjs'
 import { exhibitCharacters } from './exhibit-character.mjs'
 import { exhibitGrpIndex } from './exhibit-grp.mjs'
@@ -13,6 +14,7 @@ import { gyuPng } from './exhibit-gyu.mjs'
 const recent = new Map(),
   pending = new Map(),
   VERSION = 2,
+  EXHIBIT_VERSION = 3,
   cp932 = new TextDecoder('shift_jis', { fatal: true }),
   safe = (p) => p && !path.isAbsolute(p) && !p.split(/[\\/]/).some((s) => s === '..')
 async function sources(root, cfg) {
@@ -57,7 +59,7 @@ async function buildClassicNativeIndex(root, cfg) {
     source.push([name, s.size, s.mtimeMs])
   }
   const sig = createHash('sha256')
-      .update(JSON.stringify([VERSION, cfg, source]))
+      .update(JSON.stringify([cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
       .digest('hex'),
     key = root + '|' + cfg.dir + '|' + sig
   if (pending.has(key)) return pending.get(key)
@@ -280,6 +282,7 @@ async function exhibit({ root, cfg, names, scripts, media, add }) {
     images,
     scenes,
     gallery,
+    replayState: exhibitReplayState(scripts, gallery),
     characters: exhibitCharacters(definitions.defChara || []),
     library: definitions.library || [],
   }

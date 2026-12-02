@@ -1,3 +1,4 @@
+import { exhibitParams, exhibitLabels, exhibitCondition } from '../exhibit-control.mjs'
 import { createOptionsReader } from './options-merge.mjs'
 import { exhibitCharacterPaths, exhibitCharacterPosition } from '../exhibit-character.mjs'
 export const ADAPTER_ID = 'exhibit::rld',
@@ -45,7 +46,8 @@ export function parse(text, ctx, meta = {}) {
     stats = { messages: 0, voices: 0, raw: {}, unresolved: {}, warnings: [] },
     actors = new Map(),
     overlays = new Map(),
-    labels = new Map(d.records.filter((r) => r.op === 47).map((r) => [r.ints[0], r])),
+    replay = ctx.gallery.some((g) => g.scene.toLowerCase() === d.id.toLowerCase()),
+    variables = new Map(Object.entries(replay ? ctx.replayState || {} : {})),
     library = ctx.library || []
   let commands = [],
     serial = 0,
@@ -68,7 +70,9 @@ export function parse(text, ctx, meta = {}) {
       }
       return src || ''
     },
-    params = (r) => (r.ints.length ? r.ints : r.strings[0]?.split(',') || []),
+    params = exhibitParams,
+    cgPath = (id) =>
+      'res/g/ev/' + String(Math.floor(id / 100)).padStart(2, '0') + '/' + String(id).padStart(4, '0') + '.gyu',
     flush = () => {
       if (commands.length) {
         steps.push({ index: steps.length, commands })
@@ -128,13 +132,17 @@ export function parse(text, ctx, meta = {}) {
     }
   function execute(records, start = 0, depth = 0) {
     if (depth > 12) throw Error('ExHIBIT library call depth')
-    const localLabels = new Map(records.flatMap((r, i) => (r.op === 47 ? [[r.ints[0], i]] : [])))
+    const labelIndex = exhibitLabels(records),
+      localLabels = labelIndex.targets
     for (let pc = start; pc < records.length; pc++) {
       if (++budget > ctx.options.maxCommands) throw Error('ExHIBIT command budget exceeded')
       const r = records[pc],
         p = params(r).map((v) => numeric(v) ?? v),
         n = p.map(Number)
       switch (r.op) {
+        case 5:
+          if (!depth) emit({ op: 'label', name: String(labelIndex.at.get(pc)) })
+          break
         case 28: {
           const speaker = r.strings[0],
             body = r.strings.slice(1).join('\n')
@@ -176,8 +184,7 @@ export function parse(text, ctx, meta = {}) {
           break
         case 74: {
           const id = n[0],
-            file =
-              'res/g/ev/' + String(Math.floor(id / 100)).padStart(2, '0') + '/' + String(id).padStart(4, '0') + '.gyu',
+            file = cgPath(id),
             src = resource(file, r)
           if (src) emit({ op: 'bg', src, cg: true })
           break
@@ -201,15 +208,15 @@ export function parse(text, ctx, meta = {}) {
             raw(r, 'billboard-geometry')
             break
           }
-          if (kind === 2 && name !== '*') {
-            const src = resource(name, r)
+          if ((kind === 2 && name !== '*') || kind === 0) {
+            const src = resource(kind === 0 ? cgPath(n[2]) : name, r)
             if (src) {
               const command = { ...spec, src }
               emit(command)
               overlays.set(id, command)
             }
           } else if (kind === 1) {
-            const c = n[18] >>> 0,
+            const c = n[3] >>> 0,
               color = '#' + (c & 0xffffff).toString(16).padStart(6, '0')
             const command = { ...spec, x: 0, y: 0, rect, color }
             emit(command)
@@ -296,8 +303,19 @@ export function parse(text, ctx, meta = {}) {
           emit({ op: 'wait', seconds: Math.min(10, Math.max(0, n[0] / 1000)) })
           break
         case 17: {
-          const id = r.strings[0],
-            target = ctx.byId[id?.toLowerCase()]
+          const parts = (r.strings[0] || '').split(','),
+            id = parts[0],
+            selected = exhibitCondition(parts[1], variables)
+          if (selected === false) break
+          if (selected === undefined) {
+            raw(r, 'condition-expression:' + parts[1])
+            break
+          }
+          if (/^(?:exit|exitReplay)$/i.test(id || '')) {
+            flush()
+            return
+          }
+          const target = ctx.byId[id?.toLowerCase()]
           if (target) emit({ op: 'goto', script: target.script })
           else if (!/^(?:exit|exitReplay|title)$/i.test(id || '')) raw(r, 'scenario-target:' + id)
           flush()
@@ -305,34 +323,25 @@ export function parse(text, ctx, meta = {}) {
         }
         case 6:
         case 8: {
-          if (n[0] === 0 && n[2] === 0 && Number.isFinite(n[1]) && Number.isFinite(n[3]))
+          const selected = exhibitCondition(p[4], variables)
+          if (selected === false) break
+          if (selected === true && n[0] === 0 && n[2] === 0 && Number.isFinite(n[1]) && Number.isFinite(n[3])) {
+            variables.set('R' + n[1], n[3])
             emit({ op: 'set', var: 'exhibit:R' + n[1], value: n[3] })
-          else raw(r, 'register-operation')
+          } else raw(r, 'register-operation')
           break
         }
         case 20: {
           const id = r.ints[0],
             expr = r.strings[0] || '*',
-            m = /^([RSL]\d+)(＝|=|≠|!=|>=|<=|＞|＜|>|<)(-?\d+)$/.exec(expr),
-            target = localLabels.has(id)
-          if (!target) {
+            target = localLabels.get(id)
+          if (target === undefined) {
             raw(r, 'jump-label-missing:' + id)
             break
           }
-          const when = m
-            ? [
-                {
-                  var: 'exhibit:' + m[1],
-                  op: { '＝': '===', '=': '===', '≠': '!==', '!=': '!==', '＞': '>', '＜': '<' }[m[2]] || m[2],
-                  value: Number(m[3]),
-                },
-              ]
-            : null
-          if (expr !== '*' && !m) {
-            raw(r, 'condition-expression:' + expr)
-            break
-          }
-          emit({ op: 'goto', script: ctx.byId[d.id.toLowerCase()].script + '::label-' + id, ...(when ? { when } : {}) })
+          const selected = exhibitCondition(expr, variables)
+          if (selected === true) pc = target - 1
+          else if (selected === undefined) raw(r, 'condition-expression:' + expr)
           break
         }
         case 22: {
@@ -409,6 +418,8 @@ export function parse(text, ctx, meta = {}) {
       }
     }
   }
+  for (const [name, value] of variables) emit({ op: 'set', var: 'exhibit:' + name, value })
+  if (variables.size) stats.notes = ['回想状态来自原生 replay 菜单赋值、exitReplay 条件及复位；不读写游戏存档']
   execute(d.records)
   flush()
   if (!steps.length) steps.push({ index: 0, commands: [] })
