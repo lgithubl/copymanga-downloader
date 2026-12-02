@@ -7,7 +7,7 @@ def asset(version=17,cid=115,payload=b'OBJECT-BYTES'):
  off=header_size+len(body);header=struct.pack('>IIII',len(body),off+len(payload),version,off)+bytes(4)
  if version>=22:header+=struct.pack('>IQQQ',len(body),off+len(payload),off,0)
  return header+body+payload
-for name in ['[maker] Sakuranomori2','WH3 v1.2','Sakuranomori20','WH30','WH3_backup','KKC6']:
+for name in ['[maker] Sakuranomori2','WH3 v1.2','Sakuranomori20','WH30','WH3_backup','KKC6','[maker] KKC1','KKC3 ver1.2','DA2','KKC10','KKC30','DA20']:
  g=root/name;g.mkdir();(g/'save').mkdir();(g/'save/private.bin').write_bytes(b'PRIVATE');(g/'cg.png').write_bytes(b'NO-MEDIA')
  if 'Sakuranomori' in name:
   (g/'game.exe').write_bytes(b'MZ-EXE');(g/'ExHIBIT.ini').write_bytes(b'[setting]\r\nTITLE=test\r\n');(g/'main.rld').write_bytes(b'RLD-ORIGINAL')
@@ -31,3 +31,13 @@ assert any(f['kind']=='addressables-catalog' for r in reports for f in r['files'
 u=next(r for r in reports if r['game']=='WH3');assert len(u['assets'])==4;assert {a['serializedVersion'] for a in u['assets']}=={17,22};assert {a['selected'][0]['classId'] for a in u['assets']}=={21,49,115}
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS exact two roots, decoy exclusion, complete RLD/EXE/INI, bounded Unity metadata/object payloads, no media/save content, unchanged sources:',base)
+
+env.update(GAL_COLLECT_OUT=str(base/'wadv'),GAL_COLLECT_RULES='^new-games:wadv-audit$')
+r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh'),str(root)],env=env,capture_output=True,text=True)
+assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
+reports=[]
+for p in (base/'wadv').glob('*.part-*'):
+ with tarfile.open(p)as t:reports.append(json.load(t.extractfile(next(n for n in t.getnames() if n.endswith('__compat/index.json')))))
+assert {r['game']for r in reports}=={'KKC1','KKC3','DA2'}
+assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+print('PASS additional WAdv round: exact KKC1/KKC3/DA2, version/publisher names accepted, old/decoy games excluded, unchanged sources')
