@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.53"
+VERSION="3.54"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:systemc-audit$'
@@ -2171,6 +2171,7 @@ def neko_scene_evidence_files(items):
 
 def systemc_audit_files(items,label):
     report={'game':label,'sourceReadOnly':True,'files':[],'archives':[],'omitted':[]};used=0
+    audio_samples={'Hutapapa':{'cv01_2.fpk':(64907763,362088),'cv02_2.fpk':(38213681,268899)},'Wannabe':{'cv01_2.fpk':(4837940,67243)}}
     def part(e,off,n,kind):
         nonlocal used
         if off<0 or n<0 or off+n>e.size or n>8*MB or used+n>24*MB:raise RuntimeError('SystemC audit evidence bounds: '+e.rel)
@@ -2186,6 +2187,8 @@ def systemc_audit_files(items,label):
             if e.size<=4*MB:yield part(e,0,e.size,'engine-config')
             continue
         if not low.endswith('.fpk'):continue
+        sample=audio_samples.get(label,{}).get(base)
+        if sample:yield part(e,sample[0],sample[1],'original-voice-sample')
         row={'source':e.rel,'sourceBytes':e.size,'entries':[]};report['archives'].append(row)
         with open(e.path,'rb')as f:
             h=f.read(64);f.seek(max(0,e.size-8));tail=f.read(8)
@@ -2195,7 +2198,7 @@ def systemc_audit_files(items,label):
         try:
             if h[:8]==b'FPK 2.00':count=struct.unpack_from('<I',h,28)[0];offset=32;stride=32;namesize=24;encrypted=False;row['format']='FPK2'
             else:
-                value=struct.unpack_from('<I',h)[0];count=value&0x7fffffff;encrypted=bool(value&0x80000000);offset=4;stride=36 if encrypted else 24;namesize=24 if encrypted else 16;row['format']='FPK1'
+                value=struct.unpack_from('<I',h)[0];extended=value&0xe0000000==0xa0000000;count=value&(0x1fffffff if extended else 0x7fffffff);encrypted=bool(value&0x80000000);offset=4;stride=272 if extended else 36 if encrypted else 24;namesize=260 if extended else 24 if encrypted else 16;row['format']='FPK1-long'if extended else'FPK1'
             if not 0<count<=200000:raise ValueError('FPK entry count')
             if encrypted:
                 offset=struct.unpack_from('<I',tail,4)[0]
