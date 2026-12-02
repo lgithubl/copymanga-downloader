@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { decodeMonoData } from './unity-mono-data.mjs'
 
 const extended = JSON.parse(readFileSync(new URL('./unity-wadv-schema.json', import.meta.url)))
-// Both layouts are verified against native Assembly-CSharp fields. Select a
+// These layouts are verified against native Assembly-CSharp fields. Select a
 // complete controller pair by strict object consumption, never by game title
 // or Unity version (different WAdv builds share the same Unity version).
 const compactOmissions = {
@@ -10,7 +10,32 @@ const compactOmissions = {
   CGCtrl: new Set(['cgModeFileList16', 'cgModeFileList17']),
 }
 const compact = Object.fromEntries(Object.entries(extended).map(([type, fields]) => [type, fields.filter(([name]) => !compactOmissions[type]?.has(name))]))
-export const WADV_SCHEMA_PROFILES = Object.freeze({ extended, compact })
+// Older single-actor builds serialize fewer scene/audio channels and have no
+// BustupMasterTable.type. Their native startTouchIvent advances only the selected
+// part's counter; leaving type absent preserves that independent-counter mode.
+const legacyOmissions = {
+  WAdvSystem: new Set(['extraJump3YesCount', 'BgVoiceVolume', 'debugBustUpCount5', 'bgSeVolume', 'seCtrl2', 'seCtrl3', 'seLoopCtrl2', 'seLoopCtrl3', 'bgTitlebackObject', 'bgTitleReCollectionObject', 'bustUpPosObject2', 'bustUpPosObject3']),
+  CGCtrl: new Set(['cgModeFileList12', 'cgModeFileList13', 'cgModeFileList14', 'cgModeFileList15', 'page1ButtonCtrl', 'page2ButtonCtrl']),
+  SceneMasterTable: new Set(['f_bustup_priority', 'f_bustup2', 'f_bustup_face2', 'f_bustup_effect2', 'f_bustup_priority2', 'f_bustup3', 'f_bustup_face3', 'f_bustup_effect3', 'f_bustup_priority3', 'f_se2', 'f_se_effect2', 'f_se3', 'f_se_effect3', 'b_bustup_effect2', 'b_bustup_effect3']),
+  BustupMasterTable: new Set(['type', 'name2']),
+}
+const legacy = Object.fromEntries(Object.entries(compact).map(([type, fields]) => [type, fields.filter(([name]) => !legacyOmissions[type]?.has(name))]))
+const earlyOmissions = {
+  WAdvSystem: new Set(['titleButtonObject', 'titleToReturnButtonObject']),
+  CGCtrl: new Set(['reCollectionModeExecutionFileName', 'cgObject']),
+  BustupMasterTable: new Set(['mode', 'name']),
+}
+const early = Object.fromEntries(Object.entries(legacy).map(([type, fields]) => [type, fields.filter(([name]) => !earlyOmissions[type]?.has(name))]))
+const localizedJumps = new Set(['extraJump2Script', 'extraJump2ScriptLabel1', 'extraJump2ScriptLabel2'])
+const multilingual = {
+  ...early,
+  WAdvSystem: [['language', 'str'], ...early.WAdvSystem.flatMap(([name, type]) => [
+    [name, type],
+    ...(localizedJumps.has(name) ? [[name + '_EN', 'str'], [name + '_ZH', 'str']] : []),
+    ...(name === 'noTitleDialogButton' ? ['langDialogObject', 'langDialogGroup', 'enTitleDialogButton', 'jpTitleDialogButton', 'zhTitleDialogButton'].map(n => [n, 'ptr']) : []),
+  ]), ['langControl', 'ptr']],
+}
+export const WADV_SCHEMA_PROFILES = Object.freeze({ extended, compact, legacy, early, multilingual })
 export function decodeWadvData(bytes, type, schemas, source = '') {
   try { return decodeMonoData(bytes, type, schemas) }
   catch (e) { throw Error(`WAdv ${type}${source ? ' (' + source + ')' : ''}: ${e.message}`, { cause: e }) }

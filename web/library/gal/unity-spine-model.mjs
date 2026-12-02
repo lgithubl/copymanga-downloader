@@ -1,6 +1,7 @@
 // Shared native SkeletonDataAsset -> Spine resources. No scene/game naming rules.
 import path from 'node:path'
 import { monoHeader, readTextObject } from './unity-io.mjs'
+import { readNativeSpineAtlas } from './unity-spine-atlas.mjs'
 import { spineJsonInfo } from './kaiju-data.mjs'
 import { spineMetadata } from './spine-metadata.mjs'
 export function nativeSpineModels({ store, add, object }) {
@@ -28,13 +29,9 @@ export function nativeSpineModels({ store, add, object }) {
     for (const ref of refs) {
       const atlasObject = await store.ptr(o.asset, ref)
       if (!atlasObject) throw Error('Native Spine atlas absent')
-      const ar = monoHeader(await store.data(atlasObject)).r,
-        mode = ar.i()
-      ar.ptr()
-      const at = await store.ptr(atlasObject.asset, ar.ptr()),
-        materials = ar.list(() => ar.ptr(), 256)
-      ar.end()
-      if (mode !== 0 || at?.classId !== 49) throw Error('Native Spine atlas layout unsupported')
+      const { atlasFile, materials } = readNativeSpineAtlas(await store.data(atlasObject)),
+        at = await store.ptr(atlasObject.asset, atlasFile)
+      if (at?.classId !== 49) throw Error('Native Spine atlas text asset absent')
       const atlas = readTextObject(await store.data(at)).text,
         names = [...atlas.replace(/\r/g, '').matchAll(/(?:^|\n\n)([^\n]+\.png)\n/g)].map((m) => m[1])
       if (names.length !== materials.length) throw Error('Native Spine page/material count mismatch')

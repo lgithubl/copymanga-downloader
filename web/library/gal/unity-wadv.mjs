@@ -2,6 +2,7 @@ import path from 'node:path'
 import { monoHeader, readTextObject } from './unity-io.mjs'
 import { decodeWadvControllers, decodeWadvData } from './unity-wadv-schema.mjs'
 import { nativeSpineModels } from './unity-spine-model.mjs'
+import { wadvSkeletonSettings } from './unity-wadv-spine.mjs'
 import { nativeUiLayout } from './unity-ui-layout.mjs'
 import { unityUiImagePrefix, unityTransformPrefix } from './unity-scene.mjs'
 export async function indexWadv(api) {
@@ -75,8 +76,10 @@ export async function indexWadv(api) {
       cs = await Promise.all(d.m_Component.map((c) => store.ptr(go.asset, c.component)))
     for (const c of cs)
       if (c?.classId === 114 && (await store.type(c)) === 'SkeletonGraphic') {
-        spineBranches.set(key, true)
-        return true
+        if (unityUiImagePrefix(await store.data(c)).sprite.m_PathID !== '0') {
+          spineBranches.set(key, true)
+          return true
+        }
       }
     for (const c of cs.filter((c) => [4, 224].includes(c?.classId)))
       for (const ref of unityTransformPrefix(await store.data(c)).m_Children) {
@@ -104,17 +107,9 @@ export async function indexWadv(api) {
       if (c?.classId !== 114 || (await store.type(c)) !== 'SkeletonGraphic') continue
       const ui = unityUiImagePrefix(await store.data(c)),
         asset = await store.ptr(c.asset, ui.sprite)
-      if (!asset) throw Error('WAdvSystem prefab skeleton absent')
+      if (!asset) continue
       const model = await spine.read(asset),
-        r = ui.r
-      for (let i = 0; i < 3; i++) r.ptr()
-      for (let i = 0; i < 4; i++) r.f()
-      const skin = r.str(),
-        flipX = r.bool(),
-        flipY = r.bool(),
-        animation = r.str(),
-        loop = r.bool(),
-        timeScale = r.f()
+        { skin, flipX, flipY, animation, loop, timeScale } = wadvSkeletonSettings(await store.data(c), model)
       found.push({
         model: model.id,
         skin,
@@ -196,7 +191,15 @@ export async function indexWadv(api) {
   const tableIds = new Map(Object.keys(tables).map((id) => [id.toLowerCase(), id])),
     active = new Set(),
     touchIds = new Set(),
-    queue = [controllers.WAdvSystem.startScript, ...(controllers.CGCtrl.reCollectionModeExecutionFileName || [])]
+    nativeRecall = controllers.CGCtrl.reCollectionModeExecutionFileName ?? controllers.CGCtrl.reCollectionModeCheckFileName ?? [],
+    variants = id => {
+      const base = String(id || '').replace(/_(?:en|zh)$/i, '')
+      return typeof controllers.WAdvSystem.language === 'string'
+        ? [base, base + '_en', base + '_zh'].map(v => tableIds.get(v.toLowerCase())).filter(Boolean)
+        : [tableIds.get(String(id || '').toLowerCase())].filter(Boolean)
+    },
+    recall = [...new Set(nativeRecall.filter(Boolean).flatMap(variants))],
+    queue = [...variants(controllers.WAdvSystem.startScript), ...recall]
   while (queue.length) {
     const id = tableIds.get(
       String(queue.shift() || '')
@@ -231,7 +234,7 @@ export async function indexWadv(api) {
   for (const source of [...scripts])
     for (let row = 0; row < source.data.table.message.length; row++)
       for (let slot = 1; slot <= 3; slot++) {
-        const binding = source.data.table['f_bustup' + (slot === 1 ? '' : slot)][row],
+        const binding = source.data.table['f_bustup' + (slot === 1 ? '' : slot)]?.[row],
           id = binding?.split(':')[1]
         if (id && touchIds.has(id))
           scripts.push({
@@ -247,8 +250,7 @@ export async function indexWadv(api) {
             },
           })
       }
-  const recall = (controllers.CGCtrl.reCollectionModeExecutionFileName || []).filter(Boolean),
-    covers = controllers.CGCtrl.cgModeCheckFileName || []
+  const covers = controllers.CGCtrl.cgModeCheckFileName || []
   api.context = {
     format: 'wadv-context/1',
     stage,

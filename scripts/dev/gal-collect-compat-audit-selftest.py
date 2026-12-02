@@ -13,6 +13,8 @@ for name in ['[maker] Sakuranomori2','WH3 v1.2','Sakuranomori20','WH30','WH3_bac
   (g/'game.exe').write_bytes(b'MZ-EXE');(g/'ExHIBIT.ini').write_bytes(b'[setting]\r\nTITLE=test\r\n');(g/'main.rld').write_bytes(b'RLD-ORIGINAL')
  else:
   d=g/'WH3_Data';(d/'Managed').mkdir(parents=True);(d/'globalgamemanagers').write_bytes(asset());(d/'level0').write_bytes(asset());(d/'resources.assets').write_bytes(asset(22,21));(d/'sharedassets0.assets').write_bytes(asset(22,49,bytes(2*1024*1024+8)));(d/'Managed/Assembly-CSharp.dll').write_bytes(b'MZ-MANAGED');(d/'StreamingAssets/aa').mkdir(parents=True);(d/'StreamingAssets/aa/catalog.json').write_bytes(b'{"catalog":true}');(d/'sharedassets0.resS').write_bytes(b'NO-STREAM')
+proof=root/'[maker] KKC1/KKC1_Data/resources.assets.resS';proof.parent.mkdir(parents=True,exist_ok=True)
+with proof.open('wb')as f:f.truncate(437568+16777216)
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=base/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out),GAL_COLLECT_RULES='^new-games:compat-audit$')
 r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh'),str(root)],env=env,capture_output=True,text=True)
@@ -37,8 +39,14 @@ r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collec
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 reports=[]
 for p in (base/'wadv').glob('*.part-*'):
- with tarfile.open(p)as t:reports.append(json.load(t.extractfile(next(n for n in t.getnames() if n.endswith('__compat/index.json')))))
+ with tarfile.open(p)as t:
+  report=json.load(t.extractfile(next(n for n in t.getnames() if n.endswith('__compat/index.json'))));reports.append(report)
+  for f in report['files']:
+   if f.get('encoding')=='zlib':
+    import zlib
+    data=zlib.decompress(t.extractfile(next(n for n in t.getnames()if n.endswith(f['name']))).read());assert len(data)==f['uncompressedBytes'];assert hashlib.sha256(data).hexdigest()==f['uncompressedSha256']
 assert {r['game']for r in reports}=={'KKC1','KKC3','DA2'}
+assert any(f.get('encoding')=='zlib' for r in reports for f in r['files'])
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS additional WAdv round: exact KKC1/KKC3/DA2, version/publisher names accepted, old/decoy games excluded, unchanged sources')
 

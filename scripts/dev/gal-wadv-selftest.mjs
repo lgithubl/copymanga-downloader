@@ -98,3 +98,19 @@ console.log('PASS WAdvSystem: held fades, mid-scene reconstruction, actor expres
 
 // Native route flags are not loaded: do not turn an unresolved save-dependent opcode into an unconditional jump.
 const flagged=structuredClone(table);flagged.f_extra=['extraJump2:opening:later','',''];const diagnosed=parse(JSON.stringify({format:'wadv-table/1',id:'opening',table:flagged}),ctx);assert.ok(diagnosed.stats.warnings.some(w=>w.value==='extraJump2:opening:later'));assert.equal(diagnosed.steps.flatMap(s=>s.commands).filter(c=>c.op==='goto').length,0)
+
+// Native older builds have no type field: touching another part must preserve
+// the first part's progress. Modern type=1 still resets the other counters.
+for (const [type, expectedOther] of [[undefined, 1], [1, 0]]) {
+  const native = structuredClone(context)
+  if (type === undefined) delete native.touch.test.type
+  native.touch.test.head_mes = ['head reply']
+  const legacyCtx = prepare({ texts: { 'arc/native.json': JSON.stringify(native) } })
+  const parsed = parse(JSON.stringify({ format: 'wadv-table/1', kind: 'interaction', id: 'touch', sourceId: 'opening', row: 1, slot: 1, touchId: 'test' }), legacyCtx)
+  const r = parsed.interaction.roles[0], tools = r.tools[0].areas, current = initialState()
+  for (const c of r.model.initialCommands) applyCommand(current, c)
+  for (const name of ['bust', 'head']) for (const c of tools.find(a => a.id === name).commands) if (condMet(c.when, current.vars)) applyCommand(current, c)
+  assert.equal(current.vars['wadv-touch:touch:bust'], expectedOther)
+  assert.equal(current.vars['wadv-touch:touch:head'], 1)
+}
+console.log('PASS native legacy independent touch counters and modern type=1 counter resets')

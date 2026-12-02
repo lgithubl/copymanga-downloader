@@ -42,10 +42,35 @@ for (const [profile, schema] of Object.entries(WADV_SCHEMA_PROFILES)) {
   assert.equal(decoded.profile, profile)
   assert.equal(decoded.controllers.WAdvSystem.startScript, 'startScript')
   assert.equal(decoded.controllers.WAdvSystem.messageSpeed, 0.5)
-  assert.equal(decoded.controllers.CGCtrl.reCollectionModeExecutionFileName[0], 'reCollectionModeExecutionFileName')
+  const recallField = schema.CGCtrl.some(([name]) => name === 'reCollectionModeExecutionFileName') ? 'reCollectionModeExecutionFileName' : 'reCollectionModeCheckFileName'
+  assert.equal(decoded.controllers.CGCtrl[recallField][0], recallField)
   const bad = structuredClone(pair); bad.WAdvSystem.bytes = pair.WAdvSystem.bytes.subarray(0, -4)
   assert.throws(() => decodeWadvControllers(bad), /layout unsupported.*WAdvSystem/)
 }
 const mixed = { WAdvSystem: controller(WADV_SCHEMA_PROFILES.compact, 'WAdvSystem'), CGCtrl: controller(WADV_SCHEMA_PROFILES.extended, 'CGCtrl') }
 assert.throws(() => decodeWadvControllers(mixed), /layout unsupported/)
 console.log('PASS per-game encoding roundtrip/isolation, default Japanese, accurate candidate diagnostics; strict paired WAdv layouts, legacy layout, malformed/mixed rejection')
+
+const { readNativeSpineAtlas } = await import('../../web/library/gal/unity-spine-atlas.mjs')
+const ptr = id => { const b = Buffer.alloc(12); b.writeBigInt64LE(BigInt(id), 4); return b }
+const atlasBody = Buffer.concat([ptr(7), u(2), ptr(9), ptr(10)])
+for (const [layout, prefix] of [['direct', Buffer.alloc(0)], ['loader', Buffer.alloc(16)]]) {
+  const raw = Buffer.concat([Buffer.alloc(32), prefix, atlasBody])
+  const decoded = readNativeSpineAtlas(raw)
+  assert.equal(decoded.layout, layout)
+  assert.equal(decoded.atlasFile.m_PathID, '7')
+  assert.deepEqual(decoded.materials.map(p => p.m_PathID), ['9', '10'])
+  assert.throws(() => readNativeSpineAtlas(raw.subarray(0, -4)), /layout unsupported/)
+}
+console.log('PASS direct and loader Spine atlas records with complete-object bounds')
+
+const { wadvSkeletonSettings } = await import('../../web/library/gal/unity-wadv-spine.mjs')
+const str = text => { const b = Buffer.from(text); return Buffer.concat([u(b.length), b, Buffer.alloc((-b.length) & 3)]) }
+for (const version of ['4.1.17', '4.2.27']) {
+  const base = Buffer.alloc(100), speed = Buffer.alloc(4); speed.writeFloatLE(0.5)
+  const raw = Buffer.concat([base, Buffer.alloc(36), ...(version.startsWith('4.2') ? [Buffer.alloc(16)] : []), str('default'), u(1), u(0), str('idle'), u(1), speed])
+  const model = { version, skins: ['default'], animations: [{ name: 'idle' }] }
+  assert.deepEqual(wadvSkeletonSettings(raw, model), { skin: 'default', flipX: true, flipY: false, animation: 'idle', loop: true, timeScale: 0.5 })
+  assert.throws(() => wadvSkeletonSettings(raw, { ...model, animations: [] }), /animation absent/)
+}
+console.log('PASS native Spine 4.1 and 4.2 graphic skin/animation/flip fields')
