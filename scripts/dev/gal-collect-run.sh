@@ -110,7 +110,7 @@ set -uo pipefail
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
-VERSION="3.40"
+VERSION="3.41"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:exhibit-scene$'
@@ -2073,7 +2073,7 @@ def nov29_detail_files(items,label):
 
 def exhibit_scene_files(items):
     lookup={e.rel.replace('\\','/').casefold():e for e in items};used=0;report={'game':'straysheep1','sourceReadOnly':True,'files':[]}
-    plan=[('res/g/ev/32/3200.gyu', 2978976), ('res/g/ev/32/3215.gyu', 2973812), ('res/g/ev/32/3232.gyu', 2251340), ('res/g/ev/32/3234.gyu', 2124788), ('res/g/ev/95/9570.gyu', 79020), ('res/g/ev/95/9580.gyu', 79020), ('res/g/ev/sonota/autosave00.gyu', 81672), ('res/g/ev/sonota/autosave01.gyu', 323888), ('res/g/ev/sonota/autosave02.gyu', 323889)]
+    plan=[('res/g/ev/32/3216.gyu', 2972891), ('res/g/ev/32/3226.gyu', 2977683)]
     for rel,expected in plan:
         e=lookup.get(rel.casefold())
         if not e or e.size!=expected:raise RuntimeError('ExHIBIT visual proof version mismatch '+rel)
