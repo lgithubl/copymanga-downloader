@@ -1,0 +1,47 @@
+// Controlled Audio verifies ordinary-player choice/voice timing independently
+// of a game's resource pack. Original KKC6 display is verified separately.
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { interactionChoices } from '../../web/library/gal/interaction-choices.mjs'
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '@playwright/test')
+const browser = await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})})
+const page = await browser.newPage(), errors = []
+page.on('pageerror',e=>errors.push(e.message))
+await page.route('http://inline.test/**',async route=>{
+  const u=new URL(route.request().url())
+  if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><link rel="stylesheet" href="/style.css"><main id="host"></main>'})
+  if(u.pathname==='/favicon.ico')return route.fulfill({status:204})
+  try{return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:await fs.readFile('web/static'+u.pathname)})}
+  catch(e){errors.push(e.message);return route.fulfill({status:404})}
+})
+const scene={steps:interactionChoices({id:'test',initial:[{op:'set',var:'count',value:0}],rounds:2,areas:[{id:'a',title:'A',commands:[{op:'set',var:'count',calc:'add',value:1},{op:'voice',src:'voice.ogg'},{op:'text',segments:[{text:'reply'}]},{op:'interactionNavigate',node:'native-next',when:[{var:'count',op:'===',value:2}]}]}]})}
+try{
+  await page.goto('http://inline.test/')
+  await page.evaluate(async scene=>{
+    window.plays=[]
+    window.Audio=class extends EventTarget{
+      constructor(src){super();this.src=src;this.paused=true;this.ended=false;this.readyState=4}
+      play(){this.paused=false;this.ended=false;plays.push(this);return Promise.resolve()}
+      pause(){this.paused=true} removeAttribute(){} load(){}
+      finish(){this.paused=true;this.ended=true;this.dispatchEvent(new Event('ended'))}
+    }
+    localStorage.setItem('copymanga.gal.autoVoiceDelay','0')
+    const {createGalPlayer}=await import('/gal-player.js')
+    window.player=createGalPlayer({container:document.querySelector('#host'),reader:{scene,resourceBase:'/res',node:{markers:[],player:{autoDelay:0}}},chapter:{jump:n=>{window.destination=n;return true}}})
+  },scene)
+  await page.locator('.gal-choice[data-value="a"]').click()
+  await page.waitForFunction(()=>plays.length===1)
+  await page.locator('.gal-auto').click()
+  await page.waitForTimeout(800)
+  assert.equal(await page.evaluate(()=>plays.length),1,'auto waits for reply voice')
+  await page.evaluate(()=>plays.at(-1).finish())
+  await page.waitForFunction(()=>plays.length===2,{},{timeout:10000})
+  assert.equal(await page.evaluate(()=>player.choices['inline-touch:test:1']),'a','auto reuses last selected part')
+  assert.equal(await page.evaluate(()=>window.destination),undefined,'native jump waits for final reply')
+  await page.evaluate(()=>plays.at(-1).finish())
+  await page.waitForFunction(()=>window.destination==='native-next',{},{timeout:10000})
+  await page.evaluate(()=>player.destroy())
+  assert.deepEqual(errors,[])
+  console.log('PASS ordinary-player inline choices: first manual selection, voice-end wait and automatic same-part continuation')
+}finally{await browser.close()}

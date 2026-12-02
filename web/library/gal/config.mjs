@@ -264,6 +264,7 @@ export const LIMIT_RANGES = {
 }
 // 播放器默认值：{ 字段: [最小, 最大, 是否取整] }，对应 gal-player.js 的 GAL_SETTINGS（cameraMode 另算）
 export const PLAYER_RANGES = {
+  interactionRounds: [1, 128, true], // 场景内选项互动的轮数上限（默认 32）
   fontScale: [0.6, 2],        // 台词字体倍数（copymanga.gal.fontScale）
   textOpacity: [0, 1],        // 文本框背景不透明度（copymanga.gal.boxOpacity）
   autoDelay: [0, 30],         // 自动播放：语音播完再等几秒（copymanga.gal.autoVoiceDelay）
@@ -916,6 +917,11 @@ export function normalizeGalConfigWithWarnings(raw) {
   if (v.player !== undefined && !isPlainObject(v.player)) warn('player', '不是对象，已丢掉', v.player)
   if (isPlainObject(v.player)) {
     for (const [key, value] of Object.entries(v.player)) {
+      if (key === 'interactionMode') {
+        if (value === 'panel' || value === 'choices') player.interactionMode = value
+        else warn('player.interactionMode', "只能是 'panel' 或 'choices'，已丢掉", value)
+        continue
+      }
       if (key === 'cameraMode') {
         if (value === 'auto' || value === 'fixed' || value === 'widget') player.cameraMode = value
         else warn('player.cameraMode', "只能是 'auto'、'fixed' 或 'widget'，已丢掉", value)

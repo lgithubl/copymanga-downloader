@@ -1,3 +1,4 @@
+import { interactionChoices } from '../interaction-choices.mjs'
 import { initialState, applyCommand } from '../../../static/gal-engine.js'
 const labels = { head: '头部', lip: '嘴部', bust: '胸部', hip: '下身' },
   animations = { head: 'touch_head', lip: 'touch_lips', bust: 'touch_bust', hip: 'touch_crotch' },
@@ -60,7 +61,11 @@ export function wadvInteraction(d, ctx, meta, parseTable) {
           })
         }
       }
-    if (texts.some(Boolean)) areas.push({ id: part, title: labels[part], buttonOnly: true, replies: [], commands })
+    const firstEmpty = texts.findIndex(t => !t)
+    if (texts.some(Boolean)) areas.push({
+      choiceWhen: [{ var: counter, op: '<', value: firstEmpty < 0 ? texts.length : firstEmpty }],
+      id: part, title: labels[part], buttonOnly: true, replies: [], commands,
+    })
   }
   const finish = state.vars['wadv:finish-enabled']
   if (typeof finish === 'string') {
@@ -99,6 +104,14 @@ export function wadvInteraction(d, ctx, meta, parseTable) {
       stats: { unresolved: {}, notes: ['触摸次数、部位重置和剧情阈值使用原生表；不读写游戏存档'] },
     }
   if (meta.scene === 'cover') return result
+  if (meta.config?.player?.interactionMode === 'choices') {
+    const sourceScene = ctx.byId[d.sourceId.toLowerCase()]
+    const returnNode = meta.inlineCall ? null : 's:' + sourceScene.script.replace(ctx.options.dir + '/script/', '') + '::row-' + (d.row + 1)
+    return { ...result, steps: interactionChoices({
+      id: d.id, initial: initial.map(c=>c.slot==='wadv:bg' ? {op:'bg',src:c.src,color:c.color} : c),
+      areas, rounds: meta.config.player.interactionRounds, returnNode,
+    }) }
+  }
   return {
     ...result,
     interaction: {

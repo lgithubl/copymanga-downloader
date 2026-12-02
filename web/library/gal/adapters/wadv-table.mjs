@@ -249,7 +249,10 @@ export function parseTable(d, ctx, meta = {}) {
             steps.push({ index: steps.length, sourceRow: i + 1, commands })
             commands = []
           }
-          steps.push({
+          if (meta.config?.player?.interactionMode === 'choices') {
+            const inline = wadvInteraction(entry, ctx, { ...meta, inlineCall: true }, parseTable)
+            for (const step of inline.steps) steps.push({ ...step, index: steps.length, sourceRow: i + 1 })
+          } else steps.push({
             index: steps.length,
             sourceRow: i + 1,
             commands: [{ op: 'interaction', node: 's:' + entry.script.replace(ctx.options.dir + '/script/', '') }],

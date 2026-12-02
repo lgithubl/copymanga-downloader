@@ -1564,6 +1564,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       state = stateAt(scene, i - 1, choices)
       paintBg(state.bg, 0, true); paintBgFx(false); paintBlack(true); paintWhite(true)
       paintStand(); paintOverlays(); paintCamera(false); paintUi(true)
+      if (step.interactionChoice) paintSpines(false)
       setBgm(state.bgm); setBgse(state.bgse); setBgVoices(state.bgvoices)
     }
     for (const st of state.stands) if (st.moves) delete st.moves   // 上一步的立绘动画已经开过了：这一步只放这一步新开的
@@ -1577,7 +1578,9 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         let picked = choices[command.id]
         if (picked === undefined) {
           skipping = false
-          picked = await askChoice(command)
+          const previous = command.autoReuseVar && state.vars[command.autoReuseVar]
+          picked = (auto || fast || fastLatched) && visibleChoiceOptions(command,state.vars).some(o=>o.value===previous)
+            ? previous : await askChoice(command)
           if (destroyed || mine !== gen || picked == null) return   // 等选择的时候用户后退/跳走了
           choices = { ...choices, [command.id]: picked }
           path = activePath(scene, choices)
@@ -2027,7 +2030,8 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         button.dataset.value = String(option.value)
         const text = el('span', 'gal-choice-text')
         renderSegments(text, option.segments)
-        button.append(el('span', 'gal-choice-num', String(option.value)), text)
+        if (command.numbered !== false) button.append(el('span', 'gal-choice-num', String(option.value)))
+        button.append(text)
         button.addEventListener('click', () => pickChoice(option.value))
         choiceBox.append(button)
         if(option.pictureSlot){
