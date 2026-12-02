@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.48"
+VERSION="3.49"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:wadv-audit$'
@@ -228,7 +228,7 @@ def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
 if RULES_RE is not None and RULES_RE.pattern=='^new-games:wadv-audit$' and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
-    root=os.path.dirname(root);say('WAdv 定向查找根扩到 [G]；只读取精确匹配的 KKC1 / KKC3 / DA2，源目录只读')
+    root=os.path.dirname(os.path.dirname(root));say('WAdv 定向目录名查找扩到 gal；只读取精确匹配的 KKC1 / KKC3 / DA2，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
 EXCL = re.compile(r'(^|/)(save|savedata|userdata|backup)(/|$)|\.(sud|sav|lnk|rar|7z|zip|tmp|bak|mp4|mpg|mpeg|wmv|avi|mkv|webm|ogg|mp3|wav|flac|m4a|png|jpg|jpeg|bmp|gif|psm|pdf)$|(^|/)save[^/]*\.(dat|bak|sth|seek)$|(^|/)(unins|uninst|uninstall)[^/]*$', re.I)
