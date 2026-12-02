@@ -28,4 +28,10 @@ Portable regressions: plain16/plain24 one-entry filenames, encrypted36/encrypted
 
 The SystemC native cache version advances from 2 to 3, forcing rebuilt exported metadata. No runtime dependencies or downloads are added. Existing adapter selection stays `systemc::act`; game IDs remain unchanged. Updating the application image is required for parser changes; rerun gal-layout for previously failed imports.
 
-Playback sample collection 3.54 requests only three exact original Ogg entry ranges (about 0.7 MiB total) for browser decoding/playback checks. Text/voice mapping counts do not by themselves prove native audiovisual execution parity for every scene instruction.
+Playback sample collection 3.55 selects three original Ogg entries by game/archive/filename and derives their byte ranges from each original index. A collector regression checks exact sampled payloads and offsets. An earlier manually supplied Wannabe sample offset belonged to another game; that evidence was rejected before playback claims, and does not affect production archive indexing. Text/voice mapping counts do not by themselves prove native audiovisual execution parity for every scene instruction.
+
+## Publication
+
+Runtime fix `90a3fd7`; [build 46927438242](https://github.com/lgithubl/copymanga-downloader/actions/runs/46927438242) succeeded. Unified release asset `copymanga-downloader-web-gal-download.tar.gz` updated at 2026-12-02T16:40:14Z.
+
+Final playback evidence: collection `gal-collect-20261202-084319-3ddaed10-truenas_` passed source range SHA checks. All three original Ogg entries were read through production `virtualEntry`, decoded and played in headless Chrome with advancing playback time and no media error: Hutapapa CV01_2/0727 (362088 bytes, browser duration17.894s), CV02_2/0644 (268899 bytes,13.235s); Wannabe CV01_2/1203 (114357 bytes,11.101s). Correct Wannabe archive offset is4278966, not the rejected manually supplied4837940. These checks verify source selection/decoding/playback; no speech recognition or claim of exhaustive native audiovisual parity.

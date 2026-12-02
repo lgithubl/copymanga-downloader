@@ -12,6 +12,8 @@ def fpk(name,data,style):
 payload=b'***SC_A0500_150\nactor (1)\ntext\n'
 for game,style in [('doinaka','v2'),('Hutapapa','encrypted'),('Wannabe','plain'),('doinaka2','plain'),('Hutapapa2','plain'),('Wannabe_test','plain')]:
  d=root/game;d.mkdir();(d/'data.fpk').write_bytes(fpk('ACT_A.TXT',payload,style));(d/'cv00.fpk').write_bytes(fpk('0001.ogg',b'OggS'+bytes(1024*1024),style));(d/'movie.fpk').write_bytes(bytes.fromhex('3026b275')+bytes(200));(d/'SystemC.ini').write_text('[SystemC]\n');(d/'save').mkdir();(d/'save/private.dat').write_bytes(b'PRIVATE')
+for game,filename in [('Hutapapa','0727.ogg'),('Wannabe','1203.ogg')]:
+ (root/game/'CV01_2.fpk').write_bytes(fpk(filename,b'OggS'+game.encode()*4096,'encrypted'))
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=base/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out),GAL_COLLECT_RULES='^new-games:systemc-audit$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True);(base/'run.log').write_text(r.stdout+r.stderr);assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
@@ -20,6 +22,12 @@ for p in out.glob('*.part-*'):
  with tarfile.open(p)as t:
   names=t.getnames();d=json.load(t.extractfile(next(n for n in names if n.endswith('__systemc/index.json'))));reports.append(d)
   assert not any('/save/'in n for n in names)
+  samples=[f for f in d['files']if f['kind']=='original-voice-sample']
+  assert len(samples)==(0 if d['game']=='doinaka'else 1)
+  for f in samples:
+   raw=t.extractfile(next(n for n in names if n.endswith(f['name']))).read()
+   assert raw==b'OggS'+d['game'].encode()*4096
+   assert f['offset']==4  # Resolved from this archive, never a hardcoded source offset.
   source=next(f for f in d['files']if f['kind']=='complete-script-entry')
   assert t.extractfile(next(n for n in names if n.endswith(source['name']))).read()==payload
   assert all(f['bytes']<24*1024*1024 for f in d['files'])
