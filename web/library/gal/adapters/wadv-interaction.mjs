@@ -65,6 +65,11 @@ export function wadvInteraction(d, ctx, meta, parseTable) {
     if (texts.some(Boolean)) areas.push({
       choiceWhen: [{ var: counter, op: '<', value: firstEmpty < 0 ? texts.length : firstEmpty }],
       id: part, title: labels[part], buttonOnly: true, replies: [], commands,
+      ...(meta.config?.player?.interactionMode === 'choices' && Array.isArray(meta.config.player.interactionExtraTriggers) ? {
+      repeatReplies: texts.flatMap((text,i) => text ? [commands.filter(c =>
+        !['set','interactionNavigate'].includes(c.op) && c.when?.some(w => w.var === key + 'pick' && w.value === i)
+      ).map(c => ({...c,when:(c.when||[]).filter(w=>w.var!==key+'pick')}))] : []),
+      } : {}),
     })
   }
   const finish = state.vars['wadv:finish-enabled']
@@ -110,6 +115,7 @@ export function wadvInteraction(d, ctx, meta, parseTable) {
     return { ...result, steps: interactionChoices({
       id: d.id, initial: initial.map(c=>c.slot==='wadv:bg' ? {op:'bg',src:c.src,color:c.color} : c),
       areas, rounds: meta.config.player.interactionRounds, returnNode,
+      extraTriggers: meta.config.player.interactionExtraTriggers,
     }) }
   }
   return {

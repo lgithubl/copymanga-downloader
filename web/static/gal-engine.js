@@ -139,9 +139,14 @@ export function choiceHistoriesForCommands(scene, targets, maxStates = 128) {
 export function choicesForCommand(scene,targetStep,targetCommand,maxStates=128){return choiceHistoriesForCommands(scene,[{step:targetStep,command:targetCommand}],maxStates).get(`${targetStep}:${targetCommand}`)??null}
 
 // 从第 fromStep 步起（含）的所有选择作废——回到选项那一步重选时用
-export function dropChoicesFrom(choices, fromStep) {
+export function dropChoicesFrom(choices, fromStep, scene = null) {
   const next = {}
-  for (const [id, value] of Object.entries(choices || {})) if (Number(id.split(':')[0]) < fromStep) next[id] = value
+  const locations = new Map()
+  scene?.steps?.forEach((step,i)=>{for(const c of step.commands)if(c.op==='choice')locations.set(c.id,{step:i,persist:c.persistOnReselect===true})})
+  for (const [id, value] of Object.entries(choices || {})) {
+    const location = locations.get(id)
+    if (location?.persist || (location?.step ?? Number(id.split(':')[0])) < fromStep) next[id] = value
+  }
   return next
 }
 

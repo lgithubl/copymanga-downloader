@@ -1576,11 +1576,13 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         flowChoice=true
         if (!visibleChoiceOptions(command,state.vars).length) continue
         let picked = choices[command.id]
+        if (!visibleChoiceOptions(command,state.vars).some(o=>String(o.value)===String(picked))) picked = undefined
         if (picked === undefined) {
           skipping = false
           const previous = command.autoReuseVar && state.vars[command.autoReuseVar]
-          picked = (auto || fast || fastLatched) && visibleChoiceOptions(command,state.vars).some(o=>o.value===previous)
-            ? previous : await askChoice(command)
+          const options = visibleChoiceOptions(command,state.vars)
+          picked = command.autoPick === 'random' ? options[Math.floor(Math.random()*options.length)].value
+            : (auto || fast || fastLatched) && options.some(o=>o.value===previous) ? previous : await askChoice(command)
           if (destroyed || mine !== gen || picked == null) return   // 等选择的时候用户后退/跳走了
           choices = { ...choices, [command.id]: picked }
           path = activePath(scene, choices)
@@ -1997,7 +1999,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     if (target === undefined) return
     const pending = choiceIn(scene, target)
     if (pending && backward && choices[pending.id] !== undefined) {
-      choices = dropChoicesFrom(choices, target)
+      choices = dropChoicesFrom(choices, target, scene)
       path = activePath(scene, choices)
       onChoices({ ...choices })
     }

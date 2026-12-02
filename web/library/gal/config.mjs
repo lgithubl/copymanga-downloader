@@ -917,6 +917,16 @@ export function normalizeGalConfigWithWarnings(raw) {
   if (v.player !== undefined && !isPlainObject(v.player)) warn('player', '不是对象，已丢掉', v.player)
   if (isPlainObject(v.player)) {
     for (const [key, value] of Object.entries(v.player)) {
+      if (key === 'interactionExtraTriggers') {
+        if (!Array.isArray(value) || value.length !== 2 || value.some(n => typeof n !== 'number' || !Number.isFinite(n))) {
+          warn('player.interactionExtraTriggers', '必须是 [最少次数, 最多次数] 数字数组，已丢掉', value)
+        } else {
+          const range = value.map(n => Math.max(0, Math.min(128, Math.round(n)))).sort((a,b)=>a-b)
+          player.interactionExtraTriggers = range
+          if (range.some((n,i)=>n!==value[i])) warn('player.interactionExtraTriggers', '次数规整到 0–128 的整数并按从小到大排序', value)
+        }
+        continue
+      }
       if (key === 'interactionMode') {
         if (value === 'panel' || value === 'choices') player.interactionMode = value
         else warn('player.interactionMode', "只能是 'panel' 或 'choices'，已丢掉", value)
