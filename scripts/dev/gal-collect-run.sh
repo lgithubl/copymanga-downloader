@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.44"
+VERSION="3.45"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:compat-audit$'
@@ -2244,7 +2244,7 @@ def compat_audit_files(items,label):
                 if cid in (1,4,21,49,114,115,147,224):selected.append({'pathId':str(pathid),'classId':cid,'offset':offset+start,'bytes':size})
             info={'source':rel,'unityVersion':unity,'serializedVersion':version,'metadataBytes':offset,'objectCount':objects,'selected':[]};report['assets'].append(info)
             for row in selected:
-                if row['bytes']>2*MB or used+row['bytes']>60*MB:report['omitted'].append({'source':rel,**row,'reason':'object payload cap'});continue
+                if row['bytes']>(8 if row['classId']==49 else 2)*MB or used+row['bytes']>60*MB:report['omitted'].append({'source':rel,**row,'reason':'object payload cap'});continue
                 value=part(e,row['offset'],row['bytes'],'unity-object');info['selected'].append({**row,'artifact':value[0]});yield value
     report['sampleBytes']=used
     yield '__compat/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
