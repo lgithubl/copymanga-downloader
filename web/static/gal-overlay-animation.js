@@ -28,6 +28,7 @@ export function transformPose(motion, seconds) {
     pose.scaleY = value(m.fromScale[1], m.toScale[1])
   }
   if (Number.isFinite(m.fromAlpha) && Number.isFinite(m.toAlpha)) pose.alpha = value(m.fromAlpha, m.toAlpha)
+  if (Number.isFinite(m.fromRotation) && Number.isFinite(m.toRotation)) pose.rotation = value(m.fromRotation, m.toRotation)
   return { ...pose, moving: p < 1 }
 }
 export function animationFrame(animation, seconds) {

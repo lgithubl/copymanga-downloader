@@ -200,15 +200,22 @@ export function parse(text, ctx = {}, meta = {}) {
         }
         const spec = { ...old }
         spec.motion = null
-        if (n.op === 18 || u[20]) {
+        if (u[20]) {
           spec.x = u[5]
           spec.y = u[6]
         }
-        if (n.op === 18 || u[21]) {
+        if (u[21]) {
           spec.scaleX = u[8] / 1000
           spec.scaleY = u[9] / 1000
         }
-        if (n.op === 18 || u[23]) spec.alpha = u[19] / 256
+        if (u[23]) spec.alpha = u[19] / 256
+        // Native CTransChangeSpriteInfo scales the selected angle by100;
+        // CTalkCgImage converts centi-units to radians with pi/512 (1024 units/turn).
+        // The rotation center is separate from the scaling center. Preserve an
+        // explicit diagnostic for custom pivots until both can be represented.
+        const rotate = !!u[22] && !!u[17] && !!u[18]
+        if (rotate) spec.rotation = (u[14] * 360) / 1024
+        else if (u[22]) raw(n, 'transform-rotation-custom-center')
         if (n.op === 25) {
           const seconds = u[29] / (Number(o.fps) || 60)
           if (seconds > 0 && seconds <= 120) {
@@ -219,9 +226,9 @@ export function parse(text, ctx = {}, meta = {}) {
               seconds,
               ...(u[21] ? { fromScale: [old.scaleX ?? 1, old.scaleY ?? 1], toScale: [spec.scaleX, spec.scaleY] } : {}),
               ...(u[23] ? { fromAlpha: old.alpha ?? 1, toAlpha: spec.alpha } : {}),
+              ...(rotate ? { fromRotation: old.rotation ?? 0, toRotation: spec.rotation } : {}),
             }
           } else if (u[29]) raw(n, 'transform-ex-duration')
-          if (u[22]) raw(n, 'transform-ex-rotation')
         }
         sprites.set(key, spec)
         emit(spec)

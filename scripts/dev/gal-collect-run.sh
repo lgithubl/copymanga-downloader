@@ -110,10 +110,10 @@ set -uo pipefail
 # 2.24 仅探测 RJ01746557：完整目录清单与至多8MiB引擎证据，不执行程序、不收其他游戏。
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
-VERSION="3.37"
+VERSION="3.39"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^new-games:dec02-proof$'
+ROUND_RULES='^new-games:neko-scene$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -1501,7 +1501,7 @@ def next_game_label(name):
     name=re.sub(r'^(?:\[[^\]]+\]\s*)+','',name)
     return next((label for label,pattern in NEXT_GAME_PATTERNS if re.fullmatch(pattern,name,re.I)),None)
 
-DEC02_PROBE_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['KKC6','WBC2','straysheep1']]
+DEC02_PROBE_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['KKC6','WBC2','straysheep1','schswim']]
 
 ARTEMIS_AUDIT_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['amanatu','amakano3']]
 
@@ -1515,8 +1515,8 @@ PAIR_GAME_PATTERNS = [(name,pattern) for name,pattern in [('RJ01435937', r'RJ014
 def new_game_label(name):
     import unicodedata
     name = unicodedata.normalize('NFKC', name).strip()
-    if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$'):
-        return next((label for label,pattern in DEC02_PROBE_PATTERNS if re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
+    if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$'):
+        return next((label for label,pattern in DEC02_PROBE_PATTERNS if (RULES_RE.pattern!='^new-games:neko-scene$' or label=='schswim') and re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
     if RULES_RE is not None and RULES_RE.pattern=='^new-games:artemis-audit$':
         return next((label for label,pattern in ARTEMIS_AUDIT_PATTERNS if re.fullmatch(r'(?:\[[^\]]+\]\s*)*\[?'+pattern+r'\]?',name,re.I)),None)
     if RULES_RE is not None and RULES_RE.pattern=='^new-games:yuris-audit$':
@@ -2069,6 +2069,84 @@ def nov29_detail_files(items,label):
             yield part(e,row['offset'],row['size'],'__nov29/entries/asar/'+str(i)+'.bin');report['files'][-1]['entry']=row['name']
     report['sampleBytes']=used
     yield '__nov29/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
+
+def neko_scene_files(items):
+    # Exact native renderer for static coordinate/rotation semantics; no process execution.
+    e=next((e for e in items if e.rel.casefold()=='schswim.exe'),None)
+    if not e or e.size!=3651584:raise RuntimeError('schswim native engine version mismatch')
+    with open(e.path,'rb')as f:data=f.read(e.size)
+    if len(data)!=e.size:raise RuntimeError('schswim executable truncated')
+    yield '__neko_exe/schswim.exe',data,e.mtime
+    yield '__neko_exe/index.json',json.dumps({'source':e.rel,'sourceBytes':e.size,'sha256':hashlib.sha256(data).hexdigest(),'staticAnalysisOnly':True}).encode(),e.mtime
+
+def neko_scene_evidence_files(items):
+    """Read-only Neko scene reproduction: original ranges plus exact media active around line291."""
+    import zlib
+    used=0;report={'game':'schswim','sourceReadOnly':True,'files':[],'archives':[],'target':'ep_000_016_100','media':[]};archives=[];script=None
+    def part(e,off,n,kind,member=None):
+        nonlocal used
+        if off<0 or n<0 or n>16*MB or off+n>e.size or used+n>32*MB:raise RuntimeError('Neko scene bounds/budget '+e.rel)
+        with open(e.path,'rb')as f:f.seek(off);raw=f.read(n)
+        if len(raw)!=n:raise RuntimeError('Neko scene truncated '+e.rel)
+        used+=n;name='__neko_scene/ranges/'+str(len(report['files']))+'.bin';report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':off,'bytes':n,'name':name,'kind':kind,'member':member,'sha256':hashlib.sha256(raw).hexdigest()})
+        return name,raw,e.mtime
+    def unpack(raw):
+        raw=bytearray(raw);key=len(raw)//8+0x22
+        for i in range(min(4,len(raw))):raw[i]^=key&255;key<<=3
+        expected=struct.unpack_from('<I',raw,len(raw)-4)[0]
+        if expected>16*MB:raise RuntimeError('Neko body size cap')
+        dec=zlib.decompressobj();out=dec.decompress(bytes(raw[:-4]),16*MB+1)
+        if len(out)!=expected or dec.unconsumed_tail or not dec.eof:raise RuntimeError('Neko payload length mismatch')
+        return out
+    for e in sorted(items,key=lambda e:e.rel):
+        low=e.rel.replace('\\','/').lower()
+        if low.endswith('.neko') and low.rsplit('/',1)[-1]=='ep_000_016_100.neko':yield part(e,0,e.size,'existing-derived')
+        if low.endswith('.ini') and e.size<128*1024:yield part(e,0,e.size,'config')
+        if not low.endswith('.pak'):continue
+        with open(e.path,'rb')as f:h=f.read(14)
+        if h[:10]!=b'NEKOPACK4A':continue
+        n=struct.unpack_from('<I',h,10)[0]
+        if n>4*MB or 14+n>e.size:raise RuntimeError('Neko index cap')
+        value=part(e,0,14+n,'archive-index');yield value;b=value[1];pos=14;rows=[]
+        while pos+4<=len(b):
+            length=struct.unpack_from('<I',b,pos)[0];pos+=4
+            if not length:break
+            if length>1024 or pos+length+8>len(b):raise RuntimeError('Neko index name cap')
+            nb=b[pos:pos+length];pos+=length;key=sum(c if c<128 else c-256 for c in nb)&0xffffffff
+            off,size=[v^key for v in struct.unpack_from('<II',b,pos)];pos+=8
+            if off+size>e.size:raise RuntimeError('Neko archive member bounds')
+            name=nb.rstrip(b'\0').decode('cp932');rows.append((name,off,size))
+            if name.rsplit('/',1)[-1].rsplit('.',1)[0].casefold()=='ep_000_016_100':
+                value=part(e,off,size,'original-script',name);yield value;script=unpack(value[1])
+            elif low.rsplit('/',1)[-1]=='cfg.pak' and size<512*1024:yield part(e,off,size,'config-entry',name)
+        archives.append((e,rows));report['archives'].append({'source':e.rel,'entries':len(rows)})
+    if script is None:raise RuntimeError('Requested schswim scene absent')
+    count=struct.unpack_from('<I',script,19)[0];pos=23;nodes={}
+    if count>100000 or script[:19]!=b'NEKOSDK_ADVSCRIPT2\0':raise RuntimeError('Neko script header/count')
+    for _ in range(count):
+        if pos+212>len(script):raise RuntimeError('Neko node truncated')
+        fields=struct.unpack_from('<53i',script,pos);pos+=212;strings=[]
+        for j in range(33):
+            n=struct.unpack_from('<I',script,pos)[0];pos+=4
+            if n>4*MB or pos+n>len(script):raise RuntimeError('Neko string cap')
+            strings.append(script[pos:pos+n].rstrip(b'\0').decode('cp932'));pos+=n
+        nodes[fields[0]]=(fields,strings)
+    pc=1;seen=set();line=0;active={};wanted=set()
+    while pc in nodes and pc not in seen:
+        seen.add(pc);u,t=nodes[pc];pc=u[36];op=u[3]
+        if op in (15,23):active[u[7]]=t[1]
+        elif op==17:active.pop(u[4],None)
+        elif op==22:active.clear()
+        if op==5:
+            line+=1
+            if 280<=line<=302:wanted.update(active.values())
+            if line>302:break
+    stems={name.replace('\\','/').rsplit('/',1)[-1].rsplit('.',1)[0].casefold() for name in wanted};report['media']=sorted(wanted);report['reachableSampleLines']=line
+    for e,rows in archives:
+        for name,off,size in rows:
+            if name.replace('\\','/').rsplit('/',1)[-1].rsplit('.',1)[0].casefold() in stems and name.lower().endswith(('.bmp','.alp','.png')):yield part(e,off,size,'original-media',name)
+    report['sampleBytes']=used
+    yield '__neko_scene/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
 def dec02_proof_files(items,label):
     lookup={e.rel.replace('\\','/').casefold():e for e in items};report={'game':label,'sourceReadOnly':True,'files':[]};used=0
@@ -2986,7 +3064,7 @@ def main():
         collect_ddd_access();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd$':
         collect_ddd_directory();return
-    new_games = RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:artemis-audit$','^new-games:yuris-audit$','^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$','^new-games:playback$','^new-games:twi-model$','^new-games:scene-audit$','^new-games:mz-templates$','^new-games:followup$','^new-games:bug-cases$','^new-games:probe$','^new-games:detail$','^new-games:media$','^new-games:remaining$','^new-games:next$','^new-games:next-detail$','^new-games:next-verify$','^new-games:age-link$','^new-games:age-code$','^new-games:age-scene$','^new-games:age-display$','^new-games:fuyu-edo$')
+    new_games = RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$','^new-games:artemis-audit$','^new-games:yuris-audit$','^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$','^new-games:playback$','^new-games:twi-model$','^new-games:scene-audit$','^new-games:mz-templates$','^new-games:followup$','^new-games:bug-cases$','^new-games:probe$','^new-games:detail$','^new-games:media$','^new-games:remaining$','^new-games:next$','^new-games:next-detail$','^new-games:next-verify$','^new-games:age-link$','^new-games:age-code$','^new-games:age-scene$','^new-games:age-display$','^new-games:fuyu-edo$')
     scene_audit = RULES_RE is not None and RULES_RE.pattern in ('^new-games:playback$','^new-games:scene-audit$','^new-games:twi-model$')
     twi_model = scene_audit and RULES_RE.pattern=='^new-games:twi-model$'
     mz_templates = RULES_RE is not None and RULES_RE.pattern == '^new-games:mz-templates$'
@@ -3032,8 +3110,8 @@ def main():
                 ds[:]=[]  # Other games cannot contain a requested game; avoid scanning their media/runtime trees.
             else:
                 ds[:]=sorted(x for x in ds if depth<7 and x.lower() not in ('gal-download','bundles','runs','repair-backups','bundle-backups','node_modules','img','audio','movies') and not EXCL.search(x+'/'))
-        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (DEC02_PROBE_PATTERNS if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$') else ARTEMIS_AUDIT_PATTERNS if RULES_RE.pattern=='^new-games:artemis-audit$' else YURIS_AUDIT_PATTERNS if RULES_RE.pattern=='^new-games:yuris-audit$' else NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('TODAYS2X',)) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
-        say('本轮%s；找到%d个目录；未找到：%s' % ('三作通用引擎探测' if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$') else '指定游戏引擎定向探测' if RULES_RE.pattern=='^new-games:fuyu-edo$' else '指定场景故障定向采集' if bug_cases else 'AGE SP剧情及初始化表诊断采集' if RULES_RE.pattern=='^new-games:age-display$' else 'AGE开场两张CG定向采集' if RULES_RE.pattern=='^new-games:age-scene$' else 'AGE原版备份引擎静态分析采集' if RULES_RE.pattern=='^new-games:age-code$' else 'AGE序章依赖定向采集' if age_link else '下一批五作引擎探测' if new_games_next else '两作缺失定义验证' if new_games_remaining else '两作定向媒体验证' if new_games_media else '五作引擎探测',len(games),'；'.join(missing) or '无'))
+        missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (DEC02_PROBE_PATTERNS if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$') else ARTEMIS_AUDIT_PATTERNS if RULES_RE.pattern=='^new-games:artemis-audit$' else YURIS_AUDIT_PATTERNS if RULES_RE.pattern=='^new-games:yuris-audit$' else NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:neko-scene$' or name=='schswim') and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('TODAYS2X',)) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]
+        say('本轮%s；找到%d个目录；未找到：%s' % ('三作通用引擎探测' if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$') else '指定游戏引擎定向探测' if RULES_RE.pattern=='^new-games:fuyu-edo$' else '指定场景故障定向采集' if bug_cases else 'AGE SP剧情及初始化表诊断采集' if RULES_RE.pattern=='^new-games:age-display$' else 'AGE开场两张CG定向采集' if RULES_RE.pattern=='^new-games:age-scene$' else 'AGE原版备份引擎静态分析采集' if RULES_RE.pattern=='^new-games:age-code$' else 'AGE序章依赖定向采集' if age_link else '下一批五作引擎探测' if new_games_next else '两作缺失定义验证' if new_games_remaining else '两作定向媒体验证' if new_games_media else '五作引擎探测',len(games),'；'.join(missing) or '无'))
         if 'underworld' in missing:
             for x in os.listdir(root):
                 if re.search(r'under|world',x,re.I):
@@ -3104,7 +3182,7 @@ def main():
         items = log_items if download_logs else list_files(game); eng = engines_of(items)
         picks = ([] if new_games or tsk_scene or rpg_maps or rpg_new or rpg_probe or rpg_media else [(e, 'full', 'gal-download:latest') for e in items] if download_logs else requested_diagnostic_picks(items, os.path.basename(game).lower() == 'twinkle star knights x') if requested_diagnostics
             else [(e, 'inventory', 'rj01482469:inventory') for e in items[:1]] if rj_inventory else pick(items, eng))
-        if new_games and items: picks=[(items[0],'inventory',RULES_RE.pattern[1:-1] if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:artemis-audit$','^new-games:yuris-audit$','^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else 'new-games:fuyu-edo' if RULES_RE.pattern=='^new-games:fuyu-edo$' else 'new-games:playback' if RULES_RE.pattern=='^new-games:playback$' else 'new-games:twi-model' if twi_model else 'new-games:scene-audit' if scene_audit else 'new-games:mz-templates' if mz_templates else 'new-games:followup' if followup else 'new-games:bug-cases' if bug_cases else 'new-games:age-display' if RULES_RE.pattern=='^new-games:age-display$' else 'new-games:age-scene' if RULES_RE.pattern=='^new-games:age-scene$' else 'new-games:age-code' if RULES_RE.pattern=='^new-games:age-code$' else 'new-games:age-link' if age_link else 'new-games:next-verify' if new_games_next_verify else 'new-games:next-detail' if new_games_next_detail else 'new-games:next' if new_games_next else 'new-games:remaining' if new_games_remaining else 'new-games:media' if new_games_media else 'new-games:detail' if new_games_detail else 'new-games:probe')]
+        if new_games and items: picks=[(items[0],'inventory',RULES_RE.pattern[1:-1] if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$','^new-games:artemis-audit$','^new-games:yuris-audit$','^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else 'new-games:fuyu-edo' if RULES_RE.pattern=='^new-games:fuyu-edo$' else 'new-games:playback' if RULES_RE.pattern=='^new-games:playback$' else 'new-games:twi-model' if twi_model else 'new-games:scene-audit' if scene_audit else 'new-games:mz-templates' if mz_templates else 'new-games:followup' if followup else 'new-games:bug-cases' if bug_cases else 'new-games:age-display' if RULES_RE.pattern=='^new-games:age-display$' else 'new-games:age-scene' if RULES_RE.pattern=='^new-games:age-scene$' else 'new-games:age-code' if RULES_RE.pattern=='^new-games:age-code$' else 'new-games:age-link' if age_link else 'new-games:next-verify' if new_games_next_verify else 'new-games:next-detail' if new_games_next_detail else 'new-games:next' if new_games_next else 'new-games:remaining' if new_games_remaining else 'new-games:media' if new_games_media else 'new-games:detail' if new_games_detail else 'new-games:probe')]
         if rpg_media:
             sample_id = re.search(r'RJ[0-9]+', os.path.basename(game), re.I).group(0).upper()
             sample = RPG_MEDIA_SAMPLES[sample_id]
@@ -3172,7 +3250,7 @@ def main():
         with tarfile.open(fileobj=gz, mode='w|') as tar:
             ti = tarfile.TarInfo('%s/__listing.tsv' % gid); ti.size = len(listing.getvalue()); ti.mtime = int(time.time()); tar.addfile(ti, io.BytesIO(listing.getvalue()))
             if new_games:
-                for name,data,mtime in (dec02_proof_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:dec02-proof$' else dec02_media_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:dec02-media$' else dec02_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:dec02-detail$' else new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=16) if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$') else artemis_audit_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:artemis-audit$' else yuris_audit_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:yuris-audit$' else scene_audit_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game))) if scene_audit else bug_case_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game)),followup=followup) if bug_cases else next_game_verify_files(items,next_game_label(os.path.basename(game)),age_link=age_link) if new_games_next_verify else next_game_detail_files(items,next_game_label(os.path.basename(game))) if new_games_next_detail else new_game_remaining_files(items,new_game_label(os.path.basename(game))) if new_games_remaining else new_game_media_files(items,new_game_label(os.path.basename(game))) if new_games_media else new_game_detail_files(items,new_game_label(os.path.basename(game))) if new_games_detail else nov29_definition_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:nov29-defs$' else nov29_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:nov29-detail$' else new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=16) if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else fuyu_edo_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:fuyu-edo$' else new_game_probe_files(items)):
+                for name,data,mtime in (neko_scene_files(items) if RULES_RE.pattern=='^new-games:neko-scene$' else dec02_proof_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:dec02-proof$' else dec02_media_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:dec02-media$' else dec02_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:dec02-detail$' else new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=16) if RULES_RE.pattern in ('^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$') else artemis_audit_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:artemis-audit$' else yuris_audit_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:yuris-audit$' else scene_audit_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game))) if scene_audit else bug_case_files(items,next_game_label(os.path.basename(game)) or new_game_label(os.path.basename(game)),followup=followup) if bug_cases else next_game_verify_files(items,next_game_label(os.path.basename(game)),age_link=age_link) if new_games_next_verify else next_game_detail_files(items,next_game_label(os.path.basename(game))) if new_games_next_detail else new_game_remaining_files(items,new_game_label(os.path.basename(game))) if new_games_remaining else new_game_media_files(items,new_game_label(os.path.basename(game))) if new_games_media else new_game_detail_files(items,new_game_label(os.path.basename(game))) if new_games_detail else nov29_definition_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:nov29-defs$' else nov29_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:nov29-detail$' else new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=16) if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else fuyu_edo_detail_files(items,new_game_label(os.path.basename(game))) if RULES_RE.pattern=='^new-games:fuyu-edo$' else new_game_probe_files(items)):
                     if total+len(data)>min(TOTAL_MAX,(256 if RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' and PAIR_MEDIA_PLAN else 336 if RULES_RE is not None and RULES_RE.pattern=='^new-games:playback$'else 640 if scene_audit else 32 if new_games_next_verify else 128 if new_games_next_detail or RULES_RE is not None and RULES_RE.pattern=='^new-games:fuyu-edo$' and new_game_label(os.path.basename(game))=='meshiagirl' else 64)*MB): raise RuntimeError('定向证据超过本轮总量上限')
                     ti=tarfile.TarInfo(gid+'/'+name);ti.size=len(data);ti.mtime=mtime;tar.addfile(ti,io.BytesIO(data));total+=len(data);picked_bytes+=len(data)
             if rpg_media:

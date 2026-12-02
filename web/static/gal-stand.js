@@ -417,6 +417,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       motions.set(key, { ...m, key: m.key, from: current ? [current.x, current.y] : [...m.from], to: [...m.to],
         ...(current && Array.isArray(m.fromScale) && Number.isFinite(current.scaleX) && Number.isFinite(current.scaleY) ? { fromScale: [current.scaleX, current.scaleY] } : {}),
         ...(current && Number.isFinite(m.fromAlpha) && Number.isFinite(current.alpha) ? { fromAlpha: current.alpha } : {}),
+        ...(current && Number.isFinite(m.fromRotation) && Number.isFinite(current.rotation) ? { fromRotation: current.rotation } : {}),
         seconds: Math.max(0, Math.min(120, num(m.seconds))), delay: Math.max(0, Math.min(120, num(m.delay))), at: paused ? pausedAt : now, done: !live })
     }
     for (const key of motions.keys()) if (!keep.has(key)) motions.delete(key)
