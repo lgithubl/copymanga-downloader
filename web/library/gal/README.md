@@ -28,6 +28,7 @@ tag 脚本    gal-layout（scripts/tag-scripts，三种游戏合一，按 config
 
 | 字段 | 含义（默认值 = 标准结构） |
 |---|---|
+| `encoding` | 当前 G 的文本编码；默认空值沿用引擎默认。目前用于 ExHIBIT 的 RLD 和 replay RNF；汉化版可设 `"gbk"`，支持 `shift_jis` / `gbk` / `gb18030` / `utf-8` / `big5`。修改后自动重建对应文本索引，不影响其他 G |
 | `scriptRoots` | 脚本根 `[{id, dir, label}]`，相对媒体目录；多个 = 可切换的文本版本（比如中/日），第一个是默认。默认 `resources/download/adv/text` |
 | `resourceRoots` / `namesFiles` / `thumbsDirs` | 资源根（脚本里的 `download/...` 从这里起算）、名称文件（`{目录名: 显示名}`）、缩略图缓存目录——**都是数组，按顺序查找** |
 | `labels` | 目录名 → 中文标签（cabin→纪念馆…） |

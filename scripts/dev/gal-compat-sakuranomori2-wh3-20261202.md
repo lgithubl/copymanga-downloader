@@ -72,3 +72,7 @@ Sakuranomori2 的 gal-layout overrides 示例：
 旧 KKC6 / WBC2 / straysheep1 的 layout → 导出 → 目录 → 场景 → 图片资源读取通过；KKC6 原始 ev06 的浏览器骨架/互动流程回归通过（本地样本未覆盖后续 ev06d/e 静态图，明确报告 partial）。
 
 回归 `gal-exhibit-wadv-compat-selftest`、classic-native、exhibit-replay、wadv、wadv-flow、layout-rules、定向采集回归通过。广泛配置回归 113 通过、2 个大小写/Unicode 文件名严格区分用例失败：当前 macOS 文件系统不区分这些名称，与本轮变更无关。
+
+浏览器下拉实际检查通过：58 个方案覆盖全部 49 个适配器，刷新保留其他字段且不保存（本机 networkidle 被后台请求阻塞，使用同一测试的 DOMContentLoaded 等待方式复测通过）。配置回归改前版本也同样是 113 通过、同两个文件名用例失败。完整旧 layout fixture 套件因本机缺少 ImageMagick convert 未运行成功；本轮未安装新依赖。
+
+最终 WH3 验证回包：`gal-collect-20261202-070143-55efd0de-truenas_`，采集器 3.46。累计采集约 17.9 MB 的程序集、原生对象和 0.53 MB Addressables 目录表，未采媒体主体。补齐 46 个材质、一个 3.2 MB 骨架 TextAsset 后，完整原生索引通过。加入原始 catalog 后实际执行 layout → 导出 → 上下文 → 目录 → 全部场景解析，通过：15 个特殊场景、16 个剧情、4 个互动入口，共 35 个入口 / 3,957 步；7 套骨架，原生舞台 1600×900；互动语音引用校验通过。此前本地“touch voice absent”是缺少采集目录表，未为此修改解析器去静默跳过语音。尚未采集图像/音频主体，因此本轮不宣称这两款全部画面与实际出声验证完成。

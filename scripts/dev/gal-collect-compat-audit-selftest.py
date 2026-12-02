@@ -12,7 +12,7 @@ for name in ['[maker] Sakuranomori2','WH3 v1.2','Sakuranomori20','WH30','WH3_bac
  if 'Sakuranomori' in name:
   (g/'game.exe').write_bytes(b'MZ-EXE');(g/'ExHIBIT.ini').write_bytes(b'[setting]\r\nTITLE=test\r\n');(g/'main.rld').write_bytes(b'RLD-ORIGINAL')
  else:
-  d=g/'WH3_Data';(d/'Managed').mkdir(parents=True);(d/'globalgamemanagers').write_bytes(asset());(d/'level0').write_bytes(asset());(d/'resources.assets').write_bytes(asset(22,21));(d/'sharedassets0.assets').write_bytes(asset(22,49,bytes(2*1024*1024+8)));(d/'Managed/Assembly-CSharp.dll').write_bytes(b'MZ-MANAGED');(d/'sharedassets0.resS').write_bytes(b'NO-STREAM')
+  d=g/'WH3_Data';(d/'Managed').mkdir(parents=True);(d/'globalgamemanagers').write_bytes(asset());(d/'level0').write_bytes(asset());(d/'resources.assets').write_bytes(asset(22,21));(d/'sharedassets0.assets').write_bytes(asset(22,49,bytes(2*1024*1024+8)));(d/'Managed/Assembly-CSharp.dll').write_bytes(b'MZ-MANAGED');(d/'StreamingAssets/aa').mkdir(parents=True);(d/'StreamingAssets/aa/catalog.json').write_bytes(b'{"catalog":true}');(d/'sharedassets0.resS').write_bytes(b'NO-STREAM')
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};out=base/'out';env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(out),GAL_COLLECT_RULES='^new-games:compat-audit$')
 r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh'),str(root)],env=env,capture_output=True,text=True)
@@ -27,6 +27,7 @@ for p in out.glob('*.part-*'):
   for f in report['files']:
    b=t.extractfile(next(n for n in names if n.endswith(f['name']))).read();assert len(b)==f['bytes'];assert hashlib.sha256(b).hexdigest()==f['sha256']
 assert {r['game']for r in reports}=={'Sakuranomori2','WH3'}
+assert any(f['kind']=='addressables-catalog' for r in reports for f in r['files'])
 u=next(r for r in reports if r['game']=='WH3');assert len(u['assets'])==4;assert {a['serializedVersion'] for a in u['assets']}=={17,22};assert {a['selected'][0]['classId'] for a in u['assets']}=={21,49,115}
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS exact two roots, decoy exclusion, complete RLD/EXE/INI, bounded Unity metadata/object payloads, no media/save content, unchanged sources:',base)
