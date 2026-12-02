@@ -38,7 +38,7 @@ export function wadvInteraction(d, ctx, meta, parseTable) {
         for (const spec of initial.filter((c) => c.op === 'spine' && c.slot.startsWith('wadv:actor:' + d.slot + ':'))) {
           const model = Object.values(ctx.models).find((m) => m.skel === spec.skel),
             anim = animations[part]
-          if (model.animations.some((a) => a.name === anim)) commands.push({ ...spec, anim, loop: false, when })
+          if (model.animations.some((a) => a.name === anim)) commands.push({ ...spec, anim, loop: false, restart: true, when })
         }
         const voice = table[part + '_voice']?.[i]
         if (voice) {

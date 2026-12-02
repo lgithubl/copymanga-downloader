@@ -650,7 +650,7 @@ export function createSpineLayer({ parent, url, onMissing = () => {}, onUnavaila
       const { anims, expression } = expressionFor(inst, inst.missingAnims)
       if (applyFace(inst, anims, expression)) changed = true
     } else {
-      changed = Boolean(name) && (name !== inst.anim || inst.loop !== (spec.loop !== false))
+      changed = Boolean(name) && (name !== inst.anim || inst.loop !== (spec.loop !== false) || (live && spec.restart && spec.restartToken !== inst.restartToken))
       if (changed) {
         const entry = inst.state.setAnimation(0, name, spec.loop !== false)
         const seek = Number(spec.seek)
@@ -659,6 +659,7 @@ export function createSpineLayer({ parent, url, onMissing = () => {}, onUnavaila
         inst.loop = spec.loop !== false
       }
     }
+    inst.restartToken = spec.restartToken
     // 位置（角色）：x / y 变了且这一步在播放（live）、spec.move > 0 → 从原来的位置平滑移到新位置；否则一步到位
     const placed = spec.place && typeof spec.place === 'object'   // 精确摆放（TSK）：place = 舞台像素，不是 x / y 的比例
     const to = placed ? { x: Number(spec.place.x) || 0, y: Number(spec.place.y) || 0 } : { x: Number(spec.x) || 0, y: Number(spec.y) || 0 }

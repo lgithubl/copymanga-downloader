@@ -15,7 +15,7 @@ await page.route('http://inline.test/**',async route=>{
   try{return route.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:await fs.readFile('web/static'+u.pathname)})}
   catch(e){errors.push(e.message);return route.fulfill({status:404})}
 })
-const scene={steps:interactionChoices({id:'test',initial:[{op:'set',var:'count',value:0}],rounds:2,areas:[{id:'a',title:'A',commands:[{op:'set',var:'count',calc:'add',value:1},{op:'voice',src:'voice.ogg'},{op:'text',segments:[{text:'reply'}]},{op:'interactionNavigate',node:'native-next',when:[{var:'count',op:'===',value:2}]}]}]})}
+const scene={steps:interactionChoices({id:'test',initial:[{op:'set',var:'count',value:0}],rounds:2,areas:[{id:'b',title:'B',commands:[{op:'text',segments:[{text:'other'}]}]},{id:'a',title:'A',commands:[{op:'set',var:'count',calc:'add',value:1},{op:'voice',src:'voice.ogg'},{op:'text',segments:[{text:'reply'}]},{op:'interactionNavigate',node:'native-next',when:[{var:'count',op:'===',value:2}]}]}]})}
 try{
   await page.goto('http://inline.test/')
   await page.evaluate(async scene=>{

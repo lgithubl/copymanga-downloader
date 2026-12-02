@@ -1,3 +1,4 @@
+import {saveEntryPresentation,loadEntryPresentation,withEntryPresentation} from './gal-entry-presentation.js'
 import{createInteractionCall,saveInteractionReturn,clearInteractionReturn}from'./gal-interaction-return.js'
 import{createSpineEventAudio}from'/gal-spine-event-audio.js'
 import {createGalInteraction} from '/gal-interaction.js'
@@ -133,7 +134,8 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   if(reader.scene?.interaction?.format==='gal-interaction/1')return createGalInteraction({container,reader,chapter,onEscape,onToggleImmersive,onDetails,viewKey})
   let interactionCall=null,interactionActive=false
   const interactionView=viewKey||reader.itemId||reader.resourceBase||'default',interactionSource=reader.section?.sectionId||reader.node?.id||''
-  const scene = reader.scene
+  const scene = withEntryPresentation(reader.scene,loadEntryPresentation(interactionView,reader.node?.id||reader.section?.sectionId||'',reader.resourceVersion))
+  const sceneChoices=new Map(scene.steps.flatMap(s=>s.commands.filter(c=>c.op==='choice').map(c=>[c.id,c])))
   // 选择 + 当前实际会走到的步（没选过的分支不在里面）。步数、进度比例、上一句/下一句都按这条路算
   let choices = { ...(startChoices || {}) }
   let path = activePath(scene, choices)
@@ -1510,6 +1512,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
 
   // 一步到位渲染第 i 步之后的状态（后退 / 续播 / 开头）。不播语音和音效——那是一次性的
   function renderInstant(i) {
+    singleInteractionContinue=false
     gen += 1
     stopShake()
     stopTts()
@@ -1558,6 +1561,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     reportStep()
     updateCount()
     const step = scene.steps[i]
+    singleInteractionContinue=false
     let flowChoice=false, flowText=false,flowInteraction=false
     if (step.flow) {
       // Hidden CFG control steps still affect state; restore the chosen path.
@@ -1567,6 +1571,8 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       if (step.interactionChoice) paintSpines(false)
       setBgm(state.bgm); setBgse(state.bgse); setBgVoices(state.bgvoices)
     }
+    const replyChoice=sceneChoices.get(step.interactionReplyFor)
+    singleInteractionContinue=Boolean(replyChoice?.autoSingle&&visibleChoiceOptions(replyChoice,state.vars).filter(o=>o.interaction).length===1)
     for (const st of state.stands) if (st.moves) delete st.moves   // 上一步的立绘动画已经开过了：这一步只放这一步新开的
     for (const command of step.commands) {
       if (destroyed || mine !== gen) return
@@ -1582,6 +1588,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           const previous = command.autoReuseVar && state.vars[command.autoReuseVar]
           const options = visibleChoiceOptions(command,state.vars)
           picked = command.autoPick === 'random' ? options[Math.floor(Math.random()*options.length)].value
+            : command.autoSingle && options.filter(o=>o.interaction).length===1 ? options.find(o=>o.interaction).value
             : (auto || fast || fastLatched) && options.some(o=>o.value===previous) ? previous : await askChoice(command)
           if (destroyed || mine !== gen || picked == null) return   // 等选择的时候用户后退/跳走了
           choices = { ...choices, [command.id]: picked }
@@ -1613,6 +1620,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         // 页面层不接（没有 chapter.jump）/ 找不到目标 / 连续跳得太快（死循环保护）= 忽略，后面的文字提示照常显示
         if (command.node && chapter?.jump) {
           let jumped = false
+          if(command.preservePresentation)saveEntryPresentation(interactionView,command.node,reader.resourceVersion,state)
           try { jumped = await chapter.jump(command.node) } catch { jumped = false }
           if (jumped) { gen += 1; running = false; return }
         }
@@ -1622,6 +1630,13 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       const seconds = skipping ? 0 : commandDuration(scaled)
       applyCommand(state, scaled, choices)
       switch (command.op) {
+        case 'entryPresentation':
+          if(command.state){
+            paintBg(state.bg,0,true);paintBgFx(false);paintBlack(true);paintWhite(true)
+            paintStand();paintOverlays();paintCamera(false);paintSpines(false);paintMovie(true);paintLive2d()
+            setBgm(state.bgm);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
+          }
+          break
         case 'rpgText':
           paintRpgUi()
           break
@@ -1866,11 +1881,12 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   }
 
   // ---------- 操作 ----------
+  let singleInteractionContinue=false
   let autoToken = 0   // stopAuto 一次 +1：armAdvance 里等译文的那一段据此知道自己已经过期
   function stopAuto() { clearTimeout(autoTimer); autoTimer = 0; autoToken += 1 }
   function scheduleAuto() {
     stopAuto()
-    if (!auto || running || choiceState || destroyed) return
+    if ((!auto && !singleInteractionContinue) || running || choiceState || destroyed) return
     // 最后一句：自动播放也要走完——一律回列表（想连着看下一章，在最后一句出现「继续下一章」时点它）
     const atEnd = posNow() >= path.length - 1
     if (atEnd && !path.length) return
@@ -1917,7 +1933,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         const at = index
         const myGen = gen
         await tr.whenReady(text, blockSec * 1000)
-        if (destroyed || token !== autoToken || !auto || myGen !== gen || at !== index) return
+        if (destroyed || token !== autoToken || (!auto && !singleInteractionContinue) || myGen !== gen || at !== index) return
       }
       advance()
     }, ms)

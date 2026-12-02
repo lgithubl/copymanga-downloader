@@ -1,3 +1,4 @@
+import {capturePresentation} from './gal-entry-presentation.js'
 // Gal 播放器的纯逻辑（不碰 DOM / Audio，Node 里直接单测：scripts/dev/gal-selftest.mjs）。
 // 输入是规范场景（见 web/library/gal/scene.mjs）。状态 = 播放到某一步之后画面/声音「应该是什么样」，
 // 前进时按指令逐条动画执行，后退/续播/跳转时直接 stateAt() 一步到位。
@@ -154,6 +155,9 @@ export function dropChoicesFrom(choices, fromStep, scene = null) {
 export function applyCommand(state, command, choices = null) {
   if (command.when && !condMet(command.when, state.vars)) return state
   switch (command.op) {
+    case 'entryPresentation':
+      if(command.state)Object.assign(state,capturePresentation(command.state))
+      break
     case 'rpgMap': case 'rpgEvent': case 'rpgRoute': case 'rpgFocus': applyRpgMapCommand(state,command); break
     case 'set':
       assignVariable(state.vars, command)
@@ -226,6 +230,7 @@ export function applyCommand(state, command, choices = null) {
       break
     case 'spine': {
       const { op: _op, when: _when, ...spec } = command
+      if (command.restart) spec.restartToken = Number(state.spines[command.slot]?.restartToken || 0) + 1
       if(spec.patchTracks){
         const old=state.spines[command.slot]||{},tracks=new Map((old.tracks||[]).map(t=>[t.track,t]))
         for(const t of spec.tracks||[])if(t.anim)tracks.set(t.track,t);else tracks.delete(t.track)

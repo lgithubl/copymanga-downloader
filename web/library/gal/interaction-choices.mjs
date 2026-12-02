@@ -4,31 +4,35 @@
 export function interactionChoices({ id, initial, areas, rounds = 32, returnNode = null, extraTriggers }) {
   if (Array.isArray(extraTriggers)) return delayedInteractionChoices({ id, initial, areas, rounds, returnNode, extraTriggers })
   rounds = Math.max(1, Math.min(128, Math.round(Number(rounds) || 32)))
+  const playable=areas.filter(a=>a.id!=='finish')
+  const redundantFinish=playable.length===1
+  if(redundantFinish)areas=playable
   const key = 'inline-touch:' + id, active = key + ':active', selected = key + ':selected'
   const enabled = [{ var: active, op: '===', value: 1 }], steps = []
   const push = (commands, flow = true) => steps.push({ index: steps.length, flow, interactionChoice: true, commands })
   const guarded = (command, when) => ({ ...command, when: [...when, ...(command.when || [])] })
   const leave = (when) => [
-    ...(returnNode ? [{ op: 'goto', node: returnNode, when }] : []),
+    ...(returnNode ? [{ op: 'goto', preservePresentation:true, node: returnNode, when }] : []),
     { op: 'set', var: active, value: 0, when },
   ]
   push([...initial, { op: 'set', var: active, value: 1 }])
   for (let round = 0; round < rounds; round++) {
-    push([{ op: 'choice', numbered: false, id: key + ':' + round, var: selected, autoReuseVar: selected, when: enabled,
-      options: [...areas.map(a => ({ value: a.id, segments: [{ text: a.title }], when: a.choiceWhen })),
-        { value: 'continue', segments: [{ text: '继续剧情' }] }] }])
+    push([{ op: 'choice', numbered: false, id: key + ':' + round, var: selected, autoReuseVar: selected, autoSingle:true, when: enabled,
+      options: [...areas.map(a => ({ value: a.id, interaction:a.id!=='finish', segments: [{ text: a.title }], when: a.choiceWhen })),
+        ...(!redundantFinish?[{ value: 'continue', segments: [{ text: '继续剧情' }] }]:[]) ] }])
     // A separate departure step lets the reply voice finish before navigation.
     const reply = [], departure = []
     for (const area of areas) {
       const when = [...enabled, { var: selected, op: '===', value: area.id }]
       for (const command of area.commands) {
         if (command.op === 'interactionNavigate') {
-          departure.push(guarded({ ...command, op: 'goto' }, when))
+          departure.push(guarded({ ...command, op: 'goto', preservePresentation:true }, when))
           departure.push(guarded({ op: 'set', var: active, value: 0, when: command.when }, when))
         } else reply.push(guarded(command, when))
       }
     }
     push(reply)
+    steps.at(-1).interactionReplyFor=key+':'+round
     push([...departure, ...leave([...enabled, { var: selected, op: '===', value: 'continue' }])])
   }
   push([{ op: 'text', segments: [{ text: `本段互动已达 ${rounds} 轮上限，选择继续剧情；可在配置中调整 interactionRounds。` }], when: enabled }])
@@ -63,21 +67,21 @@ function delayedInteractionChoices({ id, initial, areas, rounds, returnNode, ext
   ])
   const routes = (when) => targets.flatMap((node, n) => {
     const condition = [...when, eq(pending, n + 1)]
-    return [{ op: 'goto', node, when: condition }, { op: 'set', var: active, value: 0, when: condition }]
+    return [{ op: 'goto', preservePresentation:true, node, when: condition }, { op: 'set', var: active, value: 0, when: condition }]
   })
   const fallback = when => [
-    ...(returnNode ? [{ op: 'goto', node: returnNode, when }] : []),
+    ...(returnNode ? [{ op: 'goto', preservePresentation:true, node: returnNode, when }] : []),
     { op: 'set', var: active, value: 0, when },
   ]
   push(routes([...enabled,eq(ready,1),eq(quota,0)]))
   const playable = areas.filter(a => a.id !== 'finish')
   for (let round = 0; round < rounds; round++) {
     const selection = key + ':selection:' + round, wasReady = key + ':was-ready:' + round
-    push([{ op:'choice', numbered:false, id:key+':'+round, var:selection, autoReuseVar:selected, when:enabled,
+    push([{ op:'choice', numbered:false, id:key+':'+round, var:selection, autoReuseVar:selected, autoSingle:true, when:enabled,
       options:[...playable.flatMap(a => [
-        { value:a.id, segments:[{text:a.title}], when:[eq(ready,0),...(a.choiceWhen||[])] },
-        { value:a.id, segments:[{text:a.title}], when:[eq(ready,1)] },
-      ]), { value:'continue', segments:[{text:'结束互动'}], when:[eq(ready,1)] }],
+        { value:a.id, interaction:true, segments:[{text:a.title}], when:[eq(ready,0),...(a.choiceWhen||[])] },
+        { value:a.id, interaction:true, segments:[{text:a.title}], when:[eq(ready,1)] },
+      ]), ...(playable.length===1?[]:[{ value:'continue', segments:[{text:'结束互动'}], when:[eq(ready,1)] }]) ],
     }])
     const reply = [{ op:'set', var:wasReady, valueVar:ready }]
     for (const area of playable) {
@@ -101,6 +105,7 @@ function delayedInteractionChoices({ id, initial, areas, rounds, returnNode, ext
     }
     reply.push({op:'set',var:ready,value:1,when:[...enabled,{var:pending,op:'>',value:0}]})
     push(reply)
+    steps.at(-1).interactionReplyFor=key+':'+round
     push([
       ...routes([...enabled,eq(selection,'continue')]),
       ...routes([...enabled,{var:extra,op:'>=',valueVar:quota},eq(ready,1)]),

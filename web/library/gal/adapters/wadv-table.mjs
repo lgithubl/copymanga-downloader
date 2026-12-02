@@ -1,3 +1,6 @@
+import {initialState,applyCommand} from '../../../static/gal-engine.js'
+import {capturePresentation} from '../../../static/gal-entry-presentation.js'
+import { wadvPresentationRows } from './wadv-flow.mjs'
 import { wadvInteraction } from './wadv-interaction.mjs'
 import { createOptionsReader } from './options-merge.mjs'
 export const ADAPTER_ID = 'wadv::table',
@@ -86,7 +89,7 @@ export function parseTable(d, ctx, meta = {}) {
   }
   const jump = (v, i, when) => {
     const script = target(v)
-    if (script) emit({ op: 'goto', script, ...(when ? { when } : {}) })
+    if (script) emit({ op: 'goto', script, node: 's:' + script.replace(ctx.options.dir + '/script/', ''), preservePresentation: true, ...(when ? { when } : {}) })
     else warn(i, 'jump', v)
     return !!script
   }
@@ -142,9 +145,18 @@ export function parseTable(d, ctx, meta = {}) {
         : 0
   if (start === undefined || start < 0 || start > t.message.length)
     throw Error('WAdvSystem label missing: ' + meta.scene)
-  for (let i = 0; i < t.message.length && i < ctx.options.maxRows; i++) {
-    // Reconstruct presentation before a mid-scene label, while keeping earlier audio/dialogue silent.
-    const before = i < start
+  const reachable = wadvPresentationRows(d, ctx, start)
+  const prefix = reachable || Array.from({length:start},(_,i)=>i)
+  if (reachable === null) warn(start, 'entry-path', 'No reachable native predecessor; linear presentation fallback')
+  const rows = [...prefix,...Array.from({length:Math.max(0,Math.min(t.message.length,ctx.options.maxRows)-start)},(_,i)=>start+i)]
+  for (const [at,i] of rows.entries()) {
+    // Earlier branches are silent; never inherit an unreachable branch's fade.
+    const before = at < prefix.length
+    if (at === prefix.length) {
+      const presentation=initialState()
+      for(const command of commands)applyCommand(presentation,command)
+      commands=[...commands.filter(c=>c.op==='raw'),{op:'entryPresentation',state:capturePresentation(presentation)}]
+    }
     const bg = value('f_bg', i)
     if (bg) {
       if (bg === 'off') {
