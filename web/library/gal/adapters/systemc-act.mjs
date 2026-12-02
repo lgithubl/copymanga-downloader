@@ -1,3 +1,4 @@
+import { systemcAudioIndex, systemcVoice } from '../systemc-audio.mjs'
 import { createOptionsReader } from './options-merge.mjs'
 export const ADAPTER_ID = 'systemc::act',
   DEFAULT_OPTIONS = { dir: 'arc', maxRows: 100000, stage: [1280, 720] }
@@ -12,7 +13,7 @@ export function prepare({ texts = {}, options }) {
   const o = optionsOf(options),
     d = JSON.parse(texts[contextFiles(o)[0]] || 'null')
   if (d?.format !== 'systemc-context/1') throw Error('SystemC context missing; run gal-layout')
-  return { ...d, options: o, byId: Object.fromEntries(d.scenes.map((s) => [s.id, s])) }
+  return { ...d, options: o, audioIndex: systemcAudioIndex(d.media, d.cvdiv), byId: Object.fromEntries(d.scenes.map((s) => [s.id, s])) }
 }
 export function catalog(ctx) {
   const recall = ctx.scenes.filter((s) => /^W\d{4}_\d{3}$/i.test(s.id) && Number(s.id.slice(1, 5)) >= 1000),
@@ -170,20 +171,13 @@ export function parse(text, ctx, meta = {}) {
     if (name) {
       flush()
       speaker = name[1]
-      const id = ctx.characters.indexOf(name[3] || speaker),
-        number = Number(norm(name[2]))
-      if (id >= 0 && number > 0) {
-        const file = String(number).padStart(4, '0') + '.ogg',
-          base = 'cv' + String(id).padStart(2, '0')
-        voice = resource(base + '/' + file)
-        if (!voice)
-          for (const key of Object.keys(ctx.media))
-            if (key.startsWith(base + '_') && key.endsWith('/' + file)) {
-              voice = ctx.media[key]
-              break
-            }
-        if (voice) delete stats.unresolved[base + '/' + file]
-        else raw('voice-missing:' + base + '/' + file)
+      const requestedSpeaker = name[3] || speaker, result = systemcVoice(ctx, requestedSpeaker, norm(name[2]))
+      if (result.status === 'found') voice = result.src
+      else if (result.status !== 'silent') {
+        const key = 'voice-' + result.status + ':' + requestedSpeaker + ':' + norm(name[2])
+        stats.unresolved[key] = (stats.unresolved[key] || 0) + 1
+        stats.warnings.push({ script: d.source, scene: d.id, line, step: steps.length, field: 'voice', status: result.status, speaker: requestedSpeaker, id: norm(name[2]), candidates: result.candidates || [] })
+        raw(key)
       }
       continue
     }

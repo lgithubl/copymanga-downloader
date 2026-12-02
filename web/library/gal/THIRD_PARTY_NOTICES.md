@@ -1,6 +1,6 @@
 Native format references used by the SystemC and ExHIBIT codecs:
 
-- GARbro, `ArcFormats/Interheart/ArcFPK.cs`, `ImageKG.cs`, `ArcFormats/ExHibit/ImageGYU.cs` and `ArcGRP.cs`: https://github.com/morkt/GARbro
+- GARbro, `ArcFormats/Interheart/ArcFPK.cs`, `ArcFormats/Interheart/ArcFPK2.cs`, `ImageKG.cs`, `ArcFormats/ExHibit/ImageGYU.cs` and `ArcGRP.cs`: https://github.com/morkt/GARbro
 - Mersenne Twister algorithm by Makoto Matsumoto and Takuji Nishimura (1997). The legacy initialization used here was checked against the original native engine.
 
 The archive/image format implementations above include adaptations of GARbro's MIT-licensed decoding logic. GARbro is a development reference; it is not downloaded or executed by the application.

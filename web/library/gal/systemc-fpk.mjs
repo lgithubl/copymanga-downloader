@@ -22,43 +22,49 @@ export async function fpkIndex(file) {
   try {
     const size = (await f.stat()).size
     if (size < 8) return null
-    const h = await range(f, 0, 4)
+    const h = await range(f, 0, Math.min(32, size))
     if (h.readUInt32LE() === 0x75b22630) return null // ASF movie, despite .fpk extension.
-    const count = h.readUInt32LE() & 0x7fffffff
+    const v2 = h.subarray(0, 8).toString('ascii') === 'FPK 2.00'
+    if (h.subarray(0, 4).toString('ascii') === 'FPK ' && !v2) throw Error('FPK version unsupported')
+    if (v2 && h.length < 32) throw Error('FPK2 header truncated')
+    const extendedNames = !v2 && ((h.readUInt32LE() & 0xe0000000) >>> 0) === 0xa0000000
+    const count = v2 ? h.readUInt32LE(28) : h.readUInt32LE() & (extendedNames ? 0x1fffffff : 0x7fffffff)
     if (!count || count > 200000) throw Error('FPK entry count')
-    const encrypted = !!(h.readUInt32LE() & 0x80000000)
+    const encrypted = !v2 && !!(h.readUInt32LE() & 0x80000000)
     let raw,
       base,
-      stride = 36,
-      nameSize = 24
-    if (encrypted) {
+      stride = extendedNames ? 272 : 36,
+      nameSize = extendedNames ? 260 : 24
+    if (v2) {
+      base = 32; stride = 32
+      if (base + count * stride > size) throw Error('FPK2 index bounds')
+      raw = await range(f, base, count * stride)
+    } else if (encrypted) {
       const tail = await range(f, size - 8, 8)
       base = tail.readUInt32LE(4)
-      if (base < 4 || base + count * 36 > size - 8) throw Error('FPK index bounds')
-      raw = await range(f, base, count * 36)
+      if (base < 4 || base + count * stride > size - 8) throw Error('FPK index bounds')
+      raw = await range(f, base, count * stride)
       for (let i = 0; i < raw.length; i++) raw[i] ^= tail[i % 4]
     } else {
       base = 4
-      let valid = false
+      const candidates = []
       for (const n of [16, 24]) {
-        const strideCandidate = n + 8
-        if (4 + count * strideCandidate > size) continue
-        const candidate = await range(f, 4, count * strideCandidate)
-        if (
-          Array.from({ length: count }, (_, i) => i * strideCandidate).every(
-            (p) =>
-              candidate.readUInt32LE(p) >= 4 + count * strideCandidate &&
-              candidate.readUInt32LE(p) + candidate.readUInt32LE(p + 4) <= size,
-          )
-        ) {
-          raw = candidate
-          stride = strideCandidate
-          nameSize = n
-          valid = true
-          break
+        const step = n + 8, end = 4 + count * step
+        if (end > size) continue
+        const candidate = await range(f, 4, count * step)
+        let first = size, valid = true
+        for (let i = 0; i < count; i++) {
+          const offset = candidate.readUInt32LE(i * step), bytes = candidate.readUInt32LE(i * step + 4)
+          if (offset < end || offset + bytes > size) { valid = false; break }
+          first = Math.min(first, offset)
         }
+        if (valid) candidates.push({ raw: candidate, stride: step, nameSize: n, gap: first - end })
       }
-      if (!valid) throw Error('FPK unencrypted index bounds')
+      // With a single entry both widths can pass placement checks. Prefer the
+      // layout whose index ends at the actual data, retaining long filenames.
+      candidates.sort((a, b) => a.gap - b.gap)
+      if (!candidates.length) throw Error('FPK unencrypted index bounds')
+      ;({ raw, stride, nameSize } = candidates[0])
     }
     const seen = new Set(),
       entries = []
@@ -78,11 +84,12 @@ export async function fpkIndex(file) {
               ),
           )
           .replaceAll('\\', '/')
+      if (v2 && name.startsWith('/')) continue // FPK2 directory marker, not a file.
       if (
         !name ||
         name.startsWith('/') ||
         name.split('/').some((s) => s === '..') ||
-        offset < 4 ||
+        offset < (v2 ? 32 + count * stride : 4) ||
         offset + bytes > size ||
         seen.has(name.toLowerCase())
       )

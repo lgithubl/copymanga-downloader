@@ -9,11 +9,12 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { fpkIndex, readFpkEntry, kgPng } from './systemc-fpk.mjs'
 import { systemcScenes, systemcSpt } from './systemc-source.mjs'
+import { systemcCharacterRows } from './systemc-audio.mjs'
 import { deriveExhibitSeeds, decodeExhibit, exhibitTextDecoder } from './exhibit-rld.mjs'
 import { gyuPng } from './exhibit-gyu.mjs'
 const recent = new Map(),
   pending = new Map(),
-  VERSION = 2,
+  VERSION = 3,
   EXHIBIT_VERSION = 4,
   cp932 = new TextDecoder('shift_jis', { fatal: true }),
   safe = (p) => p && !path.isAbsolute(p) && !p.split(/[\\/]/).some((s) => s === '..')
@@ -100,9 +101,11 @@ async function systemc({ root, cfg, names, scripts, media, add }) {
       .sort((a, b) => Number(/^patch/i.test(a)) - Number(/^patch/i.test(b)) || a.localeCompare(b)),
     entries = new Map()
   for (const name of archives) {
-    const rows = await fpkIndex(path.join(root, name))
+    let rows
+    try { rows = await fpkIndex(path.join(root, name)) }
+    catch (e) { throw Error(name + ': ' + e.message, { cause: e }) }
     if (!rows) {
-      media['movie/' + path.basename(name, '.fpk')] = add(
+      media['movie/' + path.basename(name, path.extname(name))] = add(
         'Video/' + name + '.mp4',
         path.join(root, name),
         0,
@@ -113,9 +116,9 @@ async function systemc({ root, cfg, names, scripts, media, add }) {
     }
     for (const e of rows) {
       const ext = path.extname(e.name).toLowerCase(),
-        base = path.basename(name, '.fpk').toLowerCase(),
+        base = path.basename(name, path.extname(name)).toLowerCase(),
         key = e.name.toLowerCase()
-      if (['.ogg', '.wav'].includes(ext)) {
+      if (['.ogg', '.wav', '.mp3', '.opus'].includes(ext)) {
         const rel = add('Audio/' + base + '/' + e.name, e.file, e.offset, e.size, () => readFpkEntry(e))
         media[base + '/' + key] = rel
       } else {
@@ -153,10 +156,7 @@ async function systemc({ root, cfg, names, scripts, media, add }) {
   return {
     format: 'systemc-context/1',
     media,
-    characters: (await text('charaid.tbl'))
-      .split(/\r?\n/)
-      .map((l) => l.trim().split(/\s+/)[0])
-      .filter(Boolean),
+    characters: systemcCharacterRows(await text('charaid.tbl')),
     cvdiv: await text('cvdiv.txt'),
     nativeGallery: await text('specialscene.txt'),
     scenes: scenes.map((s) => ({
