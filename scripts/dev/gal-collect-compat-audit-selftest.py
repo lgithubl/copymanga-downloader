@@ -41,3 +41,12 @@ for p in (base/'wadv').glob('*.part-*'):
 assert {r['game']for r in reports}=={'KKC1','KKC3','DA2'}
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS additional WAdv round: exact KKC1/KKC3/DA2, version/publisher names accepted, old/decoy games excluded, unchanged sources')
+
+import shutil
+sibling=base/'sibling/[G]';(sibling/'[]').mkdir(parents=True)
+for original,name in [('[maker] KKC1','KKC1'),('KKC3 ver1.2','KKC3'),('DA2','DA2')]:shutil.copytree(root/original,(sibling.parent/name if name=='KKC3' else sibling/name))
+env.update(GAL_COLLECT_OUT=str(base/'wadv-sibling'))
+r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh'),str(sibling/'[]')],env=env,capture_output=True,text=True)
+assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
+assert len((base/'wadv-sibling/games.tsv').read_text().splitlines())==4
+print('PASS WAdv [G]/[] launch finds exact games across gal and sibling publishers')
