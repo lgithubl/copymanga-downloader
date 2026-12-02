@@ -62,16 +62,22 @@ try{
   const bounded={steps:interactionChoices({id:'cap',rounds:1,extraTriggers:[5,5],initial:[],areas:[{id:'a',title:'A',commands:[{op:'voice',src:'voice.ogg'},{op:'text',segments:[{text:'bounded reply'}]}]}]})}
   await page.evaluate(async scene=>{
     plays.length=0;const {createGalPlayer}=await import('/gal-player.js');
-    window.player=createGalPlayer({container:document.querySelector('#host'),reader:{scene,resourceBase:'/res',node:{markers:[]}}})
+    window.player=createGalPlayer({container:document.querySelector('#host'),reader:{scene,resourceBase:'/res',node:{markers:[]}},chapter:{finish:()=>{window.capExited=true}}})
   },bounded)
   await page.waitForFunction(()=>plays.length===1)
   await page.evaluate(()=>plays.at(-1).finish())
-  await page.waitForFunction(()=>document.querySelector('.gal-text')?.textContent.includes('保护上限'))
-  await page.evaluate(()=>{void player.next()})
-  await page.waitForFunction(()=>document.querySelector('.gal-choice[data-value="continue"]')&&!document.querySelector('.gal-choice').closest('[hidden]'))
-  await page.waitForTimeout(200)
-  assert.equal(await page.locator('.gal-choice:visible').count(),1,'hard-cap exit remains a manual confirmation')
-  await page.locator('.gal-choice[data-value="continue"]').click()
+  await page.waitForFunction(()=>window.capExited===true)
+  assert.equal(await page.locator('.gal-choice:visible').count(),0,'single safety exit does not prompt again')
+  await page.evaluate(()=>player.destroy())
+  await page.evaluate(async()=>{
+    window.nativeSingleDone=false
+    const {createGalPlayer}=await import('/gal-player.js')
+    const scene={steps:[{commands:[{op:'choice',autoSingle:true,id:'native-single',var:'native-single',options:[{value:1,segments:[{text:'continue'}]}]},
+      {op:'goto',node:'next',when:[{var:'native-single',op:'===',value:1}]}]}]}
+    window.player=createGalPlayer({container:document.querySelector('#host'),reader:{scene,node:{markers:[]}},chapter:{jump:()=>{window.nativeSingleDone=true;return true}}})
+  })
+  await page.waitForFunction(()=>window.nativeSingleDone)
+  assert.equal(await page.locator('.gal-choice:visible').count(),0,'native single option also skips the prompt')
   await page.evaluate(()=>player.destroy())
   assert.deepEqual(errors,[])
   console.log('PASS delayed choices browser: random quota persisted, two native + four extra voice replies, final voice-end jump and reload without reroll')

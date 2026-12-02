@@ -1,3 +1,4 @@
+import {saveGalTransitionFrame,loadGalTransitionFrame,clearGalTransitionFrame} from './gal-transition-frame.js'
 import {saveEntryPresentation,loadEntryPresentation,withEntryPresentation} from './gal-entry-presentation.js'
 import{createInteractionCall,saveInteractionReturn,clearInteractionReturn}from'./gal-interaction-return.js'
 import{createSpineEventAudio}from'/gal-spine-event-audio.js'
@@ -475,6 +476,11 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   attachBarLock({ root, button: lockBtn })
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => root.style.setProperty('--gal-bar-h', `${Math.ceil(barWrap.getBoundingClientRect().height)}px`)).observe(barWrap)
   container.replaceChildren(root)
+  const transitionNode=reader.node?.id||reader.section?.sectionId||''
+  const transitionFrame=loadGalTransitionFrame(interactionView,transitionNode)
+  if(transitionFrame){Object.assign(transitionFrame.style,{position:'absolute',top:'0',left:'0',zIndex:'30',width:'100%'});root.append(transitionFrame)}
+  let transitionReleased=false
+  const releaseTransitionFrame=()=>{if(!transitionFrame||transitionReleased)return;transitionReleased=true;transitionFrame.remove();clearGalTransitionFrame(interactionView,transitionNode,transitionFrame.dataset.transitionToken)}
   if (!hasSteps) stage.append(empty)
 
   // ---------- 文本框：固定 2 行高，太长就缩字号 ----------
@@ -1588,7 +1594,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           const previous = command.autoReuseVar && state.vars[command.autoReuseVar]
           const options = visibleChoiceOptions(command,state.vars)
           picked = command.autoPick === 'random' ? options[Math.floor(Math.random()*options.length)].value
-            : command.autoSingle && options.filter(o=>o.interaction).length===1 ? options.find(o=>o.interaction).value
+            : command.autoSingle && (options.filter(o=>o.interaction).length===1 || options.length===1) ? (options.find(o=>o.interaction)||options[0]).value
             : (auto || fast || fastLatched) && options.some(o=>o.value===previous) ? previous : await askChoice(command)
           if (destroyed || mine !== gen || picked == null) return   // 等选择的时候用户后退/跳走了
           choices = { ...choices, [command.id]: picked }
@@ -1620,7 +1626,10 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         // 页面层不接（没有 chapter.jump）/ 找不到目标 / 连续跳得太快（死循环保护）= 忽略，后面的文字提示照常显示
         if (command.node && chapter?.jump) {
           let jumped = false
-          if(command.preservePresentation)saveEntryPresentation(interactionView,command.node,reader.resourceVersion,state)
+          if(command.preservePresentation){
+            saveEntryPresentation(interactionView,command.node,reader.resourceVersion,state)
+            saveGalTransitionFrame(interactionView,command.node,stage,spineLayer?.snapshot()||[])
+          }
           try { jumped = await chapter.jump(command.node) } catch { jumped = false }
           if (jumped) { gen += 1; running = false; return }
         }
@@ -1758,7 +1767,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     running = false
     skipping = false
     if(flowInteraction&&!flowText){const target=path[path.indexOf(i)+1];if(target!==undefined)await runStep(target);else await finish();return}
-    if(step.flow&&flowChoice&&!flowText){const target=path[path.indexOf(i)+1];if(target!==undefined){await runStep(target);return}}
+    if(step.flow&&flowChoice&&!flowText){const target=path[path.indexOf(i)+1];if(target!==undefined){await runStep(target);return}else if(step.commands.some(c=>c.op==='choice'&&c.autoPick)){await finish();return}}
     afterStep()
     preloadNext(path[path.indexOf(i) + 1])
   }
@@ -2572,6 +2581,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   visibility.observe(stage)
 
   function destroy() {
+    releaseTransitionFrame()
     interactionCall?.destroy();interactionCall=null;clearInteractionReturn(interactionView,interactionSource)
     stopSe()
     destroyed = true
@@ -2629,6 +2639,14 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   if (hasSteps && path.length) {
     if (startPos > 0) enterStep(path[startPos])
     else runStep(path[0])
+  }
+  if(transitionFrame){
+    Promise.resolve().then(async()=>{
+      await spineLayer?.ready()
+      const bg=state.bg
+      await Promise.all([bg?.src,bg?.over].filter(Boolean).map(src=>new Promise(resolve=>{const image=new Image();image.onload=image.onerror=resolve;image.src=url(src);if(image.complete)resolve()})))
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    }).catch(()=>{}).finally(releaseTransitionFrame)
   }
   // 上一章自动进入这一章：接着自动播放 / 快进
   if (carryOver && Date.now() - carryOver.at < 20000) {

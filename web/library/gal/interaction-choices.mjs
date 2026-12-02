@@ -35,8 +35,7 @@ export function interactionChoices({ id, initial, areas, rounds = 32, returnNode
     steps.at(-1).interactionReplyFor=key+':'+round
     push([...departure, ...leave([...enabled, { var: selected, op: '===', value: 'continue' }])])
   }
-  push([{ op: 'text', segments: [{ text: `本段互动已达 ${rounds} 轮上限，选择继续剧情；可在配置中调整 interactionRounds。` }], when: enabled }])
-  push([{ op: 'choice', numbered: false, id: key + ':limit', var: selected, when: enabled,
+  push([{ op: 'choice', autoPick: 'random', numbered: false, id: key + ':limit', var: selected, when: enabled,
     options: [{ value: 'continue', segments: [{ text: '继续剧情' }] }] }])
   push(leave(enabled))
   return steps
@@ -111,8 +110,7 @@ function delayedInteractionChoices({ id, initial, areas, rounds, returnNode, ext
       ...routes([...enabled,{var:extra,op:'>=',valueVar:quota},eq(ready,1)]),
     ])
   }
-  push([{op:'text',segments:[{text:`本段互动已达 ${rounds} 轮保护上限，可选择退出；原生结束条件可能尚未满足。`}],when:enabled}])
-  push([{op:'choice',numbered:false,id:key+':limit',var:selected,when:enabled,
+  push([{op:'choice',autoPick:'random',numbered:false,id:key+':limit',var:selected,when:enabled,
     options:[{value:'continue',segments:[{text:'退出互动 / 继续剧情'}]}]}])
   push([...routes(enabled),...fallback([...enabled,eq(pending,0)])])
   return steps

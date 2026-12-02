@@ -51,6 +51,7 @@ try{
     const spine=await loadSpineRuntime('4.2'),prototype=spine.AnimationState.prototype,old=prototype.setAnimation
     prototype.setAnimation=function(...args){const entry=old.apply(this,args);animCalls.push({name:args[1],loop:args[2],entry,duration:entry.animation?.duration});return entry}
     window.mount=async node=>{
+      if(node.endsWith('::finish')){const {loadGalTransitionFrame}=await import('/gal-transition-frame.js');window.lastCaptureSize=loadGalTransitionFrame('m001-original-flow',node)?.querySelector('img.gal-spine')?.src.length||0}
       const reader=await(await fetch('/scene?node='+encodeURIComponent(node))).json()
       if(!reader.scene)throw Error(JSON.stringify(reader))
       window.currentReader=reader;window.player?.destroy()
@@ -69,7 +70,8 @@ try{
   for(let n=3;n<=8;n++){await page.evaluate(()=>plays.at(-1).finish());await page.waitForFunction(n=>plays.length===n,n)}
   await page.evaluate(()=>plays.at(-1).finish())
   await page.waitForFunction(()=>currentReader.node.id.endsWith('::finish')&&document.querySelector('[data-spines]')?.dataset.spines.includes('touch_crotch'))
-  assert.equal(await page.locator('.gal-black').evaluate(e=>e.style.opacity),'0')
+  assert.equal(await page.locator('.gal-black').first().evaluate(e=>e.style.opacity),'0')
+  assert.ok(await page.evaluate(()=>window.lastCaptureSize>10000),'native handoff keeps a painted Spine bitmap')
   assert.equal(await page.evaluate(()=>currentReader.scene.steps.length),8)
   for(let n=0;n<10;n++){if(await page.evaluate(()=>currentReader.node.id.endsWith('::confluence1')))break;await page.evaluate(()=>{player.next();player.next()});await page.waitForTimeout(120)}
   await page.waitForFunction(()=>currentReader.node.id.endsWith('::confluence1'))

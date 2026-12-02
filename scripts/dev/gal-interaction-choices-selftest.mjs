@@ -32,7 +32,7 @@ const continued=stateAt(scene,scene.steps.length-1,{[key+':0']:'continue'})
 assert.equal(continued.vars['wadv-touch:touch:bust'],0)
 assert.equal(continued.vars[key+':active'],0)
 const bounded={steps:interactionChoices({id:'bound',initial:[],areas:[{id:'a',title:'A',commands:[{op:'text',segments:[{text:'reply'}]}]}],rounds:1})}
-assert.ok(activePath(bounded,{'inline-touch:bound:0':'a'}).some(i=>bounded.steps[i].commands.some(c=>c.op==='text'&&c.segments[0].text.includes('轮上限'))))
+assert.ok(activePath(bounded,{'inline-touch:bound:0':'a'}).some(i=>bounded.steps[i].commands.some(c=>c.id==='inline-touch:bound:limit'&&c.autoPick==='random')),'hard limit leaves through a noninteractive automatic exit')
 console.log('PASS inline interaction: opt-in config, native replies, counter reset, delayed native jump, continue and round limit')
 
 // Native readiness + saved random quota: two native triggers, then three extra.

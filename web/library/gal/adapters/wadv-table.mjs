@@ -242,6 +242,7 @@ export function parseTable(d, ctx, meta = {}) {
         const variable = 'wadv-choice:' + i
         emit({
           op: 'choice',
+          autoSingle: true,
           id: variable,
           var: variable,
           options: choices.map((o, n) => ({ value: n + 1, segments: [{ text: plain(o.text) }] })),

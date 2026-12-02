@@ -961,6 +961,11 @@ export function createSpineLayer({ parent, url, onMissing = () => {}, onUnavaila
     canvas,
     set,
     ready,
+    snapshot() {
+      if(raf){cancelAnimationFrame(raf);raf=0}
+      frame(performance.now())
+      return canvases.flatMap(canvas=>{try{return [{canvas,src:canvas.toDataURL('image/png')}]}catch{return []}})
+    },
     // 改某一类（'still' 静态画面 / 'actor' 角色）的放大 / 中心（选中心时实时预览）
     // 表情预设表（配置 + 这个媒体自己调的）：改了马上用新表重新套一遍当前角色的脸
     setExpressions(table) {

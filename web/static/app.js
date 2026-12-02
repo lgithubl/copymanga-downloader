@@ -1,3 +1,4 @@
+import {loadGalTransitionFrame,clearGalTransitionFrame} from './gal-transition-frame.js'
 import{loadInteractionReturn}from'./gal-interaction-return.js'
 import { GAL_PRESETS } from '/gal-import-presets.js'
 import { createThumbLoader, thumbSettingsFromConfig } from '/thumb-loader.js'
@@ -4167,11 +4168,12 @@ async function openMediaUnit(unitId, sectionId = '', options = {}) {
     els.mediaSectionSelect.innerHTML = '<option value="">目录</option>'
     els.mediaPagePrev.disabled = true
     els.mediaPageNext.disabled = true
-    setMediaViewerMode('empty')
+    const galFrame=owner.type==='gal'?loadGalTransitionFrame(owner.itemId,sectionId):null
+    if(!galFrame)setMediaViewerMode('empty')
     els.mediaReaderTitle.textContent = unitId
     els.mediaReaderMeta.textContent = '加载中...'
-    els.mediaReaderContent.className = 'media-reader-content empty-panel'
-    els.mediaReaderContent.textContent = '加载中...'
+    if(galFrame){els.mediaReaderContent.className='media-reader-content media-gal';els.mediaReaderContent.replaceChildren(galFrame)}
+    else{els.mediaReaderContent.className = 'media-reader-content empty-panel';els.mediaReaderContent.textContent = '加载中...'}
     const params = new URLSearchParams()
     if (sectionId) params.set('sectionId', sectionId)
     // Gal：这个媒体在「更多」里打开过「显示马赛克层」就一直带上（按媒体存在 localStorage 的 copymanga.gal.view.<条目 id> 里）
@@ -4220,6 +4222,7 @@ async function openMediaUnit(unitId, sectionId = '', options = {}) {
       renderLibraryUnits()
     }
   } catch (error) {
+    if(owner.type==='gal')clearGalTransitionFrame(owner.itemId,sectionId)
     els.mediaReaderMeta.textContent = `加载失败：${error.message}`
     setMediaViewerMode('empty')
     els.mediaReaderContent.className = 'media-reader-content empty-panel'

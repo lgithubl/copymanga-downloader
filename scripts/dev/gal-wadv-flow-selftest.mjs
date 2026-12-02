@@ -33,4 +33,6 @@ assert.ok(!presentation.vars,'native presentation must not copy choice/game vari
 const restored=withEntryPresentation({steps:[{commands:[{op:'fade',to:'black'},{op:'entryPresentation'}]}]},presentation)
 assert.equal(stateAt(restored,0).black,false)
 assert.equal(stateAt(restored,0).bg.src,'chosen-branch.png')
+const single=parse(JSON.stringify({format:'wadv-table/1',id:'single',table:{message:['one'],select_message1:['continue'],select_destination1:['next']}}),ctx)
+assert.equal(single.steps.flatMap(s=>s.commands).find(c=>c.op==='choice').autoSingle,true,'native single choices opt into automatic continuation')
 console.log('PASS WAdv flow: reachable visual reconstruction, full label jumps and explicit repeated-animation tokens')
