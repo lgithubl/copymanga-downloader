@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.42"
+VERSION="3.43"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:compat-audit$'
@@ -2227,7 +2227,7 @@ def compat_audit_files(items,label):
                     nodes=i32();strings=i32()
                     if not 0<=nodes<=100000 or not 0<=strings<=8*MB:raise RuntimeError('Unity evidence type tree cap')
                     p+=nodes*(32 if version>=19 else 24)+strings;need(0)
-                if version>=21:
+                if version>=21 and tree:
                     deps=i32()
                     if not 0<=deps<=100000:raise RuntimeError('Unity evidence dependency cap')
                     p+=deps*4;need(0)
