@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.54"
+VERSION="3.55"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:systemc-audit$'
@@ -2171,7 +2171,7 @@ def neko_scene_evidence_files(items):
 
 def systemc_audit_files(items,label):
     report={'game':label,'sourceReadOnly':True,'files':[],'archives':[],'omitted':[]};used=0
-    audio_samples={'Hutapapa':{'cv01_2.fpk':(64907763,362088),'cv02_2.fpk':(38213681,268899)},'Wannabe':{'cv01_2.fpk':(4837940,67243)}}
+    audio_samples={'Hutapapa':{'cv01_2.fpk':'0727.ogg','cv02_2.fpk':'0644.ogg'},'Wannabe':{'cv01_2.fpk':'1203.ogg'}}
     def part(e,off,n,kind):
         nonlocal used
         if off<0 or n<0 or off+n>e.size or n>8*MB or used+n>24*MB:raise RuntimeError('SystemC audit evidence bounds: '+e.rel)
@@ -2187,8 +2187,6 @@ def systemc_audit_files(items,label):
             if e.size<=4*MB:yield part(e,0,e.size,'engine-config')
             continue
         if not low.endswith('.fpk'):continue
-        sample=audio_samples.get(label,{}).get(base)
-        if sample:yield part(e,sample[0],sample[1],'original-voice-sample')
         row={'source':e.rel,'sourceBytes':e.size,'entries':[]};report['archives'].append(row)
         with open(e.path,'rb')as f:
             h=f.read(64);f.seek(max(0,e.size-8));tail=f.read(8)
@@ -2225,6 +2223,7 @@ def systemc_audit_files(items,label):
                 if not name or name.startswith('/')or '..'in name.split('/')or start+size>e.size:raise ValueError('Invalid FPK entry')
                 row['entries'].append({'name':name,'offset':start,'bytes':size})
             for entry in row['entries']:
+                if entry['name'].lower()==audio_samples.get(label,{}).get(base):yield part(e,entry['offset'],entry['bytes'],'original-voice-sample')
                 if re.search(r'\.(txt|tbl|def|spt|ini|lst)$',entry['name'],re.I):
                     if entry['bytes']<=4*MB and used+entry['bytes']<=22*MB:yield part(e,entry['offset'],entry['bytes'],'complete-script-entry')
                     else:report['omitted'].append({'source':e.rel,'entry':entry['name'],'reason':'script evidence cap'})
