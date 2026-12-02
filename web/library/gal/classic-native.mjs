@@ -9,12 +9,12 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { fpkIndex, readFpkEntry, kgPng } from './systemc-fpk.mjs'
 import { systemcScenes, systemcSpt } from './systemc-source.mjs'
-import { deriveExhibitSeeds, decodeExhibit } from './exhibit-rld.mjs'
+import { deriveExhibitSeeds, decodeExhibit, exhibitTextDecoder } from './exhibit-rld.mjs'
 import { gyuPng } from './exhibit-gyu.mjs'
 const recent = new Map(),
   pending = new Map(),
   VERSION = 2,
-  EXHIBIT_VERSION = 3,
+  EXHIBIT_VERSION = 4,
   cp932 = new TextDecoder('shift_jis', { fatal: true }),
   safe = (p) => p && !path.isAbsolute(p) && !p.split(/[\\/]/).some((s) => s === '..')
 async function sources(root, cfg) {
@@ -175,7 +175,8 @@ async function systemc({ root, cfg, names, scripts, media, add }) {
 }
 async function exhibit({ root, cfg, names, scripts, media, add }) {
   const ini = names.find((n) => n.toLowerCase() === 'exhibit.ini'),
-    exe = names.filter((n) => !n.includes('/') && /\.exe$/i.test(n))
+    exe = names.filter((n) => !n.includes('/') && /\.exe$/i.test(n)),
+    decoder = exhibitTextDecoder(cfg.encoding)
   if (!ini) throw Error('ExHIBIT.ini absent')
   let seeds = []
   for (const name of exe)
@@ -186,8 +187,10 @@ async function exhibit({ root, cfg, names, scripts, media, add }) {
   const scenes = [],
     definitions = {}
   for (const name of names.filter((n) => /\.rld$/i.test(n))) {
-    const id = path.basename(name, '.rld'),
-      data = decodeExhibit(await readFile(path.join(root, name)), [...seeds, 0xae85a916])
+    const id = path.basename(name, '.rld')
+    let data
+    try { data = decodeExhibit(await readFile(path.join(root, name)), [...seeds, 0xae85a916], decoder.encoding) }
+    catch (e) { throw Error(name + ': ' + e.message, { cause: e }) }
     if (['defChara', 'library'].includes(id)) definitions[id] = data.records
     scripts.push({ name: id + '.exhibit', data: { format: 'exhibit-rld/1', id, source: name, records: data.records } })
     scenes.push({ id, script: cfg.dir + '/script/' + id + '.exhibit' })
@@ -265,7 +268,7 @@ async function exhibit({ root, cfg, names, scripts, media, add }) {
   }
   const gallery = []
   for (const name of names.filter((n) => /replay\d+\.rnf$/i.test(n))) {
-    const text = cp932.decode(await readFile(path.join(root, name)))
+    const text = decoder.decode(await readFile(path.join(root, name)))
     for (const line of text.split(/\r?\n/)) {
       const m = /^tn\d+=(.*)/.exec(line)
       if (m) {

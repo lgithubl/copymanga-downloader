@@ -1625,7 +1625,7 @@ async function readSilkyAkb(hit,seen=new Set()){
 
 // 当前的虚拟索引（不是 hybrid / 没启用 = null）。.arc 没变就沿用；并发调用共用一次重建
 export async function virtualIndex({ mediaDir, config }) {
-  const cfg = config?.containers
+  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
   if(['systemc','exhibit'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
   if(cfg.format==='unity-native')return unityNativeIndex(mediaDir,cfg)
@@ -1717,7 +1717,7 @@ export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDi
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
-  const cfg = config?.containers
+  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers
   if (!cfg?.enabled || !mediaDir) return Promise.resolve(null)
   const key = `${mediaDir}|${cfg.dir}|${fingerprint(cfg)}`
   let promise = inflight.get(key)

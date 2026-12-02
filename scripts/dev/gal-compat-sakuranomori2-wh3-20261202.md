@@ -1,6 +1,6 @@
 # Sakuranomori2 / WH3 通用解析失败分析
 
-日期：2026-12-02。范围：只分析；未修改生产适配器，未声明播放验证通过。
+日期：2026-12-02。下文先记录原始分析；实现与验证状态见文末。
 
 ## 真实采集
 
@@ -48,3 +48,27 @@
 - 原 nov29 采集回归：通过。
 - shell 语法：通过。
 - 生产适配器和镜像未修改；现有错误尚未修复发布。
+
+## 修复实现
+
+- G 维度的顶层 `config.encoding`，未配置沿用引擎默认；当前 ExHIBIT 同时用于 RLD 和 replay RNF。配置参与原生索引及导出缓存签名，切换编码会重建。没有修改其他游戏的全局编码，也没有添加运行时依赖。
+- ExHIBIT 错误保留所有密钥候选及实际字符串解码阶段，补源文件、记录与字节位置。
+- WAdv 按严格完整读取两个控制器的结果选择已验证的 extended / compact 布局；未知或不一致布局拒绝导出，旧布局保留。没有以标题特判，也没有改写共享模板以适配 WH3。
+- 更新两类缓存版本，旧的失败/半成品不复用。
+
+Sakuranomori2 的 gal-layout overrides 示例：
+
+```json
+{
+  "path": "*Sakuranomori2*",
+  "config": { "encoding": "gbk" }
+}
+```
+
+也可以直接给该 G 的导入配置加 `config.encoding`，layout 默认合并会保留；无需给 WH3 加新参数。需要更新镜像，只有 tag 脚本包不能更新这些服务端解析器。
+
+实际链路验证：Sakuranomori2 layout override → clean/normalize → GBK 原生导出 32 个脚本 → 上下文 → 29 个剧情脚本共 1,936 步；默认编码仍严格拒绝汉化样本，另一个日文 G 不受影响。媒体主体没有在此轮采集中收取，不能据此宣称全部画面/语音验证通过。
+
+旧 KKC6 / WBC2 / straysheep1 的 layout → 导出 → 目录 → 场景 → 图片资源读取通过；KKC6 原始 ev06 的浏览器骨架/互动流程回归通过（本地样本未覆盖后续 ev06d/e 静态图，明确报告 partial）。
+
+回归 `gal-exhibit-wadv-compat-selftest`、classic-native、exhibit-replay、wadv、wadv-flow、layout-rules、定向采集回归通过。广泛配置回归 113 通过、2 个大小写/Unicode 文件名严格区分用例失败：当前 macOS 文件系统不区分这些名称，与本轮变更无关。

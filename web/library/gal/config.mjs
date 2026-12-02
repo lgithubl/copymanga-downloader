@@ -63,6 +63,8 @@ export const CARD_PLACEHOLDERS = Object.freeze(['stem', 'name', 'parent', 'paren
 export const THUMB_FALLBACK_LIMITS = Object.freeze({ max: [1, 12], scanSteps: [10, 2000], scanFrom: [0, 0.95], skip: 10 })
 
 export const DEFAULT_GAL_CONFIG = Object.freeze({
+  // 当前 G 的原生文本编码；空值沿用引擎默认。ExHIBIT 汉化可设 gbk。
+  encoding: '',
   // 脚本根（相对媒体目录）：可以有几个——它们是「可切换的文本版本」（比如中/日），首页上有下拉；第一个是默认
   scriptRoots: [{ id: 'text', dir: 'resources/download/adv/text', label: 'text' }],
   // 资源根（脚本里的 download/... 从这里起算）、名称文件（{ 目录名: 显示名 }）、缩略图缓存目录：都是数组，按顺序查找
@@ -986,7 +988,16 @@ export function normalizeGalConfigWithWarnings(raw) {
     return out
   }
 
+  let encoding = ''
+  if (v.encoding !== undefined && v.encoding !== '') {
+    try {
+      const decoder = new TextDecoder(v.encoding, { fatal: true })
+      if (typeof v.encoding !== 'string' || !['shift_jis', 'gbk', 'gb18030', 'utf-8', 'big5'].includes(decoder.encoding)) throw Error('unsupported')
+      encoding = decoder.encoding
+    } catch { warn('encoding', '不支持的文本编码，使用引擎默认值', v.encoding) }
+  }
   const config = {
+    encoding,
     scriptRoots: roots.length ? roots : d.scriptRoots.map((r) => ({ ...r })),
     resourceRoots: relListOf('resourceRoots', v.resourceRoots, d.resourceRoots, { allowEmpty: true }),
     namesFiles: relListOf('namesFiles', v.namesFiles, d.namesFiles),

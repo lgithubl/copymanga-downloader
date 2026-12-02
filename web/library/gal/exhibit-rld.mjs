@@ -1,7 +1,11 @@
 // Native ExHIBIT v3 memory cipher and typed RLD records. No external key finder.
 // The original engine derives ordinary-script keys from an EXE bitmap and INI bytes.
 import { peResources } from './pe-resources.mjs'
-const cp932 = new TextDecoder('shift_jis', { fatal: true })
+export function exhibitTextDecoder(encoding = 'shift_jis') {
+  const decoder = new TextDecoder(encoding || 'shift_jis', { fatal: true })
+  if (!['shift_jis', 'gbk', 'gb18030', 'utf-8', 'big5'].includes(decoder.encoding)) throw Error('Unsupported ExHIBIT text encoding: ' + encoding)
+  return decoder
+}
 export function exhibitKey(seed) {
   const a = new Uint32Array(624)
   let s = seed >>> 0
@@ -34,7 +38,8 @@ export function decryptRld(input, seed) {
   }
   return b
 }
-export function rldRecords(b) {
+export function rldRecords(b, encoding = 'shift_jis') {
+  const decoder = exhibitTextDecoder(encoding)
   if (b.length < 0x114 || b.readUInt32LE(16) > 1) throw Error('ExHIBIT decrypted header invalid')
   const count = b.readUInt32LE(12)
   if (count > 200000) throw Error('ExHIBIT RLD count')
@@ -57,7 +62,8 @@ export function rldRecords(b) {
     for (let j = 0; j < m; j++) {
       const q = b.indexOf(0, p)
       if (q < 0 || q - p > 1024 * 1024) throw Error('ExHIBIT RLD string bounds @' + offset)
-      strings.push(cp932.decode(b.subarray(p, q)))
+      try { strings.push(decoder.decode(b.subarray(p, q))) }
+      catch (e) { throw Error(`ExHIBIT text decoding failed (${decoder.encoding}) at record ${i}, byte ${p}`, { cause: e }) }
       p = q + 1
     }
     records.push({ offset, op: header & 65535, flags: header >>> 28, ints, strings })
@@ -125,13 +131,14 @@ export async function deriveExhibitSeeds(exe, ini) {
   if (!seeds.size) throw Error('ExHIBIT native key bitmap absent/unsupported')
   return [...seeds]
 }
-export function decodeExhibit(input, seeds) {
+export function decodeExhibit(input, seeds, encoding = 'shift_jis') {
+  exhibitTextDecoder(encoding)
   const errors = []
   for (const seed of seeds)
     try {
-      return { seed, records: rldRecords(decryptRld(input, seed)) }
+      return { seed, records: rldRecords(decryptRld(input, seed), encoding) }
     } catch (e) {
-      errors.push(e.message)
+      errors.push('seed 0x' + (seed >>> 0).toString(16) + ': ' + e.message)
     }
-  throw Error('ExHIBIT RLD key/record validation failed: ' + errors[0])
+  throw Error('ExHIBIT RLD key/record validation failed: ' + errors.join('; '))
 }

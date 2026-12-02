@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { monoHeader, readTextObject } from './unity-io.mjs'
-import { decodeMonoData } from './unity-mono-data.mjs'
+import { decodeWadvControllers, decodeWadvData } from './unity-wadv-schema.mjs'
 import { nativeSpineModels } from './unity-spine-model.mjs'
 import { nativeUiLayout } from './unity-ui-layout.mjs'
 import { unityUiImagePrefix, unityTransformPrefix } from './unity-scene.mjs'
-const SCHEMAS = JSON.parse(readFileSync(new URL('./unity-wadv-schema.json', import.meta.url)))
 export async function indexWadv(api) {
   const { store, scripts, object, add, catalog } = api,
     paths = await store.resourcePaths(),
@@ -16,13 +14,15 @@ export async function indexWadv(api) {
     prefabs = {},
     warnings = [],
     scene = await store.asset('level0'),
-    controllers = {}
+    controllerObjects = {}
   for (const o of scene.objects.filter((o) => o.classId === 114)) {
     const type = await store.type(o)
-    if (['WAdvSystem', 'CGCtrl'].includes(type)) controllers[type] = decodeMonoData(await store.data(o), type, SCHEMAS)
+    if (['WAdvSystem', 'CGCtrl'].includes(type)) {
+      if (controllerObjects[type]) throw Error('Duplicate WAdv controller: ' + type)
+      controllerObjects[type] = { bytes: await store.data(o), source: path.basename(o.asset.file) + ':' + o.pathId }
+    }
   }
-  if (!controllers.WAdvSystem || !controllers.CGCtrl)
-    throw Error('WAdvSystem native controller/recall definitions missing')
+  const { controllers, schemas } = decodeWadvControllers(controllerObjects)
   let stage = null
   for (const o of scene.objects.filter((o) => o.classId === 114))
     if ((await store.type(o)) === 'CanvasScaler') {
@@ -49,7 +49,7 @@ export async function indexWadv(api) {
     if (o.classId === 114) {
       const type = await store.type(o)
       if (!['SceneMasterTable', 'BustupMasterTable', 'MovieMasterTable'].includes(type)) continue
-      const d = decodeMonoData(await store.data(o), type, SCHEMAS),
+      const d = decodeWadvData(await store.data(o), type, schemas, row.name),
         id = row.name.split('/').at(-1)
       if (type === 'SceneMasterTable') {
         const n = d.message.length
