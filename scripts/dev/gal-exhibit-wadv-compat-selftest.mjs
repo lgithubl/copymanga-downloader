@@ -26,7 +26,7 @@ function controller(schema, type) {
   const parts = [Buffer.alloc(28), u(0)]
   const scalar = (s, name) => {
     if (typeof s === 'object' && s.list) return Buffer.concat([u(1), scalar(s.list, name)])
-    if (s === 'ptr') return Buffer.alloc(12)
+    if (s === 'ptr') { const b=Buffer.alloc(12); b.writeBigInt64LE(42n,4); return b }
     if (s === 'str') { const b = Buffer.from(name); return Buffer.concat([u(b.length), b, Buffer.alloc((-b.length) & 3)]) }
     if (s === 'bool') return Buffer.alloc(4)
     if (s === 'f32') { const b = Buffer.alloc(4); b.writeFloatLE(0.5); return b }
@@ -34,7 +34,8 @@ function controller(schema, type) {
     throw Error('Test serializer missing ' + s)
   }
   for (const [name, s] of schema[type]) parts.push(scalar(s, name))
-  return { bytes: Buffer.concat(parts), source: 'fixture:' + type }
+  const asset={externals:[],byId:new Map([['42',{}]])}
+  return { bytes: Buffer.concat(parts), source: 'fixture:' + type, asset, referenceAssets:new Map([[0,asset]]) }
 }
 for (const [profile, schema] of Object.entries(WADV_SCHEMA_PROFILES)) {
   const pair = Object.fromEntries(['WAdvSystem', 'CGCtrl'].map(type => [type, controller(schema, type)]))

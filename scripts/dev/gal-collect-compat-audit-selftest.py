@@ -71,3 +71,15 @@ assert [r['game']for r in reports]==['WH1']
 assert any(f['source'].endswith('Assembly-CSharp.dll')for f in reports[0]['files'])
 assert any(a['selected']for a in reports[0]['assets'])
 print('PASS WH1 exact-root round, [G]/[] scope expansion, native object/schema evidence and decoy exclusion')
+
+for name in ['WH2','WH20','WH2_backup']:
+ shutil.copytree(root/'WH3 v1.2',sibling.parent/name)
+env.update(GAL_COLLECT_OUT=str(base/'wh2'),GAL_COLLECT_RULES='^new-games:wh2-audit$')
+r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh'),str(sibling/'[]')],env=env,capture_output=True,text=True)
+assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
+reports=[]
+for p in (base/'wh2').glob('*.part-*'):
+ with tarfile.open(p)as t:reports.append(json.load(t.extractfile(next(n for n in t.getnames()if n.endswith('__compat/index.json')))))
+assert [r['game']for r in reports]==['WH2']
+assert any(f['source'].endswith('Assembly-CSharp.dll')for f in reports[0]['files'])
+print('PASS WH2 exact-root round and decoy exclusion, native DLL and table objects retained')

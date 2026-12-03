@@ -16,11 +16,17 @@ export async function indexWadv(api) {
     warnings = [],
     scene = await store.asset('level0'),
     controllerObjects = {}
+  const referenceAssets = new Map([[0, scene]])
+  for (const [i, external] of scene.externals.entries()) {
+    const name = external.replaceAll('\\', '/').split('/').at(-1)
+    if (store.files.has(name.toLowerCase()) || store.cabs.has(name.toLowerCase()))
+      referenceAssets.set(i + 1, await store.asset(name))
+  }
   for (const o of scene.objects.filter((o) => o.classId === 114)) {
     const type = await store.type(o)
     if (['WAdvSystem', 'CGCtrl'].includes(type)) {
       if (controllerObjects[type]) throw Error('Duplicate WAdv controller: ' + type)
-      controllerObjects[type] = { bytes: await store.data(o), source: path.basename(o.asset.file) + ':' + o.pathId }
+      controllerObjects[type] = { bytes: await store.data(o), source: path.basename(o.asset.file) + ':' + o.pathId, asset: scene, referenceAssets }
     }
   }
   const tableRecords = []
@@ -30,7 +36,7 @@ export async function indexWadv(api) {
     if (['SceneMasterTable', 'BustupMasterTable', 'MovieMasterTable'].includes(type))
       tableRecords.push({ object: row.object, type, source: row.name, bytes: await store.data(row.object) })
   }
-  const { controllers, tableData } = decodeWadvControllers(controllerObjects, tableRecords)
+  const { controllers, tableData, profile: controllerProfile, tableProfiles } = decodeWadvControllers(controllerObjects, tableRecords)
   const decodedTables = new Map(tableRecords.map((record, i) => [record.object, tableData[i]]))
   let stage = null
   for (const o of scene.objects.filter((o) => o.classId === 114))
@@ -260,6 +266,7 @@ export async function indexWadv(api) {
       }
   const covers = controllers.CGCtrl.cgModeCheckFileName || []
   api.context = {
+    schemaProfiles: { controller: controllerProfile, tables: tableProfiles },
     format: 'wadv-context/1',
     stage,
     sourceTables: Object.fromEntries(Object.entries(tables).filter(([id]) => active.has(id))),

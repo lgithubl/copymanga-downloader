@@ -3,7 +3,7 @@ import { decodeMonoData } from './unity-mono-data.mjs'
 
 const extended = JSON.parse(readFileSync(new URL('./unity-wadv-schema.json', import.meta.url)))
 // These layouts are verified against native Assembly-CSharp fields. Select a
-// complete controller pair by strict object consumption, never by game title
+// complete controller pair by object consumption and native references, never by game title
 // or Unity version (different WAdv builds share the same Unity version).
 const compactOmissions = {
   WAdvSystem: new Set(['extraJumpBScript', 'extraJumpAScript', 'extraJump2AScript', 'extraJump2AScriptLabel1', 'extraJump2AScriptLabel2', 'extraJump2BScript', 'extraJump2BScriptLabel1', 'extraJump2BScriptLabel2']),
@@ -37,7 +37,7 @@ const multilingual = {
 }
 // This intermediate native layout shares compact CGCtrl/scene columns but
 // predates name2 and the title background references. Its pointer-array tail
-// can also pass compact's byte bounds, so table evidence must disambiguate it.
+// can also pass compact's byte bounds; native object references disambiguate it.
 const transitional = {
   ...compact,
   WAdvSystem: compact.WAdvSystem.filter(([name]) => !['bgTitlebackObject', 'bgTitleReCollectionObject'].includes(name)),
@@ -48,15 +48,60 @@ export function decodeWadvData(bytes, type, schemas, source = '') {
   try { return decodeMonoData(bytes, type, schemas) }
   catch (e) { throw Error(`WAdv ${type}${source ? ' (' + source + ')' : ''}: ${e.message}`, { cause: e }) }
 }
+// Object framing is necessary but not sufficient: a trailing pointer array can
+// balance missing fields. Resolve every candidate's actual PPtr references too.
+export function validateWadvReferences(value, asset, referenceAssets = new Map([[0, asset]]), source = '') {
+  function visit(v, field) {
+    if (!v || typeof v !== 'object') return
+    if (Object.hasOwn(v, 'm_PathID') && Object.hasOwn(v, 'm_FileID')) {
+      if (String(v.m_PathID) === '0') return
+      const fileId = v.m_FileID, target = referenceAssets.get(fileId)
+      if (!Number.isInteger(fileId) || fileId < 0 || fileId > asset.externals.length || !target?.byId.has(String(v.m_PathID)))
+        throw Error(`WAdv reference invalid ${source} ${field}: file ${fileId}, object ${v.m_PathID}`)
+      return
+    }
+    for (const [key, child] of Object.entries(v)) visit(child, field ? field + '.' + key : key)
+  }
+  visit(value, '')
+}
+function decodeTableLayouts(tables) {
+  const byType = new Map(), schemas = {}, profiles = {}, values = new Map()
+  for (const record of tables) {
+    if (!byType.has(record.type)) byType.set(record.type, [])
+    byType.get(record.type).push(record)
+  }
+  for (const [type, records] of byType) {
+    const seen = new Set(), matches = [], errors = []
+    for (const [profile, candidate] of Object.entries(WADV_SCHEMA_PROFILES)) {
+      const fingerprint = JSON.stringify(candidate[type])
+      if (!candidate[type] || seen.has(fingerprint)) continue
+      seen.add(fingerprint)
+      try {
+        const decoded = records.map(record => decodeWadvData(record.bytes, type, candidate, record.source))
+        matches.push({ profile, candidate, decoded })
+      } catch (e) { errors.push(profile + ': ' + e.message) }
+    }
+    if (matches.length !== 1) throw Error(`WAdv table layout ${matches.length ? 'ambiguous' : 'unsupported'} ${type}; ` + errors.join('; '))
+    const selected = matches[0]
+    schemas[type] = selected.candidate[type]; profiles[type] = selected.profile
+    records.forEach((record, i) => values.set(record, selected.decoded[i]))
+  }
+  return { schemas, profiles, data: tables.map(record => values.get(record)) }
+}
 export function decodeWadvControllers(objects, tables = []) {
   for (const type of ['WAdvSystem', 'CGCtrl'])
     if (!objects[type]) throw Error('WAdvSystem native controller/recall definitions missing: ' + type)
-  const matches = [], errors = []
+  // Controllers evolve together, but Bustup/scene/movie tables do not have to
+  // change in the same release. Validate one uniform layout per actual type.
+  const tableLayout = decodeTableLayouts(tables), matches = [], errors = []
   for (const [profile, schemas] of Object.entries(WADV_SCHEMA_PROFILES)) {
     try {
-      const controllers = Object.fromEntries(['WAdvSystem', 'CGCtrl'].map(type => [type, decodeWadvData(objects[type].bytes, type, schemas, objects[type].source)]))
-      const tableData = tables.map(record => decodeWadvData(record.bytes, record.type, schemas, record.source))
-      matches.push({ profile, schemas, controllers, tableData })
+      const controllers = Object.fromEntries(['WAdvSystem', 'CGCtrl'].map(type => {
+        const record = objects[type], data = decodeWadvData(record.bytes, type, schemas, record.source)
+        if (record.asset) validateWadvReferences(data, record.asset, record.referenceAssets, record.source)
+        return [type, data]
+      }))
+      matches.push({ profile, schemas: { ...schemas, ...tableLayout.schemas }, controllers, tableData: tableLayout.data, tableProfiles: tableLayout.profiles })
     } catch (e) { errors.push(profile + ': ' + e.message) }
   }
   if (matches.length !== 1) throw Error('WAdv controller layout ' + (matches.length ? 'ambiguous' : 'unsupported') + '; ' + errors.join('; '))
