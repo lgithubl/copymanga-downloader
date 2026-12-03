@@ -14,11 +14,11 @@
 // 标签按 dump 里的原始投票汇总，和网站基本一致（评分可能差 0.01～0.06，阈值附近极少数标签取舍会不同）；
 // 要和网站完全一致就把 source 设成 api。
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const API_FIELDS = [
-  'title', 'alttitle', 'olang', 'released', 'length_minutes', 'rating', 'votecount',
+  'title', 'alttitle', 'olang', 'released', 'length_minutes', 'rating', 'votecount', 'image{id}',
   'developers{name,original}',
   'tags{id,name,category,rating,spoiler,lie}',
   'va{staff{name,original},character{name,original,vns{id,role}}}',
@@ -90,6 +90,7 @@ function releasedFromInt(value) {
 
 function fromDump(d, tagDefs, roles) {
   return {
+    image: d.img,   // undefined = 旧版索引（还没有封面编号），'' = VNDB 上没有封面
     title: d.m || '',
     olang: d.o || '',
     released: releasedFromInt(d.d),
@@ -108,6 +109,7 @@ function fromDump(d, tagDefs, roles) {
 function fromApi(vid, r) {
   const released = /^\d{4}(-\d{2}){0,2}$/.test(String(r.released || '')) ? r.released : ''
   return {
+    image: r.image?.id || '',
     title: r.alttitle || r.title || '',
     olang: r.olang || '',
     released,
@@ -121,6 +123,39 @@ function fromApi(vid, r) {
     })),
     tags: (r.tags || []).map((t) => ({ id: t.id, name: t.name, cat: t.category, rating: t.rating, spoiler: t.spoiler, lie: Boolean(t.lie) })),
   }
+}
+
+// —— 封面：下载到本地缓存（已有就不下载），Gal 条目的 config.cover 写成 vndb:cv123 ——
+// 地址规则：https://t.vndb.org/cv/<编号末两位>/<编号>.jpg（cv79666 → cv/66/79666.jpg）
+export function vndbCoverUrl(baseUrl, imageId) {
+  const num = String(imageId).replace(/^cv/, '')
+  return `${String(baseUrl || 'https://t.vndb.org').replace(/\/+$/, '')}/cv/${num.slice(-2).padStart(2, '0')}/${num}.jpg`
+}
+
+async function ensureCover({ imageId, dir, cfg, api, logs }) {
+  const file = path.join(dir, `${imageId}.jpg`)
+  const info = await stat(file).catch(() => null)
+  if (info?.size) {
+    logs.push(`封面 ${imageId} 已在缓存，不重新下载（${file}；要重新下载就删掉这个文件再执行）`)
+    return file
+  }
+  const url = vndbCoverUrl(cfg.baseUrl, imageId)
+  await waitForSlot(api)
+  const res = await fetch(url, { signal: AbortSignal.timeout(Math.max(1000, Number(cfg.timeoutMs ?? 30000))) })
+  if (!res.ok) throw new Error(`下载封面失败：HTTP ${res.status}（${url}）`)
+  const buffer = Buffer.from(await res.arrayBuffer())
+  if (!buffer.length) throw new Error(`下载的封面是空的（${url}）`)
+  await mkdir(dir, { recursive: true })
+  // 先写临时文件再改名：中途失败不会留下半张图被当成缓存
+  const tmp = `${file}.${process.pid}.${Date.now()}.part`
+  try {
+    await writeFile(tmp, buffer)
+    await rename(tmp, file)
+  } finally {
+    await rm(tmp, { force: true }).catch(() => {})
+  }
+  logs.push(`下载封面 ${imageId}（${(buffer.length / 1024).toFixed(0)} KB）→ ${file}`)
+  return file
 }
 
 function bucket(value, buckets) {
@@ -256,6 +291,28 @@ export async function generateTags(ctx) {
     mapped++
   }
   logs.push(`VNDB 标签 ${data.tags.length} 个，按白名单生成 ${mapped} 个`)
+
+  // —— 5. 封面（cover.enabled）：下载到缓存并替换 Gal 条目的封面 ——
+  const coverCfg = o.cover && typeof o.cover === 'object' ? o.cover : {}
+  if (coverCfg.enabled === true) {
+    const wantCover = data.image ? `vndb:${data.image}` : ''
+    if (ctx.type !== 'gal') logs.push('封面：只有 Gal 条目支持替换封面，跳过')
+    else if (data.image === undefined) logs.push('封面：本地 VNDB 索引是旧版本，没有封面编号 → 到「合并」页点「刷新 VNDB dump」重新生成')
+    else if (!data.image) logs.push('封面：VNDB 上这部作品没有封面，保持原来的')
+    else if (o.dryRun === true) logs.push(`[dryRun] 封面：会下载 ${data.image}（如果缓存里没有）并替换成 ${wantCover}`)
+    else {
+      try {
+        await ensureCover({ imageId: data.image, dir: vndb.coverDir(), cfg: coverCfg, api, logs })
+        if (item.config?.cover === wantCover) logs.push(`封面已经是 ${wantCover}`)
+        else {
+          itemPatch = { ...(itemPatch || {}), gal: { config: { cover: wantCover } } }
+          logs.push(`封面：${item.config?.cover || '（无）'} → ${wantCover}`)
+        }
+      } catch (error) {
+        logs.push(`封面：${error.message}，保持原来的封面`)
+      }
+    }
+  }
 
   const seen = new Set()
   const unique = itemTags.filter((tag) => { const key = tag.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true })

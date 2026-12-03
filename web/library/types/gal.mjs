@@ -361,6 +361,13 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
     return file
   }
   async function coverFileOf(item) {
+    // vndb-v1 下载的 VNDB 封面：<vndbDumpDir>/covers/cv123.jpg
+    const vndbCover = /^vndb:(cv\d+)$/.exec(String(item.coverPath))
+    if (vndbCover) {
+      const file = path.join(getConfig().vndbDumpDir || path.join(dataDir, 'cache', 'vndb'), 'covers', `${vndbCover[1]}.jpg`)
+      if (!(await stat(file).catch(() => null))) throw Error('VNDB 封面缓存不存在（重跑 vndb-v1 会重新下载）')
+      return file
+    }
     if(String(item.coverPath).startsWith('exe:')) return exeIconFile(item,item.coverPath)
     if(!String(item.coverPath).startsWith('icon:')) return resolveAsset(item,item.coverPath,{allowMedia:true})
     const rel=item.coverPath.slice(5)

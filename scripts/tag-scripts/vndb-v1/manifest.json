@@ -1,8 +1,8 @@
 {
   "id": "vndb-v1",
   "name": "VNDB 标签 v1",
-  "version": "1.0.0",
-  "description": "用本地 VNDB dump 索引按标题匹配作品（先到「合并」页点「刷新 VNDB dump」），生成编号标签（VNDB: v20431）、匹配状态标签（VNDB匹配: 成功 / 失败 / 多个候选），可选写作品键 vndb:v20431；再按配置生成社团、发售日期、时长、评分、声优、声优＃角色、原语言，以及按白名单映射的 VNDB 标签（默认白名单为空 = 不生成 VNDB 标签）。数据默认来自本地 dump（source: dump），设 api 则调 VNDB API（限流和缓存可配置）。人名、公司名有原文（日文）就用原文。默认只对 Gal 条目启用。",
+  "version": "1.1.0",
+  "description": "用本地 VNDB dump 索引按标题匹配作品（先到「合并」页点「刷新 VNDB dump」），生成编号标签（VNDB: v20431）、匹配状态标签（VNDB匹配: 成功 / 失败 / 多个候选），可选写作品键 vndb:v20431；再按配置生成社团、发售日期、时长、评分、声优、声优＃角色、原语言，以及按白名单映射的 VNDB 标签（默认白名单为空 = 不生成 VNDB 标签）。数据默认来自本地 dump（source: dump），设 api 则调 VNDB API（限流和缓存可配置）。人名、公司名有原文（日文）就用原文。cover.enabled 打开后，Gal 条目会把 VNDB 封面下载到本地缓存（已有就不下载，要重新下载就删掉缓存文件）并替换成封面（config.cover = vndb:cv…；gal-layout 重跑会保留它）。默认只对 Gal 条目启用。",
   "scope": ["item"],
   "libraryTypes": [],
   "exclusiveTagGroups": [],
@@ -57,6 +57,11 @@
       "media": { "scriptEnabled": false },
       "archive": { "scriptEnabled": false },
       "epub": { "scriptEnabled": false }
+    },
+    "cover": {
+      "enabled": false,
+      "baseUrl": "https://t.vndb.org",
+      "timeoutMs": 30000
     },
     "dryRun": false,
     "scriptTimeoutMs": 600000

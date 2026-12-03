@@ -4362,7 +4362,10 @@ export async function generateTags(ctx) {
   config.scriptCount = result.count
   // 布局表里写了 cover 规则的，不管探测函数有没有自己找封面，规则命中就用规则的（第一个有结果的）；没写 / 没命中才用探测函数找到的
   const ruled = found.entry?.cover?.length ? await coverFromRules(media, found.entry, found.base ?? '') : ''
-  let cover = coverOverride || (found.kind === 'rpgmaker' ? await pickRpgIcon(media,found.base || '') : '') || ruled || result.cover
+  // 现在的封面是 vndb-v1 设的 VNDB 封面（vndb:cv…）：保留，不换回目录里的图（覆盖项里显式写了 cover 的除外）。
+  // 要主动写回去而不是「不写」：replace 整体替换配置时，没写的字段会被清掉
+  const keptVndbCover = !coverOverride && /^vndb:cv\d+$/.test(String(ctx.item?.config?.cover || '')) ? String(ctx.item.config.cover) : ''
+  let cover = keptVndbCover || coverOverride || (found.kind === 'rpgmaker' ? await pickRpgIcon(media,found.base || '') : '') || ruled || result.cover
   // 都没有封面：用游戏根目录里 exe 的图标（config.coverExe 的 include 白名单 / exclude 黑名单匹配 exe 文件名；没写就用默认黑名单：卸载 / 安装 / 配置 / 崩溃上报之类）。服务端取封面时才从 exe 里提取图标（exe:<路径>）
   let exeRules = null
   if (!cover) {
@@ -4372,7 +4375,7 @@ export async function generateTags(ctx) {
   }
   if (cover) config.cover = cover
   if (exeRules) config.coverExe = exeRules
-  logs.push(cover ? `封面：${cover}` : '没找到合适的封面')
+  logs.push(keptVndbCover ? `封面：保留 VNDB 封面 ${keptVndbCover}（vndb-v1 设的；要换回目录里的图，把 vndb-v1 的 cover.enabled 关掉，再在条目 config 里清掉 cover 后重跑）` : cover ? `封面：${cover}` : '没找到合适的封面')
 
   // 3.5) 默认节点图：没有手写的 nodes 才生成（手写的 = home 不带 auto）；replace 整体替换时手写的 nodes 也带上，不丢
   if (found.nodes) {

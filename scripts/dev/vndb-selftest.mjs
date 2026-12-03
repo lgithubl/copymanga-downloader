@@ -10,6 +10,7 @@
 //
 //   node scripts/dev/vndb-selftest.mjs        需要 Node 22.15+（zstd）
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import http from 'node:http'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -46,7 +47,7 @@ const N = '\\N'
 const tables = {
   // id image c_image olang c_votecount c_rating c_average c_length c_lengthnum length devstatus alias description
   vn: [
-    ['v1', N, N, 'ja', '1155', '870', '870', '2948', '127', '5', '0', '甲本\\n别名甲', '说明'],
+    ['v1', 'cv100', 'cv12345', 'ja', '1155', '870', '870', '2948', '127', '5', '0', '甲本\\n别名甲', '说明'],
     ['v2', N, N, 'ja', '10', '650', '650', '500', '3', '2', '0', '', ''],
     ['v3', N, N, 'ja', '0', N, N, N, '0', '0', '0', '', ''],
     ['v4', N, N, 'ja', '0', N, N, N, '0', '0', '0', '', ''],
@@ -97,7 +98,17 @@ let dumpName = 'vndb-db-2026-12-02.tar.zst'
 let downloads = 0
 const apiCalls = []
 let apiFail429 = 0
+let coverDownloads = 0
+let coverFail = false
+// 用服务端依赖里的 sharp 造一张真 JPEG（卡片封面接口会解码图片）
+const sharp = createRequire(path.join(root, 'web', 'package.json'))('sharp')
+const COVER_JPG = await sharp({ create: { width: 40, height: 60, channels: 3, background: { r: 200, g: 80, b: 80 } } }).jpeg().toBuffer()
 const mock = http.createServer(async (req, res) => {
+  if (req.url === '/cv/45/12345.jpg') {
+    if (coverFail) { res.writeHead(500); res.end('boom'); return }
+    coverDownloads++
+    res.writeHead(200, { 'content-type': 'image/jpeg' }); res.end(COVER_JPG); return
+  }
   if (req.url === '/dump/vndb-db-latest.tar.zst') { res.writeHead(302, { location: `/dump/${dumpName}` }); res.end(); return }
   if (req.url.startsWith('/dump/vndb-db-')) {
     res.writeHead(200, { 'content-length': DUMP.length })
@@ -246,6 +257,72 @@ try {
   await runJob(viaApi.itemId)
   check('source=api：第二次跑命中本地缓存，不再请求', apiCalls.length === 0, J(apiCalls.length))
   void rename
+
+  // ================= 封面（只对 Gal 条目）=================
+  {
+    const covers = path.join(dataDir, 'cache', 'vndb', 'covers')
+    const v1Detail = await reader.details('v1')
+    check('索引：封面编号取 c_image（网站 / API 显示的那张），不是 image', v1Detail.img === 'cv12345', J(v1Detail.img))
+    const { vndbCoverUrl } = await import(path.join(root, 'scripts/tag-scripts/vndb-v1/main.js'))
+    check('封面地址：编号末两位做目录（cv79666 → cv/66/79666.jpg，cv7 → cv/07/7.jpg）', vndbCoverUrl('https://t.vndb.org', 'cv79666') === 'https://t.vndb.org/cv/66/79666.jpg' && vndbCoverUrl('https://t.vndb.org/', 'cv7') === 'https://t.vndb.org/cv/07/7.jpg')
+    const galDir = path.join(work, 'games', 'テスト刻 -森の下を歩む-')
+    await mkdir(galDir, { recursive: true })
+    const gform = new FormData()
+    gform.set('importProfile', 'gal-import')
+    gform.set('profileOptions', J({ rootDir: galDir }))
+    gform.set('metadataActionIds', 'vndb-v1')   // 导入后自动跑 vndb-v1（不跑 gal-layout，下面单独测）
+    await setScript({ cover: { enabled: true, baseUrl: MOCK } })
+    const gal = (await api('/api/library/items?type=gal', { method: 'POST', body: gform })).body.items?.[0]
+    const galRun = async (scriptId, force = true) => {
+      const created = await postJson(`/api/library/items/gal/${encodeURIComponent(gal.itemId)}/tag-scripts`, { actionIds: [scriptId], force })
+      const jobId = created.body?.job?.id
+      for (let i = 0; i < 300; i++) {
+        const job = (await api(`/api/tag-jobs/${jobId}`)).body
+        if (['completed', 'failed'].includes(job.status)) return job.results?.[0] || job
+        await sleep(200)
+      }
+      return { error: '超时' }
+    }
+    const galItem = async () => (await api(`/api/library/items/gal/${encodeURIComponent(gal.itemId)}`)).body
+    // 导入时自动排的那次 vndb-v1：等它跑完
+    let autoJob = null
+    for (let i = 0; i < 150 && !autoJob; i++) {
+      autoJob = ((await api('/api/tag-jobs?page=1&limit=50')).body.items || []).find((job) => job.itemId === gal.itemId && ['completed', 'failed'].includes(job.status)) || null
+      if (!autoJob) await sleep(200)
+    }
+    let gi = await galItem()
+    const autoLogs = autoJob?.results?.[0]?.logs || (await api(`/api/tag-jobs/${autoJob?.id}`)).body?.results?.[0]?.logs || []
+    check('打开封面开关：导入后自动跑的 vndb-v1 下载 VNDB 封面到缓存，Gal 条目封面换成 vndb:cv12345', autoJob?.status === 'completed' && gi.config?.cover === 'vndb:cv12345' && coverDownloads === 1 && autoLogs.some((l) => /下载封面 cv12345/.test(l)), J([autoJob?.status, gi.config?.cover, coverDownloads, autoLogs]))
+    let gr
+    const thumb = await fetch(base + gi.cover)
+    const thumbBody = Buffer.from(await thumb.arrayBuffer())
+    check('卡片封面接口返回缓存里的这张图', thumb.status === 200 && /image\//.test(thumb.headers.get('content-type') || '') && thumbBody.length > 0, `${thumb.status} ${thumb.headers.get('content-type')}`)
+    gr = await galRun(SCRIPT)
+    check('再跑：缓存已有，不重新下载，日志写明', coverDownloads === 1 && (gr.logs || []).some((l) => /已在缓存，不重新下载/.test(l)), J([coverDownloads, gr.logs]))
+    await rm(path.join(covers, 'cv12345.jpg'))
+    gr = await galRun(SCRIPT)
+    check('删掉缓存文件再跑：重新下载', coverDownloads === 2 && (gr.logs || []).some((l) => /下载封面 cv12345/.test(l)), J([coverDownloads, gr.logs]))
+    // gal-layout 重跑：保留 VNDB 封面
+    const layout = await galRun('gal-layout')
+    gi = await galItem()
+    check('gal-layout 重跑：保留 vndb: 封面，不换回目录里的图', layout.status === 'completed' && gi.config?.cover === 'vndb:cv12345' && (layout.logs || []).some((l) => /保留 VNDB 封面/.test(l)), J([layout.status, gi.config?.cover, (layout.logs || []).filter((l) => /封面/.test(l))]))
+    // 下载失败：不让任务失败，保持原来的封面
+    await rm(path.join(covers, 'cv12345.jpg'))
+    coverFail = true
+    gr = await galRun(SCRIPT)
+    gi = await galItem()
+    check('下载失败：任务照常完成，日志写原因，封面不动', gr.status === 'completed' && gi.config?.cover === 'vndb:cv12345' && (gr.logs || []).some((l) => /下载封面失败.*500/.test(l)), J([gr.status, gr.logs]))
+    coverFail = false
+    // 关掉开关：不下载
+    await setScript({ cover: { enabled: false, baseUrl: MOCK } })
+    const before = coverDownloads
+    gr = await galRun(SCRIPT)
+    check('关掉开关：不下载、不碰封面', coverDownloads === before && !(gr.logs || []).some((l) => /封面/.test(l)), J(gr.logs))
+    // 媒体条目打开开关：提示只支持 Gal
+    await setScript({ byType: { media: { scriptEnabled: true } }, cover: { enabled: true, baseUrl: MOCK } })
+    r = await runJob(viaApi.itemId)
+    check('媒体条目：日志提示只有 Gal 支持替换封面', (r.logs || []).some((l) => /只有 Gal 条目支持/.test(l)), J(r.logs))
+  }
 } finally {
   server.kill()
   mock.close()

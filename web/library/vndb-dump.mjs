@@ -26,7 +26,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import zlib from 'node:zlib'
 
-export const VNDB_INDEX_VERSION = 2
+export const VNDB_INDEX_VERSION = 3   // 3：作品详情加了封面编号（img）
 
 const TABLES = new Set([
   'db/vn', 'db/vn_titles', 'db/releases', 'db/releases_vn', 'db/releases_titles', 'db/releases_producers', 'db/producers',
@@ -112,7 +112,7 @@ export function createIndexBuilder() {
   const vns = new Map()          // vid -> { titles:Set, olang, rating, votes, length, released, dev:Set(pid), va:[] }
   const vnOf = (vid) => {
     let entry = vns.get(vid)
-    if (!entry) { entry = { titles: new Set(), langTitles: [], olang: '', rating: 0, votes: 0, length: 0, released: 0, firstAny: 0, devs: new Set(), va: [] }; vns.set(vid, entry) }
+    if (!entry) { entry = { titles: new Set(), langTitles: [], olang: '', image: '', rating: 0, votes: 0, length: 0, released: 0, firstAny: 0, devs: new Set(), va: [] }; vns.set(vid, entry) }
     return entry
   }
   const releaseVns = new Map()   // rid -> [{ vid, trial }]
@@ -151,6 +151,9 @@ export function createIndexBuilder() {
         // id image c_image olang c_votecount c_rating c_average c_length c_lengthnum length devstatus alias description
         const v = vnOf(c[0])
         v.olang = c[3]
+        // 封面编号（cv79666）：c_image 是网站和 API 实际显示的那张（实测 API 的 image.id 和它一致），
+        // image 是作品条目上自己设的、可能是旧的；没有封面是 \N
+        v.image = /^cv\d+$/.test(c[2]) ? c[2] : /^cv\d+$/.test(c[1]) ? c[1] : ''
         v.votes = Number(c[4]) || 0
         v.rating = c[5] === NULL ? 0 : Number(c[5]) || 0
         v.length = c[7] === NULL ? 0 : Number(c[7]) || 0
@@ -295,6 +298,7 @@ export function createIndexBuilder() {
       const line = `${JSON.stringify({
         m: (v.langTitles.find(([lang]) => lang === v.olang) || v.langTitles[0] || [])[1] || '',
         o: v.olang,
+        img: v.image,
         r: v.rating,
         n: v.votes,
         l: v.length,
@@ -462,6 +466,8 @@ export function createVndbIndexReader(getDir, { idleMs = 10 * 60 * 1000 } = {}) 
       }
     },
     async tags() { return (await load()).tags },
+    // VNDB 封面的本地缓存目录（vndb-v1 下载、Gal 读封面都用它）：和索引的 current/ 分开，刷新 dump 不会清掉
+    coverDir() { return path.join(getDir(), 'covers') },
     roles: VNDB_ROLES,
   }
 }

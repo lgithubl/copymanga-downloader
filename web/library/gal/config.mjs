@@ -969,7 +969,8 @@ export function normalizeGalConfigWithWarnings(raw) {
     }
   }
   const cover = text(v.cover, 400)
-  const coverRel = cover.startsWith('exe:') ? (/\.exe$/i.test(cover) ? safeRelPath(cover.slice(4)) : null) : cover.startsWith('~/') ? safeRelPath(cover.slice(2)) : safeRelPath(cover)
+  // vndb:cv<数字> = vndb-v1 下载到本地缓存的 VNDB 封面（服务端从缓存目录取，不是游戏目录里的文件）
+  const coverRel = /^vndb:cv\d+$/.test(cover) ? cover : cover.startsWith('exe:') ? (/\.exe$/i.test(cover) ? safeRelPath(cover.slice(4)) : null) : cover.startsWith('~/') ? safeRelPath(cover.slice(2)) : safeRelPath(cover)
   if (cover && coverRel === null) warn('cover', '不是安全的相对路径，已丢掉', cover)
   const script = isPlainObject(v.script)
     ? { id: text(v.script.id, 60), version: text(v.script.version, 40), ranAt: text(v.script.ranAt, 40) }
