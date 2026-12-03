@@ -553,10 +553,11 @@ const defaultMediaImportProfiles = {
   // Gal 导入：rootDir 下每个子目录一个作品，目录本身就是数据（不 mv、不拷贝），只建元数据
   // （和服务端 GAL_DEFAULT_OPTIONS 对齐：adapters = 脚本格式适配器；defaultMetadataActions = 导入时默认勾的元数据脚本；
   //  可选 config = 新条目的初始 config，比如 {"game":{"id":"monmusu"}}，见 web/library/gal/README.md）
+  // 也可以写成对象数组：一次导入多个游戏，每个游戏一项，各用自己的 rootDir / adapters / config / defaultMetadataActions / dryRun
   'gal-import': {
     rootDir: '/data/gal',
     adapters: ['uviewer-csv'],
-    defaultMetadataActions: ['gal-layout'],
+    defaultMetadataActions: ['gal-layout', 'vndb-v1'],
     dryRun: false,
   },
   // 迁移 LANraragi：dryRun 默认 true（只出报告），确认后改 false 才写；limit 限量；overwrite 用 LRR 内容覆盖已存在的
@@ -2520,7 +2521,7 @@ function applyMediaImportProfile() {
   }
   if (profile.sourcePlaceholder) els.mediaImportSourcePath.placeholder = profile.sourcePlaceholder
   updateMediaImportControls()
-  const defaultScriptIds = new Set(currentMediaImportProfileConfig().defaultMetadataActions || [])
+  const defaultScriptIds = new Set(mediaImportProfileDefaultActions())
   for (const input of document.querySelectorAll('input[name="media-import-tag-script"]')) {
     const script = tagScripts.find((item) => item.id === input.value)
     // 只认两个明确来源：脚本自己的 defaultEnabled，和方案里列出的 defaultMetadataActions。
@@ -2537,16 +2538,27 @@ function applyMediaImportProfile() {
   }
 }
 
+// 方案配置的默认脚本：Gal 方案的配置可以是数组（多个游戏），取所有项的并集
+function mediaImportProfileDefaultActions() {
+  const current = currentMediaImportProfileConfig()
+  const list = Array.isArray(current) ? current.flatMap((entry) => entry?.defaultMetadataActions || []) : current.defaultMetadataActions || []
+  return [...new Set(list)]
+}
+
 function currentMediaImportProfileConfig() {
   const key = els.mediaImportProfile.value
+  // 存的是数组（Gal 一次导入多个游戏）：原样返回，不和默认对象合并
+  const saved = (appConfig?.mediaImportProfiles || {})[key]
+  if (Array.isArray(saved)) return saved
   return {
     ...(defaultMediaImportProfiles[key] || {}),
     ...((appConfig?.mediaImportProfiles || {})[key] || {}),
   }
 }
 
-// Gal 导入页的「游戏」预设：选一个游戏点「刷新 json」，把它的 adapters + config.game 填进方案 JSON 文本框（只动前端文本框，
-// rootDir / dryRun / defaultMetadataActions 沿用文本框里现有的）。预设及下拉标签统一维护在 gal-import-presets.js。
+// Gal 导入页的「游戏」预设：选一个游戏点「刷新 json」，用这个游戏的模板（rootDir + adapters + config.game）整个替换方案 JSON 文本框
+// （只动前端文本框）。一次导入多个游戏时，把各个模板复制进一个数组里：[ {…游戏 A…}, {…游戏 B…} ]。
+// rootDir 沿用文本框里现有的（数组就取第一项的），自己改成这个游戏的目录。预设及下拉标签统一维护在 gal-import-presets.js。
 for (const [value, preset] of Object.entries(GAL_PRESETS)) {
   els.galPreset.add(new Option(preset.label, value))
 }
@@ -2554,11 +2566,11 @@ for (const [value, preset] of Object.entries(GAL_PRESETS)) {
 function refreshGalPresetJson() {
   const preset = GAL_PRESETS[els.galPreset.value]
   if (!preset) return
-  let current
-  try { current = JSON.parse(els.mediaImportProfileConfig.value || '{}') } catch (error) { return alert(`导入方案配置不是合法的 JSON，先改对再刷新：${error.message}`) }
-  const { config: oldConfig, ...rest } = current && typeof current === 'object' ? current : {}
-  const config = { ...(oldConfig && typeof oldConfig === 'object' && !Array.isArray(oldConfig) ? oldConfig : {}), game: { ...preset.game } }
-  els.mediaImportProfileConfig.value = JSON.stringify({ ...rest, adapters: [...preset.adapters], config }, null, 2)
+  let current = null
+  try { current = JSON.parse(els.mediaImportProfileConfig.value || '{}') } catch { /* 文本框写坏了也能直接用模板替换 */ }
+  const first = Array.isArray(current) ? current[0] : current
+  const rootDir = (first && typeof first === 'object' && first.rootDir) || '/data/gal/游戏目录'
+  els.mediaImportProfileConfig.value = JSON.stringify({ rootDir, adapters: [...preset.adapters], config: { game: { ...preset.game } } }, null, 2)
 }
 
 const JSON_CONFIG_PROFILES = new Set(['rj-media', 'archive-gallery', 'lrr-init', 'gal-import', 'text-media'])

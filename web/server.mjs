@@ -15,7 +15,7 @@ import { registerLibraryHandler, libraryHandler, libraryTypes, scanLibraryItems 
 import { createEpubHandler } from './library/types/epub.mjs'
 import { createStreamMediaHandler } from './library/types/stream-media.mjs'
 import { ARCHIVE_PROFILE, ARCHIVE_TYPE, createArchiveGalleryHandler, LRR_INIT_PROFILE } from './library/types/archive-gallery.mjs'
-import { createGalHandler, GAL_DEFAULT_OPTIONS, GAL_PROFILE, GAL_TYPE, normalizeGalOptions } from './library/types/gal.mjs'
+import { createGalHandler, GAL_DEFAULT_OPTIONS, GAL_PROFILE, GAL_SUPERSEDED_ACTION_SETS, GAL_TYPE, galProfileEntries, normalizeGalOptions } from './library/types/gal.mjs'
 import { runLrrMigration } from './library/archive-migration.mjs'
 import { hasGeneratedPreview } from './library/index-flags.mjs'
 import { bulkSetItemTags, initTagStore, listTags, normalizeTagName, parseTags, setItemTags, setUnitTags, syncItemTagIndex } from './library/tag-store.mjs'
@@ -741,8 +741,28 @@ function normalizeMediaImportProfiles(value, defaults) {
     'text-media': {
       workKeyFromTitle: Boolean(source['text-media']?.workKeyFromTitle ?? defaults['text-media'].workKeyFromTitle),
     },
-    [GAL_PROFILE]: { ...normalizeGalOptions({ ...defaults[GAL_PROFILE], ...(source[GAL_PROFILE] || {}) }), rootDir: String(source[GAL_PROFILE]?.rootDir || defaults[GAL_PROFILE].rootDir) },
+    [GAL_PROFILE]: normalizeGalProfile(source[GAL_PROFILE], defaults[GAL_PROFILE]),
   }
+}
+
+// Gal 导入方案：对象（一个游戏）或数组（多个游戏），每一项各自补默认值、规范化。
+// 存的脚本列表正好等于旧默认（只有 gal-layout）时升级成新默认（加上 vndb-v1）
+function normalizeGalProfile(value, defaults) {
+  const one = (entry = {}) => {
+    const out = { ...normalizeGalOptions({ ...defaults, ...entry }), rootDir: String(entry.rootDir || defaults.rootDir) }
+    if (GAL_SUPERSEDED_ACTION_SETS.has(out.defaultMetadataActions.join(','))) out.defaultMetadataActions = [...defaults.defaultMetadataActions]
+    return out
+  }
+  if (Array.isArray(value)) return value.length ? value.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)).map(one) : [one()]
+  return one(value && typeof value === 'object' ? value : {})
+}
+
+// 「Gal 导入」默认跑哪些脚本：数组配置取所有项的并集
+function galDefaultActionIds() {
+  const saved = config.mediaImportProfiles?.[GAL_PROFILE]
+  const lists = saved ? galProfileEntries(saved).map((entry) => parseTags(entry?.defaultMetadataActions || [])) : []
+  const merged = [...new Set(lists.flat())]
+  return merged.length ? merged : GAL_DEFAULT_OPTIONS.defaultMetadataActions
 }
 
 // 历次被取代的默认组合。config.json 一旦存过就会压住代码里的默认值，
@@ -4329,7 +4349,7 @@ function importTagScriptIds(fields = {}) {
   if (profile === 'gal-import') {
     // 页面勾了什么就跑什么；没带字段（脚本/接口直接调）才退回方案默认
     if (explicit.length) return explicit
-    return parseTags(config.mediaImportProfiles?.['gal-import']?.defaultMetadataActions || GAL_DEFAULT_OPTIONS.defaultMetadataActions)
+    return galDefaultActionIds()
   }
   if (profile === 'rj-media') {
     // 页面勾了什么就跑什么；没带字段（老客户端、脚本直接调接口）才退回方案默认
@@ -5488,17 +5508,22 @@ if (pathname === '/api/library/items/sample' && req.method === 'POST') {
       })
       const items = Array.isArray(item?.items) ? item.items : [item]
       const actionIds = importTagScriptIds(form.fields)
+      // 页面上勾了脚本就以页面为准；没勾（接口直接调用）时，Gal 数组配置的每个游戏用自己那一项的 defaultMetadataActions
+      const explicitActions = parseTags(form.fields.metadataActionIds || form.fields.actionIds || form.fields.tagScriptIds || form.fields.tagScripts || '')
       for (const imported of items) {
+        const ownActions = !explicitActions.length && item?.actionIdsByItem?.[imported.itemId]
+        const itemActionIds = ownActions && ownActions.length ? ownActions : actionIds
         await syncItemTagIndex(imported)
         // 这些方案的默认脚本列表里已经显式带了 builtin-thumbnails，再自动排一次会重复
         if (handler.enqueueThumbnails && !SELF_THUMBNAIL_IMPORT_PROFILES.has(imported.sourceProfile)) {
           handler.enqueueThumbnails(imported.itemId, { force: false }).catch(() => {})
         }
-        if (actionIds.length) enqueueMetadataActions({ type, itemId: imported.itemId, actionIds, reason: 'import' })
+        if (itemActionIds.length) enqueueMetadataActions({ type, itemId: imported.itemId, actionIds: itemActionIds, reason: 'import' })
       }
       markLibraryIndexDirty()
       if (items.length) enqueueLibraryIndexRefreshTrigger({ reason: 'import', delaySeconds: 3 })
-      return json(res, 201, Array.isArray(item?.items) ? { ...item, items } : items[0])
+      const { actionIdsByItem: _actionIdsByItem, ...publicResult } = item || {}
+      return json(res, 201, Array.isArray(item?.items) ? { ...publicResult, items } : items[0])
     }
     if (pathname.startsWith('/api/library/items/') && req.method === 'GET') {
       const parts = pathname.split('/').filter(Boolean)

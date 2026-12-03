@@ -552,7 +552,8 @@
                     <!-- Options and JSON presets share gal-import-presets.js. -->
                   </select>
                 </label>
-                <button id="gal-preset-refresh" class="secondary" type="button" title="只改下面的文本框，不保存、不请求后端；确认后点「提交」正常导入">刷新 json</button>
+                <button id="gal-preset-refresh" class="secondary" type="button" title="用这个游戏的模板替换下面的文本框（不保存、不请求后端）。一次导入多个游戏：把各个游戏的模板放进一个数组 [ {…}, {…} ]">刷新 json</button>
+                <span class="muted">一次导入多个游戏：配置写成数组 <code>[ {"rootDir": "/data/gal/A", …}, {"rootDir": "/data/gal/B", …} ]</code>，每个游戏一项，各用自己的 adapters / config</span>
               </div>
               <label class="media-import-profile-config">导入方案配置
                 <textarea id="media-import-profile-config" rows="9" spellcheck="false"></textarea>

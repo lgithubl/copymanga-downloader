@@ -40,7 +40,17 @@ export const GAL_MAIN_UNIT = 'main'   // 一个媒体只有一个单元
 // 导入方案「gal-import」的参数：来源目录（不传来源时用的默认目录）、脚本格式适配器、导入后自动跑的元数据脚本
 export const GAL_DEFAULT_OPTIONS = {
   adapters: ['uviewer-csv'],
-  defaultMetadataActions: ['gal-layout'],
+  // 先 gal-layout（探测目录结构、可能改游戏标题），再 vndb-v1（按标题匹配 VNDB 打标签）
+  defaultMetadataActions: ['gal-layout', 'vndb-v1'],
+}
+// 历次被取代的默认脚本组合：存过配置的实例，值正好等于旧默认时升级成新默认（自己改过的不动）。和 RJ 方案的做法一样
+export const GAL_SUPERSEDED_ACTION_SETS = new Set(['gal-layout'])
+
+// 「Gal 导入」方案的配置可以是一个对象（一个游戏），也可以是对象数组（一次导入多个游戏，每个各用自己的
+// rootDir / adapters / config / defaultMetadataActions / dryRun）。这里统一成数组
+export function galProfileEntries(value) {
+  if (Array.isArray(value)) return value
+  return value && typeof value === 'object' ? [value] : [{}]
 }
 const MIME = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
@@ -77,7 +87,12 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
   const imageThumbs = createImageThumbCache({ dir: path.join(dataDir, 'cache', 'gal-img-thumbs') })   // 卡片 / 画廊的图片缩略图（WebP）
   const frames = createFrameCache({ dir: path.join(dataDir, 'cache', 'gal-thumbs') })   // 视频缩略图（一帧 JPEG）的缓存目录
 
-  const options = (override = {}) => normalizeGalOptions({ ...(getConfig().mediaImportProfiles?.[GAL_PROFILE] || {}), ...override })
+  // 已保存的方案配置是数组时，它的每一项是独立的游戏，不能当公共默认值合并进来（展开数组会得到 0、1… 这样的键）
+  const savedProfile = () => {
+    const saved = getConfig().mediaImportProfiles?.[GAL_PROFILE]
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
+  }
+  const options = (override = {}) => normalizeGalOptions({ ...savedProfile(), ...override })
   const rootDir = (override = '') => path.resolve(override || options().rootDir || path.join(dataDir, 'gal'))
 
   function assertId(itemId) {
@@ -665,11 +680,41 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
     patchItemMetadata,
     patchUnitMetadata,
     // 上传没有意义（作品是整个目录）；这里的「导入」就是扫根目录建元数据，同步完成
+    // 配置是对象 = 导入一个游戏（和以前一样，出错直接报错）；
+    // 是数组 = 一次导入多个游戏，逐项导入、互不影响：某一项出错记进报告，其余照常。
+    // 请求里没带配置时用已保存的（保存的也可以是数组）
     importItem: async ({ fields = {} }) => {
-      let override = {}
-      try { override = JSON.parse(String(fields.profileOptions || '{}')) } catch { throw new Error('导入方案配置不是合法的 JSON') }
-      const { items, report } = await importFromSource({ sourcePath: String(fields.sourcePath || fields.path || '').trim(), tags: parseTags(fields.tags || ''), options: override })
-      return { items, report }
+      let override
+      try { override = fields.profileOptions ? JSON.parse(String(fields.profileOptions)) : getConfig().mediaImportProfiles?.[GAL_PROFILE] || {} } catch { throw new Error('导入方案配置不是合法的 JSON') }
+      const sourcePath = String(fields.sourcePath || fields.path || '').trim()
+      const tags = parseTags(fields.tags || '')
+      if (!Array.isArray(override)) {
+        const { items, report } = await importFromSource({ sourcePath, tags, options: override })
+        return { items, report, actionIdsByItem: Object.fromEntries(items.map((item) => [item.itemId, options(override).defaultMetadataActions])) }
+      }
+      if (!override.length) throw new Error('导入方案配置是空数组：至少写一个游戏')
+      const bad = override.findIndex((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry))
+      if (bad >= 0) throw new Error(`导入方案配置第 ${bad + 1} 项不是对象`)
+      const items = []
+      const actionIdsByItem = {}
+      const report = { imported: 0, updated: 0, warnings: [], errors: [], entries: [] }
+      for (const [index, entry] of override.entries()) {
+        const label = `第 ${index + 1} 项（${entry.rootDir || '默认目录'}）`
+        try {
+          // 数组模式下来源目录只看每一项自己的 rootDir（页面上的「来源路径」对多个游戏没有意义）
+          const result = await importFromSource({ tags, options: entry })
+          items.push(...result.items)
+          for (const item of result.items) actionIdsByItem[item.itemId] = options(entry).defaultMetadataActions
+          report.imported += result.report.imported
+          report.updated += result.report.updated
+          report.warnings.push(...result.report.warnings.map((warning) => `${label}：${warning}`))
+          report.entries.push({ index: index + 1, ...result.report })
+        } catch (error) {
+          report.errors.push({ dir: label, error: error.message })
+          report.entries.push({ index: index + 1, root: entry.rootDir || '', error: error.message })
+        }
+      }
+      return { items, report, actionIdsByItem }
     },
     importFromSource,
     internals: { normalizeItem, writeItem, readItem, updateItem, resolveAsset, rootDir, metaPath, coverUrl, providerOf },
