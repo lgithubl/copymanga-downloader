@@ -732,6 +732,14 @@
               <label>阅读解压缓存目录（有缓存就不再解压；淘汰自己管）<input id="config-archive-cache-dir" placeholder="/data/cache/archive-gallery" /></label>
               <div class="muted">导入/迁移相关的目录、Redis 地址、路径前缀、zip 文件名编码、试运行/限量/覆盖，都在「媒体导入」页的「导入方案配置」JSON 里改。</div>
 
+              <h3>元数据数据源（VNDB / AniDB；在「合并」页刷新）</h3>
+              <label>VNDB 预构建索引地址（每天由 GitHub workflow 生成，十几 MB；地址里的 {version} 会换成索引版本；留空 = 从 VNDB 官方下整库 dump（约 185MB）自己生成）<input id="config-vndb-index-url" placeholder="https://github.com/<用户>/<仓库>/releases/download/vndb-index/vndb-index-v{version}.tar.gz" /></label>
+              <label>VNDB 官方 dump 地址（上面留空时用）<input id="config-vndb-dump-url" placeholder="https://dl.vndb.org/dump/vndb-db-latest.tar.zst" /></label>
+              <label>VNDB 数据目录（索引和下载的封面都在这里）<input id="config-vndb-dump-dir" placeholder="/data/cache/vndb" /></label>
+              <label>AniDB 标题 dump 地址<input id="config-anidb-dump-url" placeholder="https://anidb.net/api/anime-titles.xml.gz" /></label>
+              <label>AniDB dump 目录<input id="config-anidb-dump-dir" placeholder="/data/cache/anidb" /></label>
+              <div class="muted">地址和目录留空（VNDB 预构建索引地址除外）= 用默认值。改了目录之后要到「合并」页重新刷新一次。</div>
+
               <h3>朗读（TTS）</h3>
               <label>TTS 服务地址<input id="config-epub-tts-api-base" placeholder="http://127.0.0.1:8000" /></label>
               <label>参考音频（speaker_audio）<input id="config-epub-tts-speaker-audio" placeholder="examples/speaker.wav 或 URL" /></label>

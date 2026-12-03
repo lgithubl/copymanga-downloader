@@ -209,6 +209,11 @@ const els = {
   archiveJobStatus: document.querySelector('#archive-job-status'),
   archiveJobCancel: document.querySelector('#archive-job-cancel'),
   configArchiveCacheDir: document.querySelector('#config-archive-cache-dir'),
+  configVndbIndexUrl: document.querySelector('#config-vndb-index-url'),
+  configVndbDumpUrl: document.querySelector('#config-vndb-dump-url'),
+  configVndbDumpDir: document.querySelector('#config-vndb-dump-dir'),
+  configAnidbDumpUrl: document.querySelector('#config-anidb-dump-url'),
+  configAnidbDumpDir: document.querySelector('#config-anidb-dump-dir'),
   mediaImportMeta: document.querySelector('#media-import-meta'),
   mediaImportItems: document.querySelector('#media-import-items'),
   mediaReaderTitle: document.querySelector('#media-reader-title'),
@@ -1559,6 +1564,11 @@ function applyConfig(config) {
     els.configThreadPoolSize.value = config.threadPoolSize ?? 16
   }
   els.configArchiveCacheDir.value = config.archiveCacheDir || ''
+  els.configVndbIndexUrl.value = config.vndbIndexUrl ?? ''
+  els.configVndbDumpUrl.value = config.vndbDumpUrl || ''
+  els.configVndbDumpDir.value = config.vndbDumpDir || ''
+  els.configAnidbDumpUrl.value = config.anidbDumpUrl || ''
+  els.configAnidbDumpDir.value = config.anidbDumpDir || ''
   mediaTagDisplayKeys = Array.isArray(config.mediaTagDisplayKeys) ? config.mediaTagDisplayKeys : []
   els.configExportDir.value = config.exportDir
   els.configExportDirFmt.value = config.exportDirFmt
@@ -9482,6 +9492,12 @@ els.configSave.addEventListener('click', async () => {
         libraryThumbConcurrencyHidden: els.configLibraryThumbConcurrencyHidden.value,
         threadPoolSize: els.configThreadPoolSize.value,
         archiveCacheDir: els.configArchiveCacheDir.value,
+        // 预构建索引地址留空有意义（= 改用官方 dump），原样传；其它留空服务端用默认值
+        vndbIndexUrl: els.configVndbIndexUrl.value.trim(),
+        vndbDumpUrl: els.configVndbDumpUrl.value,
+        vndbDumpDir: els.configVndbDumpDir.value,
+        anidbDumpUrl: els.configAnidbDumpUrl.value,
+        anidbDumpDir: els.configAnidbDumpDir.value,
         exportDir: els.configExportDir.value,
         exportDirFmt: els.configExportDirFmt.value,
         mergePdfFmt: els.configMergePdfFmt.value,
