@@ -280,6 +280,46 @@ try {
   await runJob(none.itemId)
   check('匹配失败：VNDB匹配: 失败', (await tagsOf(none.itemId)).tags.includes('VNDB匹配: 失败'))
 
+  // ---- 手动指定编号：VNDBF: v… ----
+  {
+    await setScript({ byType: { media: { scriptEnabled: true } } })
+    const setTags = async (itemId, add, remove = []) => {
+      const current = (await tagsOf(itemId)).tags.filter((t) => !remove.some((re) => re.test(t)))
+      await postJson(`/api/library/items/media/${encodeURIComponent(itemId)}/tags`, { tags: [...current, ...add] })
+    }
+    const VNDBF = /^vndbf/i
+    await setTags(none.itemId, ['VNDBF: v1'])
+    let fr = await runJob(none.itemId)
+    let ft = await tagsOf(none.itemId)
+    check('VNDBF: v1：标题对不上也直接用 v1，状态「手动指定」，其它标签照常生成，写作品键', fr.status === 'completed' && ft.tags.includes('VNDB: v1') && ft.tags.includes('VNDB匹配: 手动指定') && ft.tags.includes('社团: 枕') && ft.workKey === 'vndb:v1' && ft.tags.includes('VNDBF: v1') && (fr.logs || []).some((l) => /手动指定.*不按标题匹配/.test(l)), J([fr.status, ft.tags, ft.workKey]))
+    await setTags(none.itemId, ['vndbf：V2'])
+    fr = await runJob(none.itemId)
+    ft = await tagsOf(none.itemId)
+    check('多个不同的 VNDBF（大小写 / 全角冒号也认）：状态「指定冲突」，不猜，编号和数据标签都收回', ft.tags.includes('VNDB匹配: 指定冲突') && !ft.tags.some((t) => /^VNDB: /.test(t)) && !ft.tags.includes('社团: 枕') && (fr.logs || []).some((l) => /v1、v2|v2、v1/.test(l)), J([ft.tags, fr.logs]))
+    await setTags(none.itemId, ['VNDBF: 20431'], [VNDBF])
+    fr = await runJob(none.itemId)
+    ft = await tagsOf(none.itemId)
+    check('VNDBF 不带 v（或写网址）：不认，日志说写法不对，回到按标题匹配', ft.tags.includes('VNDB匹配: 失败') && (fr.logs || []).some((l) => /写法不对/.test(l)), J([ft.tags, fr.logs]))
+    await setTags(none.itemId, ['VNDBF: v999'], [VNDBF])
+    fr = await runJob(none.itemId)
+    ft = await tagsOf(none.itemId)
+    check('指定的编号本地索引里没有（dump 模式）：写编号和「手动指定」，日志提示刷新或改 auto', ft.tags.includes('VNDB: v999') && ft.tags.includes('VNDB匹配: 手动指定') && (fr.logs || []).some((l) => /本地 VNDB 索引里没有 v999/.test(l)), J([ft.tags, fr.logs]))
+    apiCalls.length = 0
+    await setScript({ byType: { media: { scriptEnabled: true } }, source: 'auto', api: { baseUrl: `${MOCK}/kana`, minIntervalMs: 200, jitterMs: 0 } })
+    fr = await runJob(none.itemId)
+    check('source=auto：本地没有的编号去 API 查', apiCalls.length === 1 && J(apiCalls[0].body.filters) === J(['id', '=', 'v999']), J(apiCalls.map((c) => c.body.filters)))
+    await setScript({ byType: { media: { scriptEnabled: true } } })
+    await setTags(none.itemId, [], [VNDBF])
+    fr = await runJob(none.itemId)
+    ft = await tagsOf(none.itemId)
+    check('删掉 VNDBF 再跑：回到按标题匹配（这个标题匹配不到）', ft.tags.includes('VNDB匹配: 失败') && !ft.tags.some((t) => /^VNDB: /.test(t)), J(ft.tags))
+    // 手动打了 VNDB: v2（不是 VNDBF），标题匹配到 v1：日志提醒
+    await setTags(item.itemId, ['VNDB: v2'])
+    fr = await runJob(item.itemId)
+    check('条目上手动打了别的 VNDB: v…：日志提醒它会挡住这次的编号，要指定请用 VNDBF', (fr.logs || []).some((l) => /已有 VNDB: v2.*VNDBF/.test(l)), J(fr.logs))
+    await setTags(item.itemId, [], [/^VNDB: v2$/])
+  }
+
   // dryRun：不写
   await setScript({ byType: { media: { scriptEnabled: true } }, dryRun: true })
   r = await runJob(none.itemId, false)

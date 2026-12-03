@@ -207,15 +207,34 @@ export async function generateTags(ctx) {
 
   const idPrefix = String(result.idTag || 'VNDB')
   const statusPrefix = String(result.statusTag || 'VNDB匹配')
-  const statusText = { ok: '成功', none: '失败', multiple: '多个候选', ...(result.statusText || {}) }
+  const statusText = { ok: '成功', none: '失败', multiple: '多个候选', forced: '手动指定', conflict: '指定冲突', ...(result.statusText || {}) }
   const exclusive = [idPrefix, statusPrefix]
 
   // —— 1. 匹配 ——
-  const raw = String(item.title || '').trim()
-  const cleaned = applyRewrite(raw, match.titleRewrite, logs)
-  const tried = [...new Set([cleaned, raw].filter(Boolean))]
-  const vids = tried.length ? await vndb.match(tried) : []
-  logs.push(`匹配标题：${tried.map((t) => `「${t}」`).join(' / ') || '（空）'}`)
+  // 手动指定：条目上有「VNDBF: v20431」（前缀是 result.forceTag）就直接用这个编号，不按标题匹配。
+  // 这个标签只有人手动打，脚本从不生成、也不会删；删掉它再跑就回到按标题匹配
+  const forcePrefix = String(result.forceTag || 'VNDBF').trim()
+  const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const forceRe = new RegExp(`^${escapeRe(forcePrefix)}\\s*[:：]\\s*v(\\d+)\\s*$`, 'i')
+  const itemTagList = Array.isArray(item.tags) ? item.tags.map(String) : []
+  const forced = [...new Set(itemTagList.map((tag) => forceRe.exec(tag.trim())).filter(Boolean).map((m) => `v${Number(m[1])}`))]
+  const badForce = itemTagList.filter((tag) => new RegExp(`^${escapeRe(forcePrefix)}\\s*[:：]`, 'i').test(tag.trim()) && !forceRe.test(tag.trim()))
+  if (badForce.length) logs.push(`${forcePrefix} 标签写法不对，忽略：${badForce.join('、')}（只认编号，比如「${forcePrefix}: v20431」）`)
+  if (forced.length > 1) {
+    logs.push(`条目上有多个不同的 ${forcePrefix}：${forced.join('、')}，不猜，先删掉多余的`)
+    return { itemTags: [tagOf(statusPrefix, statusText.conflict)], exclusiveTagGroups: exclusive, logs, details: { status: 'conflict', forced } }
+  }
+  let vids
+  if (forced.length === 1) {
+    vids = forced
+    logs.push(`手动指定：${forcePrefix}: ${forced[0]}（不按标题匹配）`)
+  } else {
+    const raw = String(item.title || '').trim()
+    const cleaned = applyRewrite(raw, match.titleRewrite, logs)
+    const tried = [...new Set([cleaned, raw].filter(Boolean))]
+    vids = tried.length ? await vndb.match(tried) : []
+    logs.push(`匹配标题：${tried.map((t) => `「${t}」`).join(' / ') || '（空）'}`)
+  }
   if (vids.length !== 1) {
     const status = vids.length ? 'multiple' : 'none'
     if (vids.length) {
@@ -226,7 +245,11 @@ export async function generateTags(ctx) {
     return { itemTags: [tagOf(statusPrefix, statusText[status])], exclusiveTagGroups: exclusive, logs, details: { status, candidates: vids.slice(0, 20) } }
   }
   const vid = vids[0]
-  const itemTags = [tagOf(idPrefix, vid), tagOf(statusPrefix, statusText.ok)]
+  const itemTags = [tagOf(idPrefix, vid), tagOf(statusPrefix, forced.length ? statusText.forced : statusText.ok)]
+  // 条目上已有别的「VNDB: v…」：可能是之前手动打的（会挡住这次的编号，造成编号和其它标签对不上），提醒改用强制指定
+  const idRe = new RegExp(`^${escapeRe(idPrefix)}\\s*[:：]\\s*(v\\d+)\\s*$`, 'i')
+  const otherIds = [...new Set(itemTagList.map((tag) => idRe.exec(tag.trim())?.[1]).filter((id) => id && id.toLowerCase() !== vid))]
+  if (otherIds.length) logs.push(`注意：条目上已有 ${otherIds.map((id) => `${idPrefix}: ${id}`).join('、')}，和这次的 ${vid} 不同。如果是手动打的，它会挡住这次的编号（其它标签却来自 ${vid}）：要指定编号请删掉它，改用「${forcePrefix}: v…」`)
   let itemPatch
   const wantKey = `vndb:${vid}`
   if (result.workKey !== false && item.workKey !== wantKey) {
@@ -245,7 +268,8 @@ export async function generateTags(ctx) {
     const r = await fetchVnFromApi(vid, api, path.join(ctx.cacheDir || '', ''), logs)
     if (r) { data = fromApi(vid, r); from = 'api' }
   }
-  logs.push(`匹配到 ${vid}「${data?.title || ''}」，数据来自 ${from || '（没有）'}`)
+  logs.push(`${forced.length ? '指定' : '匹配到'} ${vid}「${data?.title || ''}」，数据来自 ${from || '（没有）'}`)
+  if (!data && forced.length && source === 'dump') logs.push(`本地 VNDB 索引里没有 ${vid}（编号写错了，或者作品比 dump 新）：刷新 VNDB dump，或者把 source 改成 auto 用 API 查`)
   if (!data) return { itemTags, exclusiveTagGroups: exclusive, ...(itemPatch ? { itemPatch } : {}), logs, details: { status: 'ok', vid } }
 
   // —— 3. 基本信息 ——
