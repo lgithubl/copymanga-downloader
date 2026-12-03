@@ -405,7 +405,7 @@
               </div>
               <div class="chapter-actions">
                 <button id="merge-dump-refresh" class="secondary" title="下载/刷新 AniDB 标题 dump。服务端没更新时返回 304，不会重复下载">刷新 AniDB dump</button>
-                <button id="merge-vndb-refresh" class="secondary" title="下载 VNDB 整库 dump（约 190MB，每天更新）并生成本地索引，给 VNDB 标签脚本（vndb-v1）匹配作品用。已经是最新的就不重新下载">刷新 VNDB dump</button>
+                <button id="merge-vndb-refresh" class="secondary" title="下载 VNDB 索引给 VNDB 标签脚本（vndb-v1）用：默认从 GitHub release 下每天预构建好的索引（十几 MB）；配置里清空 vndbIndexUrl 则从 VNDB 官方下整库 dump（约 185MB）自己生成。已经是最新的就不重新下载">刷新 VNDB dump</button>
                 <button id="merge-refresh" class="secondary" title="重建媒体库索引，再读候选。脚本写完 workKey 之后必须点这个才看得到新分组">重建索引并刷新</button>
                 <button id="merge-run-page">合并当前页全部</button>
               </div>

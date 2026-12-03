@@ -3294,9 +3294,10 @@ function vndbDumpStatusText(d) {
     const progress = job.total ? `${(job.bytes / 1048576).toFixed(0)} / ${(job.total / 1048576).toFixed(0)} MB` : job.bytes ? `${(job.bytes / 1048576).toFixed(0)} MB` : ''
     return `VNDB dump：${job.message}${progress ? ` · ${progress}` : ''}`
   }
+  const from = d.mode === 'release' ? '刷新从 GitHub 下预构建索引' : '刷新从 VNDB 官方下整库 dump'
   const head = d.exists
-    ? `VNDB dump：${d.vns || '?'} 部作品 · ${d.titles || '?'} 个标题 · ${(d.size / 1048576).toFixed(1)} MB · ${d.source || ''} · 生成于 ${String(d.builtAt || d.mtime).slice(0, 19).replace('T', ' ')}`
-    : `VNDB dump 还没下载（目录 ${d.dir}）`
+    ? `VNDB dump：${d.vns || '?'} 部作品 · ${d.titles || '?'} 个标题 · ${(d.size / 1048576).toFixed(1)} MB · ${d.source || ''}${d.origin === 'release' ? '（预构建索引）' : ''} · 生成于 ${String(d.builtAt || d.mtime).slice(0, 19).replace('T', ' ')} · ${from}`
+    : `VNDB dump 还没下载（目录 ${d.dir}；${from}）`
   if (job?.status === 'failed') return `${head} · 上次刷新失败：${job.message}`
   if (job?.status === 'done') return `${head} · ${job.message}`
   return head

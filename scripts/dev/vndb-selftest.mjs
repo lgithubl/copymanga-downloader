@@ -103,7 +103,13 @@ let coverFail = false
 // 用服务端依赖里的 sharp 造一张真 JPEG（卡片封面接口会解码图片）
 const sharp = createRequire(path.join(root, 'web', 'package.json'))('sharp')
 const COVER_JPG = await sharp({ create: { width: 40, height: 60, channels: 3, background: { r: 200, g: 80, b: 80 } } }).jpeg().toBuffer()
+const releaseFiles = new Map()   // 模拟 GitHub release：路径 -> 内容
 const mock = http.createServer(async (req, res) => {
+  if (req.url.startsWith('/release/')) {
+    const body = releaseFiles.get(req.url)
+    if (!body) { res.writeHead(404); res.end('not found'); return }
+    res.writeHead(200, { 'content-length': body.length }); res.end(body); return
+  }
   if (req.url === '/cv/45/12345.jpg') {
     if (coverFail) { res.writeHead(500); res.end('boom'); return }
     coverDownloads++
@@ -157,7 +163,8 @@ const postJson = (p, v) => api(p, { method: 'POST', headers: { 'content-type': '
 const waitDump = async () => { for (let i = 0; i < 150; i++) { const s = (await api('/api/vndb/dump')).body; if (s.job?.status !== 'running') return s; await sleep(200) } return null }
 
 try {
-  await postJson('/api/config', { vndbDumpUrl: `${MOCK}/dump/vndb-db-latest.tar.zst` })
+  // 先测「从官方 dump 自己生成」：清空预构建索引地址
+  await postJson('/api/config', { vndbDumpUrl: `${MOCK}/dump/vndb-db-latest.tar.zst`, vndbIndexUrl: '' })
   const before = (await api('/api/vndb/dump')).body
   check('dump 状态：还没下载', before.exists === false && !before.job, J(before))
   const started = await postJson('/api/vndb/dump/refresh', {})
@@ -171,6 +178,43 @@ try {
   await postJson('/api/vndb/dump/refresh', {})
   const newer = await waitDump()
   check('服务端换了新文件 → 重新下载', newer?.job?.status === 'done' && newer.source === dumpName && downloads === 2, J([newer?.job, downloads]))
+
+  // ---- 预构建索引（GitHub release）----
+  {
+    const { readFile: rf } = await import('node:fs/promises')
+    const { execFile } = await import('node:child_process')
+    const out = path.join(work, 'release-out')
+    // 必须异步：模拟下载服务器跑在本进程里，同步执行会卡住事件循环、打包脚本拿不到响应
+    await new Promise((resolve, reject) => execFile(process.execPath, [path.join(root, 'scripts/build-vndb-index.mjs'), out, `${MOCK}/dump/vndb-db-latest.tar.zst`], (error, stdout, stderr) => (error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve(stdout))))
+    const meta = JSON.parse(await rf(path.join(out, 'vndb-index-v3.json'), 'utf8'))
+    check('打包脚本：生成 vndb-index-v3.tar.gz + 说明文件（版本、来源、作品数、sha256）', meta.version === 3 && meta.vns === 4 && meta.source === dumpName && /^[0-9a-f]{64}$/.test(meta.sha256) && meta.package === 'vndb-index-v3.tar.gz', J(meta))
+    const pkgBody = await rf(path.join(out, 'vndb-index-v3.tar.gz'))
+    releaseFiles.set('/release/vndb-index-v3.tar.gz', pkgBody)
+    releaseFiles.set('/release/vndb-index-v3.json', Buffer.from(J(meta)))
+    const officialDownloads = downloads
+    await postJson('/api/config', { vndbIndexUrl: `${MOCK}/release/vndb-index-v{version}.tar.gz` })
+    // 本地已经有同一个官方 dump 生成的索引（上面测的），来源一样会判断成「已是最新」：这里强制刷新，测下载流程
+    await postJson('/api/vndb/dump/refresh', { force: true })
+    let st = await waitDump()
+    check('刷新走预构建索引：下载包、校验、换上，不碰官方 dump', st?.job?.status === 'done' && /预构建索引/.test(st.job.message) && st.origin === 'release' && st.vns === 4 && st.mode === 'release' && downloads === officialDownloads, J([st?.job, st?.origin, downloads]))
+    await postJson('/api/vndb/dump/refresh', {})
+    st = await waitDump()
+    check('再刷新：说明文件里的来源没变 → 不下载包（官方 dump 生成的和预构建的来源一样也算最新）', st?.job?.status === 'done' && /已是最新/.test(st.job.message), J(st?.job))
+    releaseFiles.set('/release/vndb-index-v3.json', Buffer.from(J({ ...meta, dumpTimestamp: 'newer', sha256: '0'.repeat(64) })))
+    await postJson('/api/vndb/dump/refresh', {})
+    st = await waitDump()
+    check('包和说明文件的校验和对不上：失败，旧索引保留', st?.job?.status === 'failed' && /校验和/.test(st.job.message) && st.exists && st.vns === 4, J([st?.job, st?.exists]))
+    releaseFiles.set('/release/vndb-index-v3.json', Buffer.from(J({ ...meta, version: 2 })))
+    await postJson('/api/vndb/dump/refresh', {})
+    st = await waitDump()
+    check('预构建索引版本和服务端要的不一致：失败并说明', st?.job?.status === 'failed' && /第 2 版.*第 3 版/.test(st.job.message), J(st?.job))
+    releaseFiles.clear()
+    await postJson('/api/vndb/dump/refresh', {})
+    st = await waitDump()
+    check('release 上还没有：失败，提示可以清空地址改用官方 dump', st?.job?.status === 'failed' && /还没有.*官方 dump/.test(st.job.message), J(st?.job))
+    releaseFiles.set('/release/vndb-index-v3.tar.gz', pkgBody)
+    releaseFiles.set('/release/vndb-index-v3.json', Buffer.from(J(meta)))
+  }
 
   // ---- 索引内容（直接用读取器读服务端生成的文件）----
   const reader = createVndbIndexReader(() => path.join(dataDir, 'cache', 'vndb'))

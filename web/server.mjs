@@ -526,6 +526,9 @@ function defaultConfig() {
     // VNDB 整库 dump（每天更新，约 190MB）：只在「合并」页手动刷新时下载，抽成本地索引（标题表 / 作品详情 / 标签定义）给 vndb-v1 脚本用
     vndbDumpDir: path.join(DATA_DIR, 'cache', 'vndb'),
     vndbDumpUrl: 'https://dl.vndb.org/dump/vndb-db-latest.tar.zst',
+    // 预构建索引（.github/workflows/vndb-index.yml 每天生成，发在 release vndb-index）：刷新默认下这个（十几 MB），
+    // 不用自己下 185MB 的官方 dump。{version} 换成索引版本。清空 = 改回从官方 dump 自己生成
+    vndbIndexUrl: 'https://github.com/lgithubl/copymanga-downloader/releases/download/vndb-index/vndb-index-v{version}.tar.gz',
     mediaTagDisplayKeys: ['DL标题:', 'DL社团:', 'DL声优:', 'DL标签:', '字幕v1:'],
     apiDomainMode: 'Default',
     customApiDomain: DEFAULT_API_DOMAIN,
@@ -643,6 +646,8 @@ function normalizeConfig(value) {
     anidbDumpUrl: String(value?.anidbDumpUrl || defaults.anidbDumpUrl).trim() || defaults.anidbDumpUrl,
     vndbDumpDir: String(value?.vndbDumpDir || defaults.vndbDumpDir).trim() || defaults.vndbDumpDir,
     vndbDumpUrl: String(value?.vndbDumpUrl || defaults.vndbDumpUrl).trim() || defaults.vndbDumpUrl,
+    // 空字符串有意义（= 不用预构建索引），所以只在没传时才用默认
+    vndbIndexUrl: value?.vndbIndexUrl === undefined || value?.vndbIndexUrl === null ? defaults.vndbIndexUrl : String(value.vndbIndexUrl).trim(),
     mediaTagDisplayKeys: normalizeStringList(value?.mediaTagDisplayKeys, defaults.mediaTagDisplayKeys),
     apiDomainMode,
     customApiDomain: String(value?.customApiDomain || value?.apiDomain || defaults.customApiDomain).trim() || defaults.customApiDomain,
@@ -3265,7 +3270,7 @@ const vndbIndex = createVndbIndexReader(() => config.vndbDumpDir)
 let vndbDumpJob = null   // { status: running|done|failed, phase, bytes, total, message, startedAt, finishedAt }
 
 async function readVndbDumpState() {
-  return { ...(await readVndbDumpStatus(config.vndbDumpDir, config.vndbDumpUrl)), job: vndbDumpJob }
+  return { ...(await readVndbDumpStatus(config.vndbDumpDir, config.vndbDumpUrl)), mode: config.vndbIndexUrl ? 'release' : 'official', indexUrl: config.vndbIndexUrl, job: vndbDumpJob }
 }
 
 function startVndbDumpRefresh({ force = false } = {}) {
@@ -3273,7 +3278,8 @@ function startVndbDumpRefresh({ force = false } = {}) {
   vndbDumpJob = { status: 'running', phase: 'start', bytes: 0, total: 0, message: '准备下载', startedAt: new Date().toISOString(), finishedAt: '' }
   const job = vndbDumpJob
   // execArgv 显式给：不继承父进程的启动参数（比如 --input-type 会让子进程直接起不来）；堆上限 768MB，实测需要 500～700MB
-  const child = fork(fileURLToPath(new URL('./library/vndb-dump-worker.mjs', import.meta.url)), [config.vndbDumpDir, config.vndbDumpUrl, force ? '1' : '0'], { execArgv: ['--max-old-space-size=768'] })
+  // 预构建索引只是下载 + 解压，用不着大内存；官方 dump 要在内存里汇总，堆上限 768MB（实测需要 500～700MB）
+  const child = fork(fileURLToPath(new URL('./library/vndb-dump-worker.mjs', import.meta.url)), [config.vndbDumpDir, config.vndbDumpUrl, force ? '1' : '0', config.vndbIndexUrl || ''], { execArgv: ['--max-old-space-size=768'] })
   let settled = false
   child.on('message', (message) => {
     if (message?.type === 'progress') {

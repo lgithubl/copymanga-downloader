@@ -18,6 +18,7 @@
 // 字段值的约定（dump 的写法）：\N = NULL；releases.released 是 YYYYMMDD 整数，未知部分是 99（99999999 = 未定）；
 // vn.c_rating 是 10～100 的分数 × 10；vn.c_length 是平均游玩分钟数。
 
+import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { once } from 'node:events'
@@ -390,6 +391,136 @@ export async function refreshVndbDump({ dir, url, fetchImpl = fetch, onProgress 
   await rename(buildDir, paths.current)
   await rm(old, { recursive: true, force: true })
   return { ...(await readVndbDumpStatus(dir, url)), changed: true, message: `已更新：${stats.vns} 部作品，${stats.titles} 个标题（${source}）` }
+}
+
+// —— 预构建索引（GitHub release）——
+// 官方 dump 约 185MB、从 dl.vndb.org 下得很慢；GitHub Actions 每天把它生成成索引、打包（tar.gz，十几 MB）发到 release，
+// 服务端刷新时直接下这个包。包和一个说明文件（同名 .json：版本、来源 dump、作品数、sha256）放在一起，先下说明文件判断要不要下包。
+// 文件名里带索引版本（vndb-index-v3.tar.gz）：索引格式改了，旧版服务端不会误用新格式的包
+export const VNDB_INDEX_FILES = ['titles.tsv', 'vns.jsonl', 'vns.offsets.json', 'tags.json', 'meta.json']
+
+export function vndbIndexPackageName(version = VNDB_INDEX_VERSION) {
+  return `vndb-index-v${version}`
+}
+
+// 地址里的 {version} 换成当前索引版本；.tar.gz 对应的说明文件是同名 .json
+export function vndbIndexUrls(template) {
+  const pkg = String(template || '').replace(/\{version\}/g, String(VNDB_INDEX_VERSION))
+  return { pkg, meta: pkg.replace(/\.tar\.gz$/, '.json') }
+}
+
+// 解 tar（ustar / GNU tar 都行）：只把名单里的文件写到 outDir（名字去掉开头的 ./，不允许带目录），其余跳过
+export async function extractTarFiles(stream, outDir, allowed) {
+  const wanted = new Set(allowed)
+  const written = []
+  let buffer = Buffer.alloc(0)
+  let state = 'header'
+  let remaining = 0
+  let padding = 0
+  let out = null
+  const take = (n) => { const piece = buffer.subarray(0, n); buffer = buffer.subarray(n); return piece }
+  await mkdir(outDir, { recursive: true })
+  for await (const chunk of stream) {
+    buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk
+    for (;;) {
+      if (state === 'header') {
+        if (buffer.length < 512) break
+        const header = take(512)
+        if (header.every((b) => b === 0)) continue
+        const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/s, '').replace(/^\.\//, '')
+        const type = String.fromCharCode(header[156] || 48)
+        remaining = parseInt(header.subarray(124, 136).toString('ascii').replace(/\0.*$/s, '').trim() || '0', 8) || 0
+        padding = (512 - (remaining % 512)) % 512
+        out = (type === '0' || type === '\0') && wanted.has(name) ? createWriteStream(path.join(outDir, name)) : null
+        if (out) written.push(name)
+        state = 'body'
+        continue
+      }
+      if (state === 'body') {
+        if (remaining > 0) {
+          if (!buffer.length) break
+          const piece = take(Math.min(remaining, buffer.length))
+          remaining -= piece.length
+          if (out && !out.write(piece)) await once(out, 'drain')
+          if (remaining > 0) break
+        }
+        if (out) { await new Promise((resolve, reject) => out.end((error) => (error ? reject(error) : resolve()))); out = null }
+        state = 'pad'
+      }
+      if (state === 'pad') {
+        if (buffer.length < padding) { padding -= buffer.length; buffer = Buffer.alloc(0); break }
+        take(padding)
+        state = 'header'
+      }
+    }
+  }
+  return written
+}
+
+// 服务端刷新：下预构建索引。和本地一样（版本 + 来源 dump 都相同）就不下载
+export async function refreshVndbIndexFromRelease({ dir, indexUrl, fetchImpl = fetch, onProgress = () => {}, force = false }) {
+  const { pkg, meta: metaUrl } = vndbIndexUrls(indexUrl)
+  const before = await readVndbDumpStatus(dir, pkg)
+  onProgress({ phase: 'connect', bytes: 0, total: 0 })
+  const metaRes = await fetchImpl(metaUrl, { redirect: 'follow' })
+  if (metaRes.status === 404) throw new Error(`release 上还没有 ${path.basename(metaUrl)}（VNDB 索引 workflow 还没跑过？也可以把配置里的预构建索引地址清空，改用官方 dump）`)
+  if (!metaRes.ok) throw new Error(`下载索引说明失败：HTTP ${metaRes.status}（${metaUrl}）`)
+  const remote = await metaRes.json()
+  if (remote.version !== VNDB_INDEX_VERSION) throw new Error(`预构建索引是第 ${remote.version} 版，服务端要第 ${VNDB_INDEX_VERSION} 版（等 workflow 用新代码重新生成，或改用官方 dump）`)
+  if (!force && before.exists && before.version === VNDB_INDEX_VERSION && before.source === remote.source && before.dumpTimestamp === remote.dumpTimestamp) {
+    return { ...before, changed: false, message: `已是最新（${remote.source}，生成于 ${String(remote.builtAt || '').slice(0, 10)}），没有重新下载` }
+  }
+  const paths = vndbDumpPaths(dir)
+  const buildDir = path.join(dir, `build-${process.pid}`)
+  // 清理要在开始读响应之前做完：下面一挂上 data 监听，流就开始流动，中间再 await 会丢数据
+  await rm(buildDir, { recursive: true, force: true })
+  const res = await fetchImpl(pkg, { redirect: 'follow' })
+  if (!res.ok) throw new Error(`下载预构建索引失败：HTTP ${res.status}（${pkg}）`)
+  const total = Number(res.headers.get('content-length')) || Number(remote.size) || 0
+  let bytes = 0
+  const hash = createHash('sha256')
+  const counted = Readable.fromWeb(res.body).on('data', (chunk) => {
+    bytes += chunk.length
+    hash.update(chunk)
+    onProgress({ phase: 'download', bytes, total })
+  })
+  try {
+    const written = await extractTarFiles(counted.pipe(zlib.createGunzip()), buildDir, VNDB_INDEX_FILES)
+    const digest = hash.digest('hex')
+    if (remote.sha256 && digest !== remote.sha256) throw new Error('预构建索引的校验和对不上（下载不完整，或者 workflow 正在更新：稍后再刷新）')
+    const missing = VNDB_INDEX_FILES.filter((name) => !written.includes(name))
+    if (missing.length) throw new Error(`预构建索引里缺少文件：${missing.join(', ')}`)
+    const meta = JSON.parse(await readFile(path.join(buildDir, 'meta.json'), 'utf8'))
+    if (meta.version !== VNDB_INDEX_VERSION) throw new Error(`预构建索引包里是第 ${meta.version} 版，服务端要第 ${VNDB_INDEX_VERSION} 版`)
+    await writeFile(path.join(buildDir, 'meta.json'), JSON.stringify({ ...meta, origin: 'release', downloadedAt: new Date().toISOString() }, null, 2))
+  } catch (error) {
+    await rm(buildDir, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+  onProgress({ phase: 'build', bytes, total })
+  const old = path.join(dir, `old-${process.pid}`)
+  await rename(paths.current, old).catch(() => {})
+  await rename(buildDir, paths.current)
+  await rm(old, { recursive: true, force: true })
+  const after = await readVndbDumpStatus(dir, pkg)
+  return { ...after, changed: true, message: `已更新（预构建索引，${(bytes / 1048576).toFixed(1)} MB）：${after.vns} 部作品，来源 ${remote.source}` }
+}
+
+// 给 workflow 用：从官方 dump 生成索引并打包。返回 { package, meta } 两个文件的路径
+export async function buildVndbIndexPackage({ url, outDir, workDir, fetchImpl = fetch, onProgress = () => {}, tarImpl }) {
+  await refreshVndbDump({ dir: workDir, url, fetchImpl, onProgress, force: true })
+  const current = vndbDumpPaths(workDir).current
+  await mkdir(outDir, { recursive: true })
+  const name = vndbIndexPackageName()
+  const pkgFile = path.join(outDir, `${name}.tar.gz`)
+  await tarImpl(pkgFile, current, VNDB_INDEX_FILES)
+  const meta = JSON.parse(await readFile(path.join(current, 'meta.json'), 'utf8'))
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(pkgFile)) hash.update(chunk)
+  const info = await stat(pkgFile)
+  const metaFile = path.join(outDir, `${name}.json`)
+  await writeFile(metaFile, JSON.stringify({ ...meta, package: `${name}.tar.gz`, size: info.size, sha256: hash.digest('hex') }, null, 2))
+  return { package: pkgFile, meta: metaFile }
 }
 
 // 测试 / 调试用：从本地的 .tar.zst 生成索引
