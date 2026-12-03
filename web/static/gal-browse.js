@@ -1,6 +1,7 @@
 // Gal 的浏览层：把后端给的「节点」（web/library/gal/browse.mjs）渲染成卡片网格 / 列表，选项自带下一个节点的 id，
 // 点了就 onOpen(节点 id)，由页面层再取一次（reader?sectionId=…）。这里不认识目录结构，只认 kind / items。
 // 全部用 textContent / setAttribute 写入后端给的文字，不拼 innerHTML。
+import {createGalFavorites} from './gal-favorites.js'
 import {createGalCachePanel} from './gal-cache-panel.js'
 import { createDiagnosticsDialog } from './gal-diag.js'
 import { attachBarLock } from './gal-barlock.js'
@@ -37,6 +38,7 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
   const markerPrefKey = `gal.cardMarkers.${reader.item?.itemId || ''}`
   const node = reader.node
   const root = el('div', 'gal-browse')
+  const favorites = createGalFavorites({reader, host:root, onOpen})
   // 渲染缩略图（骨骼 / 立绘场景，见 gal-thumb-render.js）：卡片带 item.render.key 时先取服务器缓存（命中 = 直接是图），没有（404）才入队离屏渲染并传回缓存
   const apiBase = String(reader.resourceBase || '').replace(/\/resource$/, '')
   const renderCfg = reader.item?.config?.thumbRender || {}
@@ -142,6 +144,7 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
   moreMenu.hidden = true
   moreMenu.append(crumbRow)
   const closeMenu = () => { moreMenu.hidden = true }
+  favorites.batch.addEventListener('click',closeMenu)
   // ---- 渲染诊断：这一页渲染时出了什么问题，和播放页的渲染诊断一个思路 ----
   //   卡片没有图（后端每个来源试了什么）/ 图加载失败（浏览器请求的状态）/ 脚本问题（解析失败、缺资源、暂未渲染的指令）/ 节点提示（目录读不到、列表是空的）
   const problems = []   // { kind: '没有图' | '加载失败' | '脚本问题' | '节点', title, node, lines: [..], url? }
@@ -346,7 +349,7 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
   detailBtn.title = '当前游戏、目录标题和标签'
   detailBtn.hidden = !onDetails
   detailBtn.addEventListener('click', (event) => { event.stopPropagation(); closeMenu(); onDetails?.() })
-  moreMenu.append(detailBtn, immBtn, fsBtn, diagBtn)
+  moreMenu.append(favorites.entry, favorites.batch, detailBtn, immBtn, fsBtn, diagBtn)
   more.append(moreBtn, moreMenu, diagPanel)
   const lockBtn = el('button', 'gal-btn gal-lock')
   lockBtn.type = 'button'
@@ -522,6 +525,13 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
     }
     body.append(related)
   }
+  if (node.parent == null && (node.page || 1) === 1) {
+    const favoriteCard = el('button', 'gal-card is-dir gal-favorites-root')
+    favoriteCard.type = 'button'
+    favoriteCard.append(el('div', 'gal-card-thumb gal-favorites-icon', '★'), el('div', 'gal-card-title', `收藏场景（${reader.favorites?.count || 0}）`))
+    favoriteCard.addEventListener('click',()=>onOpen('x:favorites','child'))
+    body.append(favoriteCard)
+  }
   if (!node.items.length) body.append(el('div', 'gal-browse-empty', '这里还没有内容'))
   if (node.notice) problems.push({ kind: '节点', title: node.title || node.id, node: node.id, lines: [node.notice] })
   // 后端的列表阶段检查（索引被截断 / 脚本根不存在 / 没有适配器认得的文件 / 适配器没读到数据 / 适配器体检）：error 直接在列表上方标出来，全部进渲染诊断
@@ -553,6 +563,7 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
       diag.addEventListener('dblclick', (event) => event.stopPropagation())
       thumb.append(diag)
     }
+    if (favorites.isScene(item)) thumb.append(favorites.attach(item))
     if (item.node !== 'x:expr') thumb.append(voice.attach(item.node, item.node, { title: `随机放一条「${item.title}」里的语音（不打开）` }))
     card.append(thumb, el('div', 'gal-card-title', item.title))
     if (item.subtitle) card.append(el('div', 'gal-card-sub', item.subtitle))
@@ -589,5 +600,5 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
     prerenderObserver = io
   }
   if (thumbLoader && thumbImages.length) thumbLoader.attach(thumbImages, { root: container })
-  return { destroy: () => { cachePanel.destroy(); diagDialog.close(); prerenderObserver?.disconnect(); thumbRenderer.destroy(); voice.destroy(); document.removeEventListener('click', onVoiceDocClick); document.removeEventListener('keydown', onKey); document.removeEventListener('click', onDocClick); for (const cycle of cycles) cycle?.destroy(); thumbLoader?.reset(); root.remove() }, setImmersive, root }
+  return { destroy: () => { favorites.destroy(); cachePanel.destroy(); diagDialog.close(); prerenderObserver?.disconnect(); thumbRenderer.destroy(); voice.destroy(); document.removeEventListener('click', onVoiceDocClick); document.removeEventListener('keydown', onKey); document.removeEventListener('click', onDocClick); for (const cycle of cycles) cycle?.destroy(); thumbLoader?.reset(); root.remove() }, setImmersive, root }
 }

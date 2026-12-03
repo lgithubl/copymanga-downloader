@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { readFile, mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import os from 'node:os'
+import { createGalHandler } from '../../web/library/types/gal.mjs'
+const require=createRequire('/tmp/cm-tools/package.json'), {chromium}=require('playwright')
+const dir=await mkdtemp(path.join(os.tmpdir(),'gal-favorites-browser-')), source=path.join(dir,'game');await mkdir(source);await writeFile(path.join(source,'a.csv'),'speaker,text\nA,Hello\n')
+const handler=createGalHandler({dataDir:path.join(dir,'data'),safeSegment:String,pathExists:async p=>existsSync(p),getConfig:()=>({mediaImportProfiles:{}})})
+const item=(await handler.importFromSource({sourcePath:source,options:{adapters:['uviewer-csv'],config:{game:{id:'favorite-browser',title:'收藏场景测试'}}}})).items[0], base=`/api/library/items/gal/${item.itemId}`
+const card=(name,extra={})=>({type:'script',id:name+'.csv',node:'s:'+name+'.csv',title:name,...extra})
+const cards=[card('场景 A',{thumb:'good.svg',markers:[{label:'中途开始',step:7,ratio:.2}]}),card('场景 B',{render:{key:'a'.repeat(40)}}),card('坏图场景',{thumb:'broken.svg'}),card('无图场景'),{type:'dir',title:'目录',id:'dir',node:'d:folder',thumb:'good.svg'},card('场景 A 别名',{thumb:'good.svg',node:'s:场景 A.csv',id:'场景 A.csv'})]
+const rootReader=()=>({type:'gal',item,unit:item.mediaUnits[0],resourceBase:base+'/resource',node:{id:'',kind:'cards',title:'首页',parent:null,breadcrumb:[{id:'',title:'首页'}],page:1,pageCount:1,pageSize:50,total:cards.length,items:cards}})
+let edits=0, failNext=false
+const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="110"><rect width="180" height="110" fill="#4976b9"/><text x="30" y="65" fill="white" font-size="20">Scene cover</text></svg>')
+const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value))}
+const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');
+ if(url.pathname==='/fixture'){const sectionId=url.searchParams.get('node')||'';const reader=sectionId.startsWith('x:favorites')?await handler.getReaderContent(item.itemId,'main',{sectionId}):{...rootReader(),favorites:await handler.getSceneFavorites(item.itemId)};return json(res,reader)}
+ if(url.pathname===base+'/scene-favorites'){if(req.method==='POST'){let chunks=[];for await(const chunk of req)chunks.push(chunk);if(failNext){failNext=false;return json(res,{error:'测试保存失败'},500)}edits++;return json(res,await handler.saveSceneFavorites(item.itemId,JSON.parse(Buffer.concat(chunks))))}return json(res,await handler.getSceneFavorites(item.itemId))}
+ if(url.pathname==='/fail-next'){failNext=true;return json(res,{ok:true})}
+ if(url.pathname===base+'/resource'||url.pathname===base+'/render-thumb'){if(url.searchParams.get('path')==='broken.svg'){res.writeHead(404).end();return}res.writeHead(200,{'Content-Type':'image/svg+xml'});res.end(svg);return}
+ if(url.pathname==='/'){res.writeHead(200,{'Content-Type':'text/html'});res.end(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><div id="host" style="height:100vh;overflow:auto"></div><script type="module">import{createGalBrowser}from'/gal-browse.js';let browser;window.opened=[];window.show=async(node='')=>{const reader=await fetch('/fixture?node='+encodeURIComponent(node)).then(r=>r.json());browser?.destroy();browser=createGalBrowser({container:document.querySelector('#host'),reader,onOpen:(id,kind,extra)=>{window.opened.push({id,kind,extra});if(!id.startsWith('s:'))window.show(id)}})};await window.show();window.ready=true;</script>`);return}
+ const rel=decodeURIComponent(url.pathname).slice(1);if(rel.split('/').includes('..'))throw Error('bad path');const bytes=await readFile(path.resolve('web/static',rel));res.writeHead(200,{'Content-Type':rel.endsWith('.css')?'text/css':rel.endsWith('.wasm')?'application/wasm':'text/javascript'});res.end(bytes)
+ }catch(e){json(res,{error:e.message},404)}})
+await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser
+try{browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});const page=await browser.newPage({viewport:{width:1200,height:850}}),errors=[];page.setDefaultTimeout(10000);page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR',e.message)});await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.ready)
+ console.log('Browser mounted');const hearts=page.locator('.gal-card-favorite');await hearts.first().click();await page.waitForFunction(()=>document.querySelectorAll('.gal-card-favorite.is-favorite').length===2);assert.equal(edits,1);assert.equal(await page.evaluate(()=>window.opened.length),0)
+ console.log('Single favorite saved');await page.locator('.gal-browse-more-btn').click();await page.locator('.gal-favorites-batch').click();const dialog=page.locator('.gal-favorites-dialog');await dialog.getByRole('button',{name:'确认添加 1 个',exact:true}).waitFor();assert.equal(await dialog.locator('.gal-favorites-candidate').count(),2);assert.match(await dialog.textContent(),/已收藏 1 个.*无可用封面跳过 2 个/)
+ await dialog.getByRole('button',{name:'全不选',exact:true}).click();assert.equal(await dialog.getByRole('button',{name:'确认添加 0 个',exact:true}).isDisabled(),true);await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(edits,1)
+ await page.locator('.gal-browse-more-btn').click();await page.locator('.gal-favorites-batch').click();await dialog.getByRole('button',{name:'确认添加 1 个',exact:true}).waitFor();await page.screenshot({path:path.join(dir,'batch-confirm.png')});await dialog.getByRole('button',{name:'确认添加 1 个',exact:true}).click();await dialog.waitFor({state:'detached'});assert.equal((await handler.getSceneFavorites(item.itemId)).count,2)
+ await page.locator('.gal-favorites-root').click();await page.waitForFunction(()=>document.querySelector('.gal-browse')?.dataset.node==='x:favorites');assert.equal(await page.locator('.gal-card-favorite').count(),2);assert.equal(await page.locator('.gal-card-voice').count(),2);await page.locator('.gal-card-mark').click();assert.equal(await page.evaluate(()=>window.opened.at(-1).extra.at),7)
+ await page.reload();await page.waitForFunction(()=>window.ready);assert.match(await page.locator('.gal-favorites-root').textContent(),/2/);await page.locator('.gal-favorites-root').click();await page.waitForFunction(()=>document.querySelector('.gal-browse')?.dataset.node==='x:favorites');await page.screenshot({path:path.join(dir,'favorites.png')})
+ await page.request.get('http://127.0.0.1:'+server.address().port+'/fail-next');await page.locator('.gal-card-favorite').first().click();await page.getByRole('status').filter({hasText:'收藏保存失败'}).waitFor();assert.equal((await handler.getSceneFavorites(item.itemId)).count,2);await page.locator('.gal-card-favorite').first().click();await page.waitForFunction(()=>document.querySelectorAll('.gal-card-favorite').length===1);assert.equal((await handler.getSceneFavorites(item.itemId)).count,1)
+ assert.deepEqual(errors,[]);console.log('PASS real browser favorites: alias sync, no accidental navigation, current-page cover checks, confirmation/cancel/dedup, persistence, favorite cards with markers/audio, removal and failed-save recovery. Screenshots:',dir)
+}finally{await browser?.close();await new Promise(r=>server.close(r))}

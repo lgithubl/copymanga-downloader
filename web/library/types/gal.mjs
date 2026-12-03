@@ -1,3 +1,4 @@
+import { createSceneFavorites, favoritesNode, FAVORITES_NODE } from '../gal/favorites.mjs'
 import { createDjibrilResourceCache } from '../gal/djibril-assets.mjs'
 import { SILKY_RESOURCE_VERSION } from '../gal/silky.mjs'
 import { packedRpgView } from '../gal/rpgmaker-packed.mjs'
@@ -82,6 +83,7 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
   const metaRoot = path.join(dataDir, 'library-meta', type)
   const djibrilResources=createDjibrilResourceCache(path.join(dataDir,'cache','gal-djibril-res'))
   const rpgResources = createRpgMakerResourceCache(path.join(dataDir, 'cache', 'gal-rpgmaker-res'))
+  const sceneFavorites = createSceneFavorites(path.join(dataDir, 'library-state', 'gal-scene-favorites'))
   const progressRoot = path.join(dataDir, 'cache', 'library', 'reading-progress', type)
   const arcRes = createArcResCache({ dir: path.join(dataDir, 'cache', 'gal-arc-res') })   // .arc 里的资源取原图 / 原音频：写这里（有总量上限、LRU），不再写进媒体目录
   const imageThumbs = createImageThumbCache({ dir: path.join(dataDir, 'cache', 'gal-img-thumbs') })   // 卡片 / 画廊的图片缩略图（WebP）
@@ -468,14 +470,29 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
     return browseCache.refresh(request)
   }
   const readerOptions=({sectionId='',showMosaic,viewRules=null}={})=>({sectionId,...(showMosaic===undefined?{}:{showMosaic}),viewRules})
+  async function getSceneFavorites(itemId) {
+    await readItem(itemId)
+    const data = await sceneFavorites.read(itemId)
+    return { nodes: data.items.map(card => card.node), count: data.items.length }
+  }
+  async function saveSceneFavorites(itemId, patch) {
+    await readItem(itemId)
+    return sceneFavorites.update(itemId, patch)
+  }
   async function getReaderContent(itemId,unitId,opts={}) {
     const item=await readItem(itemId)
     if(unitId&&unitId!==GAL_MAIN_UNIT)throw Error(`Unit not found: ${unitId}`)
     opts=readerOptions(opts)
-    if(/(^|\|)s:/.test(opts.sectionId)||opts.sectionId.startsWith('x:'))return buildReaderContent(item,unitId,opts)
-    const result=await browseCache.get(await browseRequest(item,unitId,opts))
+    const saved = await sceneFavorites.read(itemId)
+    const favorites = { nodes: saved.items.map(card => card.node), count: saved.items.length }
     const {mediaUnits,...publicItem}=item
-    return {...result.value,item:publicItem,unit:item.mediaUnits[0],cache:result.cache}
+    if (opts.sectionId === FAVORITES_NODE || opts.sectionId.startsWith(FAVORITES_NODE + '|') || opts.sectionId.startsWith(FAVORITES_NODE + '#')) {
+      const config = normalizeGalConfig(item.config), node = { ...favoritesNode(saved,opts.sectionId), thumbMode: config.thumbMode, thumbCover: config.thumbCover, thumbHover: config.thumbHover, player: config.player }
+      return { type:'gal', item:publicItem, unit:mediaUnits[0], sections:[], section:{sectionId:node.id,title:node.title,index:0}, navigation:{prev:null,next:null}, sectionNavigation:{prev:null,next:null}, node, scene:null, resourceBase:resourceBase(itemId), favorites }
+    }
+    if(/(^|\|)s:/.test(opts.sectionId)||opts.sectionId.startsWith('x:'))return {...await buildReaderContent(item,unitId,opts), favorites}
+    const result=await browseCache.get(await browseRequest(item,unitId,opts))
+    return {...result.value,item:publicItem,unit:item.mediaUnits[0],cache:result.cache,favorites}
   }
 
   // ---------- 阅读 ----------
@@ -670,6 +687,8 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
     getItem,
     listUnits,
     getReaderContent,
+    getSceneFavorites,
+    saveSceneFavorites,
     refreshIndex,
     cacheStatus,
     listDiagnostics,
