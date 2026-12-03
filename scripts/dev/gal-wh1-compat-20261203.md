@@ -29,3 +29,11 @@ Add the verified transitional schema to the shared WAdv profiles, without game-I
 - Original KKC1/KKC3/DA2 regression still passes every exported scene:87/29/33 scripts,4647/1731/1707 steps,2433/930/771 voice references,1/3/2 native models. Existing schema,Spine atlas and graphic4.1/4.2 regressions pass.
 
 One original `mahou_B` atlas range is separately requested in collector3.57 for browser display proof. Its offset and size come from WH1's own Texture2D metadata. No runtime DLL parser, dependencies or downloads are added. Adapter remains `wadv::table`; game ID remains `wadv::WH1`.
+
+## Final display proof and publication
+
+Collection3.57 `gal-collect-20261203-050309-c0e59fbd-truenas_` supplied the indexed original mahou_B RGBA atlas, zlib-packed for transfer with both packed and unpacked SHA-256 verified. Production virtual resources → Spine4.2.40 → Chrome rendered the actual `m000_00` actor command:255188 visible pixels and222026 changed pixels between animated frames; all layers loaded, no page/resource errors. Evidence remains in `.cache/gal-wh1-20261203/WH1-actor.png`, `WH1-actor-later.png` and `browser-actor-results.json`. This verifies that original actor's display/animation, not exhaustive audiovisual parity for every scene.
+
+Additional original-data regressions: WH3 all35 scenes/3957 steps/4 interactions; KKC6 import/catalog/scene/PNG; neighboring WBC2 and straysheep1 import/resource paths all pass.
+
+Runtime commit `6623d3f`. [Build47111610119](https://github.com/lgithubl/copymanga-downloader/actions/runs/47111610119) succeeded; unified Release asset `copymanga-downloader-web-gal-download.tar.gz` updated2026-12-03T13:04:13Z. Update the application image; no new runtime dependencies and no original asset replacement required.
