@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.62"
+VERSION="3.63"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:advhd-audit$'
@@ -2272,6 +2272,10 @@ def advhd_metadata_sources(root):
 
 def advhd_audit_files(items,label):
     report={'game':label,'sourceReadOnly':True,'files':[],'archives':[],'inventory':[],'omitted':[],'importConfig':ADVHD_METADATA_CONFIGS.get(label,{})};used=0;samples=0
+    wanted={
+        'koakumanurse':{'st01a_l.pna','bg99am.png','ev03al.png','ev03am.png','man_0001.ogg','man_0224.ogg'},
+        'harameido':{'ce_1_m.pna','bg06a2.png','eva16a1_m.png','eva16a1_l.png','iyo_0436.ogg','tok_1116.ogg'},
+    }.get(label,set())
     def part(e,off,n,kind):
         nonlocal used
         if off<0 or n<0 or off+n>e.size or n>24*MB or used+n>64*MB:raise RuntimeError('AdvHD evidence bounds: '+e.rel)
@@ -2308,6 +2312,8 @@ def advhd_audit_files(items,label):
                 row['entries'].append({'name':name,'offset':off,'bytes':length})
             for entry in row['entries']:
                 name=entry['name'].lower();off=entry['offset'];length=entry['bytes']
+                if name in wanted and length<=24*MB and used+length<=62*MB:
+                    yield part(e,off,length,'complete-target-media')
                 if re.search(r'\.(ws2|lua|txt|ini|tbl|def|xml|json)$',name):
                     if length<=4*MB and used+length<=44*MB:yield part(e,off,length,'complete-script-entry')
                     else:report['omitted'].append({'source':e.rel,'entry':entry['name'],'reason':'script evidence cap'})
