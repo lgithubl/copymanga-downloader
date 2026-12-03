@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.56"
+VERSION="3.57"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:wh1-audit$'
@@ -2325,7 +2325,7 @@ def compat_audit_files(items,label):
                 value=part(e,row['offset'],row['bytes'],'unity-object');info['selected'].append({**row,'artifact':value[0]});yield value
     # Explicit one-texture-per-game proof ranges only; compress before upload.
     # These ranges are for local rendering verification, never runtime downloads.
-    visual_plan={'KKC1': [{'source': 'KKC1_Data/resources.assets.resS', 'offset': 437568, 'bytes': 16777216}], 'KKC3': [{'source': 'KKC3_Data/sharedassets0.assets.resS', 'offset': 10663488, 'bytes': 67108864}], 'DA2': [{'source': 'DA2_Data/sharedassets0.assets.resS', 'offset': 14699024, 'bytes': 51249152}]}
+    visual_plan={'WH1':[{'source':'WH1_Data/sharedassets0.assets.resS','offset':301598128,'bytes':59834368}],'KKC1': [{'source': 'KKC1_Data/resources.assets.resS', 'offset': 437568, 'bytes': 16777216}], 'KKC3': [{'source': 'KKC3_Data/sharedassets0.assets.resS', 'offset': 10663488, 'bytes': 67108864}], 'DA2': [{'source': 'DA2_Data/sharedassets0.assets.resS', 'offset': 14699024, 'bytes': 51249152}]}
     lookup={e.rel.replace('\\','/'):e for e in safe}
     for row in visual_plan.get(label,[]):
         e=lookup.get(row['source'])
