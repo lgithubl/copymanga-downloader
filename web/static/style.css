@@ -3566,7 +3566,8 @@ h2 {
 
 /* —— 合并页 —— */
 .merge-dump-status {
-  margin: 6px 0 10px;
+  font-size: 12px;
+  margin: 4px 0 0;
 }
 
 .merge-toolbar {

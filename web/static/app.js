@@ -112,6 +112,8 @@ const els = {
   mergeIndexHint: document.querySelector('#merge-index-hint'),
   mergeDumpRefresh: document.querySelector('#merge-dump-refresh'),
   mergeDumpStatus: document.querySelector('#merge-dump-status'),
+  mergeVndbRefresh: document.querySelector('#merge-vndb-refresh'),
+  mergeVndbStatus: document.querySelector('#merge-vndb-status'),
   seriesModal: document.querySelector('#series-modal'),
   seriesModalTitle: document.querySelector('#series-modal-title'),
   seriesModalList: document.querySelector('#series-modal-list'),
@@ -3272,15 +3274,46 @@ async function runMergeGroup(group) {
   return result
 }
 
+// VNDB dump：刷新是后台任务，跑着的时候每 2 秒轮询一次进度
+let vndbDumpPollTimer = null
+function vndbDumpStatusText(d) {
+  const job = d.job
+  if (job?.status === 'running') {
+    const progress = job.total ? `${(job.bytes / 1048576).toFixed(0)} / ${(job.total / 1048576).toFixed(0)} MB` : job.bytes ? `${(job.bytes / 1048576).toFixed(0)} MB` : ''
+    return `VNDB dump：${job.message}${progress ? ` · ${progress}` : ''}`
+  }
+  const head = d.exists
+    ? `VNDB dump：${d.vns || '?'} 部作品 · ${d.titles || '?'} 个标题 · ${(d.size / 1048576).toFixed(1)} MB · ${d.source || ''} · 生成于 ${String(d.builtAt || d.mtime).slice(0, 19).replace('T', ' ')}`
+    : `VNDB dump 还没下载（目录 ${d.dir}）`
+  if (job?.status === 'failed') return `${head} · 上次刷新失败：${job.message}`
+  if (job?.status === 'done') return `${head} · ${job.message}`
+  return head
+}
+
+async function refreshVndbDumpStatus() {
+  if (!els.mergeVndbStatus) return
+  clearTimeout(vndbDumpPollTimer)
+  try {
+    const d = await api('/api/vndb/dump')
+    els.mergeVndbStatus.textContent = vndbDumpStatusText(d)
+    const running = d.job?.status === 'running'
+    if (els.mergeVndbRefresh) els.mergeVndbRefresh.disabled = running
+    if (running) vndbDumpPollTimer = setTimeout(() => refreshVndbDumpStatus().catch(() => {}), 2000)
+  } catch (error) {
+    els.mergeVndbStatus.textContent = `VNDB dump 状态读取失败：${error.message}`
+  }
+}
+
 async function refreshAnidbDumpStatus() {
+  refreshVndbDumpStatus().catch(() => {})
   if (!els.mergeDumpStatus) return
   try {
     const d = await api('/api/anidb/dump')
     els.mergeDumpStatus.textContent = d.exists
-      ? `dump：${d.animeCount || '?'} 部 · ${(d.size / 1048576).toFixed(1)} MB · 更新于 ${String(d.mtime).slice(0, 19).replace('T', ' ')}`
-      : `dump 还没下载（目录 ${d.dir}）`
+      ? `AniDB dump：${d.animeCount || '?'} 部 · ${(d.size / 1048576).toFixed(1)} MB · 更新于 ${String(d.mtime).slice(0, 19).replace('T', ' ')}`
+      : `AniDB dump 还没下载（目录 ${d.dir}）`
   } catch (error) {
-    els.mergeDumpStatus.textContent = `dump 状态读取失败：${error.message}`
+    els.mergeDumpStatus.textContent = `AniDB dump 状态读取失败：${error.message}`
   }
 }
 
@@ -8411,6 +8444,15 @@ els.mergeLimit?.addEventListener('change', () => {
   mergePage = 1
   resetMergePosition()
   loadMergeCandidates().catch(() => {})
+})
+els.mergeVndbRefresh?.addEventListener('click', async () => {
+  els.mergeVndbRefresh.disabled = true
+  try {
+    await api('/api/vndb/dump/refresh', { method: 'POST', body: '{}' })
+  } catch (error) {
+    els.mergeVndbStatus.textContent = `刷新失败：${error.message}`
+  }
+  refreshVndbDumpStatus().catch(() => {})
 })
 els.mergeDumpRefresh?.addEventListener('click', async () => {
   const button = els.mergeDumpRefresh

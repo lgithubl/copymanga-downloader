@@ -1,0 +1,267 @@
+// VNDB 标签（vndb-v1）：用本地 VNDB dump 索引按标题匹配作品，再按配置生成标签。
+//
+// 流程：
+//   1. 匹配：条目标题按 match.titleRewrite 清洗后，到服务端的本地索引里找（ctx.services.vndb.match）。
+//      索引里的标题包括各语言标题、别名、发行版标题；比较前两边都会做同样的规范化（NFKC、小写、去掉空白和标点）。
+//      只认唯一结果：0 个 = 失败，多个 = 多个候选（日志里列出），都不写作品数据。
+//   2. 结果标签：编号（VNDB: v20431）+ 匹配状态（VNDB匹配: 成功 / 失败 / 多个候选），可选写作品键 vndb:v20431。
+//   3. 作品数据：source = dump（默认）直接用本地索引；api = 调 VNDB API（和网站完全一致，带限流和缓存）；
+//      auto = 优先 dump，dump 里没有这部作品时再调 API。
+//   4. 按 fields（社团 / 发售日期 / 时长 / 评分 / 声优 / 声优角色 / 原语言）和 tags（VNDB 标签白名单映射）生成标签。
+//      人名、公司名有原文（日文）就用原文，没有用英文 / 罗马音。
+//
+// dump 由「合并」页的「刷新 VNDB dump」按钮下载并生成索引（服务端 web/library/vndb-dump.mjs）。
+// 标签按 dump 里的原始投票汇总，和网站基本一致（评分可能差 0.01～0.06，阈值附近极少数标签取舍会不同）；
+// 要和网站完全一致就把 source 设成 api。
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+
+const API_FIELDS = [
+  'title', 'alttitle', 'olang', 'released', 'length_minutes', 'rating', 'votecount',
+  'developers{name,original}',
+  'tags{id,name,category,rating,spoiler,lie}',
+  'va{staff{name,original},character{name,original,vns{id,role}}}',
+].join(',')
+
+// —— 限流：同一个服务进程里所有任务共用（模块可能因为脚本更新被重新载入，所以挂在 globalThis 上）——
+const limiter = (globalThis.__vndbApiLimiter ||= { last: 0, recent: [] })
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function waitForSlot(api) {
+  for (;;) {
+    const now = Date.now()
+    limiter.recent = limiter.recent.filter((t) => now - t < 300000)
+    const gap = api.minIntervalMs + Math.random() * api.jitterMs - (now - limiter.last)
+    if (limiter.recent.length >= api.maxPer5Min) { await sleep(Math.max(1000, limiter.recent[0] + 300000 - now)); continue }
+    if (gap > 0) { await sleep(gap); continue }
+    limiter.last = Date.now()
+    limiter.recent.push(limiter.last)
+    return
+  }
+}
+
+async function fetchVnFromApi(vid, api, cacheDir, logs) {
+  const file = path.join(cacheDir, 'api', `${vid}.json`)
+  try {
+    const cached = JSON.parse(await readFile(file, 'utf8'))
+    if (Date.now() - Date.parse(cached.fetchedAt) < api.cacheDays * 86400000) return cached.data
+  } catch { /* 没缓存 */ }
+  const body = JSON.stringify({ filters: ['id', '=', vid], fields: API_FIELDS, results: 1 })
+  for (let attempt = 1; ; attempt++) {
+    await waitForSlot(api)
+    let res
+    try {
+      res = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/vn`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(api.timeoutMs) })
+    } catch (error) {
+      if (attempt >= api.retries) throw new Error(`VNDB API 请求失败：${error.message}`)
+      await sleep(5000 * attempt)
+      continue
+    }
+    if (res.status === 429) {
+      // 被限流：按 Retry-After 等，没有就逐次加长
+      const retryAfter = Number(res.headers.get('retry-after'))
+      const wait = (Number.isFinite(retryAfter) && res.headers.get('retry-after') !== null ? retryAfter : 60 * attempt) * 1000
+      logs.push(`VNDB API 限流（429），等 ${Math.round(wait / 1000)} 秒再试`)
+      if (attempt >= api.retries) throw new Error('VNDB API 一直被限流，稍后再跑（或调大 api.minIntervalMs / 调小 api.maxPer5Min）')
+      await sleep(wait)
+      continue
+    }
+    if (!res.ok) throw new Error(`VNDB API 返回 ${res.status}：${(await res.text().catch(() => '')).slice(0, 200)}`)
+    const data = (await res.json()).results?.[0] || null
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, JSON.stringify({ fetchedAt: new Date().toISOString(), data }))
+    return data
+  }
+}
+
+// —— 两种来源统一成一个形状 ——
+// { title, olang, released: 'YYYY-MM-DD' | 'YYYY-MM' | 'YYYY' | '', lengthMinutes, rating(10～100), developers: [名称], voices: [{ voice, char, role }], tags: [{ id, name, cat, rating, spoiler, lie }] }
+function releasedFromInt(value) {
+  const n = Number(value) || 0
+  const year = Math.floor(n / 10000)
+  const month = Math.floor(n / 100) % 100
+  const day = n % 100
+  if (!year || year >= 9999) return ''
+  if (month < 1 || month > 12) return String(year)
+  if (day < 1 || day > 31) return `${year}-${String(month).padStart(2, '0')}`
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+function fromDump(d, tagDefs, roles) {
+  return {
+    title: d.m || '',
+    olang: d.o || '',
+    released: releasedFromInt(d.d),
+    lengthMinutes: d.l || 0,
+    rating: d.r ? d.r / 10 : 0,
+    developers: (d.dev || []).map(([name, latin]) => name || latin).filter(Boolean),
+    voices: (d.va || []).map(([voice, voiceLatin, char, charLatin, rank]) => ({ voice: voice || voiceLatin, char: char || charLatin, role: roles[rank] || 'appears' })),
+    tags: (d.tg || []).map(([num, rating, spoiler, lie]) => {
+      const id = `g${num}`
+      const def = tagDefs[id] || [id, '']
+      return { id, name: def[0], cat: def[1], rating: rating / 100, spoiler, lie: Boolean(lie) }
+    }),
+  }
+}
+
+function fromApi(vid, r) {
+  const released = /^\d{4}(-\d{2}){0,2}$/.test(String(r.released || '')) ? r.released : ''
+  return {
+    title: r.alttitle || r.title || '',
+    olang: r.olang || '',
+    released,
+    lengthMinutes: r.length_minutes || 0,
+    rating: r.rating || 0,
+    developers: (r.developers || []).map((d) => d.original || d.name).filter(Boolean),
+    voices: (r.va || []).map((va) => ({
+      voice: va.staff?.original || va.staff?.name || '',
+      char: va.character?.original || va.character?.name || '',
+      role: (va.character?.vns || []).find((entry) => entry.id === vid)?.role || 'appears',
+    })),
+    tags: (r.tags || []).map((t) => ({ id: t.id, name: t.name, cat: t.category, rating: t.rating, spoiler: t.spoiler, lie: Boolean(t.lie) })),
+  }
+}
+
+function bucket(value, buckets) {
+  if (!(value > 0) || !Array.isArray(buckets)) return ''
+  for (const entry of buckets) {
+    if (!Array.isArray(entry)) continue
+    const [limit, label] = entry
+    if (limit === null || limit === undefined || value < Number(limit)) return String(label ?? '')
+  }
+  return ''
+}
+
+function applyRewrite(title, rules, logs) {
+  let out = String(title || '')
+  for (const rule of Array.isArray(rules) ? rules : []) {
+    try {
+      out = out.replace(new RegExp(String(rule.pattern), String(rule.flags ?? 'g')), String(rule.replace ?? ''))
+    } catch (error) {
+      logs.push(`titleRewrite 里的正则无效，忽略：${rule?.pattern}（${error.message}）`)
+    }
+  }
+  return out.trim()
+}
+
+const tagOf = (prefix, value) => `${prefix}: ${value}`
+
+export async function generateTags(ctx) {
+  const o = ctx.script?.options || {}
+  const match = o.match || {}
+  const result = o.result || {}
+  const fields = o.fields || {}
+  const tagCfg = o.tags || {}
+  const api = {
+    baseUrl: String(o.api?.baseUrl || 'https://api.vndb.org/kana'),
+    minIntervalMs: Math.max(200, Number(o.api?.minIntervalMs ?? 1500)),
+    jitterMs: Math.max(0, Number(o.api?.jitterMs ?? 500)),
+    maxPer5Min: Math.min(200, Math.max(1, Number(o.api?.maxPer5Min ?? 150))),
+    timeoutMs: Math.max(1000, Number(o.api?.timeoutMs ?? 15000)),
+    cacheDays: Math.max(0, Number(o.api?.cacheDays ?? 30)),
+    retries: Math.max(1, Number(o.api?.retries ?? 3)),
+  }
+  const source = ['dump', 'api', 'auto'].includes(o.source) ? o.source : 'dump'
+  const vndb = ctx.services?.vndb
+  if (!vndb) throw new Error('服务端没有提供 VNDB 索引（版本太旧？）')
+  const logs = []
+  const item = ctx.item || {}
+  const fullRun = !Array.isArray(ctx.selectedUnitIds) || !ctx.selectedUnitIds.length
+  if (!fullRun) return { itemTags: [], logs: ['选中了部分章节：本脚本只在合集维度产出，本次不写'], details: {} }
+
+  const idPrefix = String(result.idTag || 'VNDB')
+  const statusPrefix = String(result.statusTag || 'VNDB匹配')
+  const statusText = { ok: '成功', none: '失败', multiple: '多个候选', ...(result.statusText || {}) }
+  const exclusive = [idPrefix, statusPrefix]
+
+  // —— 1. 匹配 ——
+  const raw = String(item.title || '').trim()
+  const cleaned = applyRewrite(raw, match.titleRewrite, logs)
+  const tried = [...new Set([cleaned, raw].filter(Boolean))]
+  const vids = tried.length ? await vndb.match(tried) : []
+  logs.push(`匹配标题：${tried.map((t) => `「${t}」`).join(' / ') || '（空）'}`)
+  if (vids.length !== 1) {
+    const status = vids.length ? 'multiple' : 'none'
+    if (vids.length) {
+      const names = []
+      for (const vid of vids.slice(0, 10)) names.push(`${vid} ${(await vndb.details(vid))?.m || ''}`)
+      logs.push(`对应多部作品，不采用：${names.join('；')}${vids.length > 10 ? ` 等 ${vids.length} 部` : ''}`)
+    } else logs.push('本地 VNDB 索引里没有这个标题')
+    return { itemTags: [tagOf(statusPrefix, statusText[status])], exclusiveTagGroups: exclusive, logs, details: { status, candidates: vids.slice(0, 20) } }
+  }
+  const vid = vids[0]
+  const itemTags = [tagOf(idPrefix, vid), tagOf(statusPrefix, statusText.ok)]
+  let itemPatch
+  const wantKey = `vndb:${vid}`
+  if (result.workKey !== false && item.workKey !== wantKey) {
+    if (!item.workKey || String(item.workKey).startsWith('vndb:') || result.overwriteWorkKey === true) itemPatch = { workKey: wantKey }
+    else logs.push(`已有作品键 ${item.workKey}，不覆盖（要覆盖设 result.overwriteWorkKey: true）`)
+  }
+
+  // —— 2. 作品数据 ——
+  let data = null
+  let from = ''
+  if (source !== 'api') {
+    const d = await vndb.details(vid)
+    if (d) { data = fromDump(d, await vndb.tags(), vndb.roles); from = 'dump' }
+  }
+  if (!data && source !== 'dump') {
+    const r = await fetchVnFromApi(vid, api, path.join(ctx.cacheDir || '', ''), logs)
+    if (r) { data = fromApi(vid, r); from = 'api' }
+  }
+  logs.push(`匹配到 ${vid}「${data?.title || ''}」，数据来自 ${from || '（没有）'}`)
+  if (!data) return { itemTags, exclusiveTagGroups: exclusive, ...(itemPatch ? { itemPatch } : {}), logs, details: { status: 'ok', vid } }
+
+  // —— 3. 基本信息 ——
+  const field = (name) => (fields[name] && typeof fields[name] === 'object' && fields[name].tag ? fields[name] : null)
+  const add = (prefix, value, isExclusive = false) => {
+    if (!value) return
+    itemTags.push(tagOf(prefix, value))
+    if (isExclusive && !exclusive.includes(prefix)) exclusive.push(prefix)
+  }
+  if (field('developer')) for (const name of data.developers) add(fields.developer.tag, name)
+  if (field('released')) add(fields.released.tag, data.released, true)
+  if (field('length')) add(fields.length.tag, bucket(data.lengthMinutes, fields.length.buckets), true)
+  if (field('rating')) add(fields.rating.tag, bucket(data.rating, fields.rating.buckets), true)
+  if (field('olang')) add(fields.olang.tag, data.olang, true)
+  const pickVoices = (cfg) => {
+    const roles = Array.isArray(cfg.roles) && cfg.roles.length ? cfg.roles : ['main', 'primary']
+    const max = Math.max(0, Number(cfg.max ?? 10))
+    const list = data.voices.filter((v) => v.voice && roles.includes(v.role))
+    // 主角排前面，max 截断时先留主要角色
+    list.sort((a, b) => roles.indexOf(a.role) - roles.indexOf(b.role))
+    return max ? list.slice(0, max) : list
+  }
+  if (field('voice')) for (const v of new Map(pickVoices(fields.voice).map((v) => [v.voice, v])).values()) add(fields.voice.tag, v.voice)
+  if (field('voiceByChar')) {
+    const format = String(fields.voiceByChar.format || '{voice}＃{char}')
+    for (const v of pickVoices(fields.voiceByChar)) if (v.char) add(fields.voiceByChar.tag, format.replace('{voice}', v.voice).replace('{char}', v.char))
+  }
+
+  // —— 4. VNDB 标签按白名单映射 ——
+  const minRating = Number(tagCfg.minRating ?? 2)
+  const maxSpoiler = Number(tagCfg.maxSpoiler ?? 0)
+  const categories = Array.isArray(tagCfg.categories) ? tagCfg.categories : ['cont', 'ero']
+  const map = tagCfg.map && typeof tagCfg.map === 'object' ? tagCfg.map : {}
+  const mapLower = new Map(Object.entries(map).map(([key, value]) => [key.toLowerCase(), value]))
+  const prefix = String(tagCfg.prefix || '')
+  const keepUnmapped = tagCfg.unmapped === 'keep'
+  let mapped = 0
+  for (const t of data.tags) {
+    if (t.lie || t.rating < minRating || t.spoiler > maxSpoiler || !categories.includes(t.cat)) continue
+    const target = map[t.id] ?? mapLower.get(String(t.name).toLowerCase()) ?? (keepUnmapped ? t.name : null)
+    if (!target) continue
+    itemTags.push(prefix ? tagOf(prefix, target) : String(target))
+    mapped++
+  }
+  logs.push(`VNDB 标签 ${data.tags.length} 个，按白名单生成 ${mapped} 个`)
+
+  const seen = new Set()
+  const unique = itemTags.filter((tag) => { const key = tag.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true })
+  if (o.dryRun === true) {
+    logs.push(`[dryRun] 会产出 ${unique.length} 个标签：${unique.join('、')}${itemPatch ? `；作品键 ${itemPatch.workKey}` : ''}`)
+    return { itemTags: [], logs, details: { status: 'ok', vid, dryRun: true } }
+  }
+  return { itemTags: unique, exclusiveTagGroups: exclusive, ...(itemPatch ? { itemPatch } : {}), logs, details: { status: 'ok', vid, source: from, tags: unique.length } }
+}

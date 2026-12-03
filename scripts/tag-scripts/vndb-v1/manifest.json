@@ -1,0 +1,64 @@
+{
+  "id": "vndb-v1",
+  "name": "VNDB 标签 v1",
+  "version": "1.0.0",
+  "description": "用本地 VNDB dump 索引按标题匹配作品（先到「合并」页点「刷新 VNDB dump」），生成编号标签（VNDB: v20431）、匹配状态标签（VNDB匹配: 成功 / 失败 / 多个候选），可选写作品键 vndb:v20431；再按配置生成社团、发售日期、时长、评分、声优、声优＃角色、原语言，以及按白名单映射的 VNDB 标签（默认白名单为空 = 不生成 VNDB 标签）。数据默认来自本地 dump（source: dump），设 api 则调 VNDB API（限流和缓存可配置）。人名、公司名有原文（日文）就用原文。默认只对 Gal 条目启用。",
+  "scope": ["item"],
+  "libraryTypes": [],
+  "exclusiveTagGroups": [],
+  "defaultEnabled": false,
+  "main": "main.js",
+  "options": {
+    "match": {
+      "titleRewrite": [
+        { "pattern": "\\[[^\\]]*\\]", "flags": "g", "replace": " " },
+        { "pattern": "【[^】]*】", "flags": "g", "replace": " " },
+        { "pattern": "\\([^)]*\\)", "flags": "g", "replace": " " },
+        { "pattern": "（[^）]*）", "flags": "g", "replace": " " },
+        { "pattern": "[_]+", "flags": "g", "replace": " " },
+        { "pattern": "\\s+", "flags": "g", "replace": " " }
+      ]
+    },
+    "result": {
+      "idTag": "VNDB",
+      "statusTag": "VNDB匹配",
+      "statusText": { "ok": "成功", "none": "失败", "multiple": "多个候选" },
+      "workKey": true,
+      "overwriteWorkKey": false
+    },
+    "source": "dump",
+    "api": {
+      "baseUrl": "https://api.vndb.org/kana",
+      "minIntervalMs": 1500,
+      "jitterMs": 500,
+      "maxPer5Min": 150,
+      "timeoutMs": 15000,
+      "cacheDays": 30,
+      "retries": 3
+    },
+    "fields": {
+      "developer": { "tag": "社团" },
+      "released": { "tag": "发售日期" },
+      "length": { "tag": "时长", "buckets": [[600, "短"], [1800, "中"], [3000, "长"], [null, "超长"]] },
+      "rating": { "tag": "VNDB评分", "buckets": [[60, "60-"], [70, "60+"], [80, "70+"], [null, "80+"]] },
+      "voice": { "tag": "声优", "roles": ["main", "primary"], "max": 10 },
+      "voiceByChar": { "tag": "声优角色", "format": "{voice}＃{char}", "roles": ["main", "primary"], "max": 10 },
+      "olang": null
+    },
+    "tags": {
+      "minRating": 2.0,
+      "maxSpoiler": 0,
+      "categories": ["cont", "ero"],
+      "prefix": "",
+      "map": {},
+      "unmapped": "drop"
+    },
+    "byType": {
+      "media": { "scriptEnabled": false },
+      "archive": { "scriptEnabled": false },
+      "epub": { "scriptEnabled": false }
+    },
+    "dryRun": false,
+    "scriptTimeoutMs": 600000
+  }
+}

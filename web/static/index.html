@@ -399,14 +399,17 @@
               <div>
                 <h2>条目合并</h2>
                 <div class="muted">共享同一个作品键（workKey）且有 2 个以上条目的分组。没有拆分功能，合错了只能靠脚本改 workKey 重来。源条目的文件和缩略图不删，整个搬到 <code>cache/library-trash/</code> 等你人工清理；但标题、tag、单元标注这些元数据不保留。点分组标题可以展开成员卡片，先看清内容再决定合不合。</div>
+                <!-- 状态放在吸顶的标题栏里：原来放在标题栏下面，第一行会被吸顶的标题栏盖住 -->
+                <div id="merge-dump-status" class="muted merge-dump-status">AniDB dump 状态未读取</div>
+                <div id="merge-vndb-status" class="muted merge-dump-status">VNDB dump 状态未读取</div>
               </div>
               <div class="chapter-actions">
                 <button id="merge-dump-refresh" class="secondary" title="下载/刷新 AniDB 标题 dump。服务端没更新时返回 304，不会重复下载">刷新 AniDB dump</button>
+                <button id="merge-vndb-refresh" class="secondary" title="下载 VNDB 整库 dump（约 190MB，每天更新）并生成本地索引，给 VNDB 标签脚本（vndb-v1）匹配作品用。已经是最新的就不重新下载">刷新 VNDB dump</button>
                 <button id="merge-refresh" class="secondary" title="重建媒体库索引，再读候选。脚本写完 workKey 之后必须点这个才看得到新分组">重建索引并刷新</button>
                 <button id="merge-run-page">合并当前页全部</button>
               </div>
             </div>
-            <div id="merge-dump-status" class="muted merge-dump-status">dump 状态未读取</div>
             <div id="merge-index-hint" class="merge-index-hint" hidden></div>
             <div class="tag-script-bar">
               <div id="merge-tag-scripts" class="tag-script-list muted">暂无元数据脚本</div>

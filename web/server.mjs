@@ -21,6 +21,8 @@ import { hasGeneratedPreview } from './library/index-flags.mjs'
 import { bulkSetItemTags, initTagStore, listTags, normalizeTagName, parseTags, setItemTags, setUnitTags, syncItemTagIndex } from './library/tag-store.mjs'
 import { callGsvTtsBatched } from './library/epub-tts.mjs'
 import { padWavSilence } from './library/wav-pad.mjs'
+import { createVndbIndexReader, readVndbDumpStatus } from './library/vndb-dump.mjs'
+import { fork } from 'node:child_process'
 import { deepMerge, optionsFingerprint, resolveScriptOptions, scriptAppliesToType } from './library/script-options.mjs'
 import { createGalTranslator } from './library/gal-translate.mjs'
 import { cleanGalTtsRules, createGalTts } from './library/gal-tts.mjs'
@@ -521,6 +523,9 @@ function defaultConfig() {
     // 刷新接口往这里写。脚本自己的 dumpDir 必须和这里一致（脚本不读全局配置）。
     anidbDumpDir: path.join(DATA_DIR, 'cache', 'anidb'),
     anidbDumpUrl: 'https://anidb.net/api/anime-titles.xml.gz',
+    // VNDB 整库 dump（每天更新，约 190MB）：只在「合并」页手动刷新时下载，抽成本地索引（标题表 / 作品详情 / 标签定义）给 vndb-v1 脚本用
+    vndbDumpDir: path.join(DATA_DIR, 'cache', 'vndb'),
+    vndbDumpUrl: 'https://dl.vndb.org/dump/vndb-db-latest.tar.zst',
     mediaTagDisplayKeys: ['DL标题:', 'DL社团:', 'DL声优:', 'DL标签:', '字幕v1:'],
     apiDomainMode: 'Default',
     customApiDomain: DEFAULT_API_DOMAIN,
@@ -636,6 +641,8 @@ function normalizeConfig(value) {
     threadPoolSize: clampThreadPoolSize(value?.threadPoolSize, defaults.threadPoolSize),
     anidbDumpDir: String(value?.anidbDumpDir || defaults.anidbDumpDir).trim() || defaults.anidbDumpDir,
     anidbDumpUrl: String(value?.anidbDumpUrl || defaults.anidbDumpUrl).trim() || defaults.anidbDumpUrl,
+    vndbDumpDir: String(value?.vndbDumpDir || defaults.vndbDumpDir).trim() || defaults.vndbDumpDir,
+    vndbDumpUrl: String(value?.vndbDumpUrl || defaults.vndbDumpUrl).trim() || defaults.vndbDumpUrl,
     mediaTagDisplayKeys: normalizeStringList(value?.mediaTagDisplayKeys, defaults.mediaTagDisplayKeys),
     apiDomainMode,
     customApiDomain: String(value?.customApiDomain || value?.apiDomain || defaults.customApiDomain).trim() || defaults.customApiDomain,
@@ -3232,6 +3239,46 @@ async function refreshAnidbDump() {
   return { ...(await readAnidbDumpStatus()), changed: true, message: `已更新，${animeCount} 部` }
 }
 
+// —— VNDB dump ——
+// 刷新在子进程里跑（下载 + 解压 + 汇总峰值近 1GB，跑完进程退出、内存全部释放），这里只记任务状态给页面轮询
+const vndbIndex = createVndbIndexReader(() => config.vndbDumpDir)
+let vndbDumpJob = null   // { status: running|done|failed, phase, bytes, total, message, startedAt, finishedAt }
+
+async function readVndbDumpState() {
+  return { ...(await readVndbDumpStatus(config.vndbDumpDir, config.vndbDumpUrl)), job: vndbDumpJob }
+}
+
+function startVndbDumpRefresh({ force = false } = {}) {
+  if (vndbDumpJob?.status === 'running') return vndbDumpJob
+  vndbDumpJob = { status: 'running', phase: 'start', bytes: 0, total: 0, message: '准备下载', startedAt: new Date().toISOString(), finishedAt: '' }
+  const job = vndbDumpJob
+  // execArgv 显式给：不继承父进程的启动参数（比如 --input-type 会让子进程直接起不来）；堆上限 768MB，实测需要 500～700MB
+  const child = fork(fileURLToPath(new URL('./library/vndb-dump-worker.mjs', import.meta.url)), [config.vndbDumpDir, config.vndbDumpUrl, force ? '1' : '0'], { execArgv: ['--max-old-space-size=768'] })
+  let settled = false
+  child.on('message', (message) => {
+    if (message?.type === 'progress') {
+      Object.assign(job, { phase: message.phase, bytes: message.bytes || 0, total: message.total || 0 })
+      job.message = message.phase === 'download' ? '下载并解析中' : message.phase === 'build' ? '生成索引中' : '连接中'
+    } else if (message?.type === 'done') {
+      settled = true
+      Object.assign(job, { status: 'done', message: message.result?.message || '完成', finishedAt: new Date().toISOString() })
+    } else if (message?.type === 'error') {
+      settled = true
+      Object.assign(job, { status: 'failed', message: message.message || '失败', finishedAt: new Date().toISOString() })
+    }
+  })
+  child.on('exit', (code, signal) => {
+    if (settled) return
+    Object.assign(job, { status: 'failed', message: `刷新进程意外退出（code ${code}${signal ? `，${signal}` : ''}；内存不够？）`, finishedAt: new Date().toISOString() })
+  })
+  child.on('error', (error) => {
+    if (settled) return
+    settled = true
+    Object.assign(job, { status: 'failed', message: `启动刷新进程失败：${error.message}`, finishedAt: new Date().toISOString() })
+  })
+  return job
+}
+
 function buildWorkGroups(items) {
   const groups = new Map()
   for (const item of items) {
@@ -4749,6 +4796,8 @@ async function executeTagScript(script, { type, item, units, selectedUnitIds = [
     services: {
       epubTts: epubTtsScriptServices({ type, itemId: item?.itemId }),
       archiveGallery: type === ARCHIVE_TYPE ? archiveGalleryScriptServices(item?.itemId) : null,
+      // VNDB 本地索引：match(标题数组) → 作品编号数组；details(编号) → 作品详情；tags() → 标签定义；meta() → 索引信息
+      vndb: vndbIndex,
     },
     config,
   }
@@ -5298,6 +5347,15 @@ async function route(req, res) {
     }
     // AniDB dump 刷新。服务端的 dump 是静态文件、带 etag 和 last-modified
     // （实测过），所以用条件请求：没变就 304 零字节，不会白下 1.8MB。
+    // VNDB dump：刷新是后台任务（下载约 190MB），页面轮询 GET 看进度
+    if (pathname === '/api/vndb/dump' && req.method === 'GET') {
+      return json(res, 200, await readVndbDumpState())
+    }
+    if (pathname === '/api/vndb/dump/refresh' && req.method === 'POST') {
+      const body = await readJson(req).catch(() => ({}))
+      startVndbDumpRefresh({ force: body?.force === true })
+      return json(res, 202, await readVndbDumpState())
+    }
     if (pathname === '/api/anidb/dump' && req.method === 'GET') {
       return json(res, 200, await readAnidbDumpStatus())
     }

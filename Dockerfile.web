@@ -34,6 +34,8 @@ COPY scripts/tag-scripts/gal-download/fsb5.mjs ./scripts/tag-scripts/gal-downloa
 COPY scripts/tag-scripts/gal-download/vendor/vorbis-headers.bin.gz ./scripts/tag-scripts/gal-download/vendor/vorbis-headers.bin.gz
 # Fail during build if the production tree misses a server import.
 RUN node --input-type=module -e "await import('./web/library/types/gal.mjs')"
+# VNDB dump 是 zstd 压缩的，解压用 Node 自带的 zlib.createZstdDecompress（Node 22.15+）：版本不够就在构建时失败
+RUN node -e "if (typeof require('node:zlib').createZstdDecompress !== 'function') { console.error('Node ' + process.version + ' 没有 zstd 解压（需要 22.15+），VNDB dump 刷新用不了'); process.exit(1) }"
 # Every registered playback adapter must be selectable in the import preset UI.
 RUN node --input-type=module -e "import assert from 'node:assert/strict'; import {GAL_PRESETS} from './web/static/gal-import-presets.js'; import {galAdapterIds} from './web/library/gal/adapters/index.mjs'; for (const p of Object.values(GAL_PRESETS)) { assert.ok(p.label && p.game?.id && p.adapters?.length); } assert.deepEqual([...new Set(Object.values(GAL_PRESETS).flatMap(p => p.adapters))].sort(), galAdapterIds().sort());"
 
