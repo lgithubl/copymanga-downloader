@@ -2,7 +2,7 @@
 // WillPlus AdvHD 自测（不需要浏览器）：ws2 解码、ARC / PNA 读取、容器展开（config.containers）、advhd::ws2 适配器、
 // 引擎家族（game.id = advhd::<游戏>）的布局 / 浏览 / 取资源。全部用合成数据（scripts/dev/make-advhd-fixture.mjs），不含任何真实游戏资源。
 //   node scripts/dev/gal-advhd-selftest.mjs
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, stat, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { deflateSync, inflateSync } from 'node:zlib'
@@ -30,7 +30,7 @@ const J = (v) => JSON.stringify(v)
 const work = await mkdtemp(path.join(os.tmpdir(), 'gal-advhd-'))
 const exists = (p) => stat(p).then(() => true, () => false)
 const list = async (dir) => { try { return (await readdir(dir)).sort() } catch { return [] } }
-const decodeText = (buffer, arc = 'Rio1', name = 'x') => SCRIPT_DECODERS['advhd-ws2'].decode(buffer, { arc, name })
+const decodeText = (buffer, arc = 'Rio1', name = 'x') => SCRIPT_DECODERS['advhd-ws2'].decode(buffer, { arc, name, encoding: 'utf-16le' })
 const FAMILY_CONTAINERS = { enabled: true, dir: 'arc', scan: ['.'], scriptDecoder: 'advhd-ws2', scriptExt: 'advhd', mode: 'files', rules: [{ match: '^(?:Script\\d*|DX11Effect|Model)\\.arc$', skip: true }, { match: '^Rio\\.arc$', kinds: ['script'], include: ['^CG_PAGE\\.ws2$'], gallery: { functions: ['openCgBrowser'], pageFlags: [105], minCalls: 20, group: '_\\d+$' } }, { match: '\\.arc$' }] }
 const cfgWith = (containers, extra = {}) => normalizeGalConfig({ scriptRoots: [{ id: 'story', dir: 'arc/script', label: '剧情' }], resourceRoots: ['arc/res'], scriptExtensions: ['advhd'], containers, limits: { sampleFiles: 20000, sampleBytes: 262144 }, ...extra })
 
@@ -519,5 +519,7 @@ const textOf = (scene) => scene.steps.flatMap((s) => s.commands).filter((c) => c
 }
 
 console.log(`\n${pass} passed, ${fail} failed`)
-await rm(work, { recursive: true, force: true })
+const archiveRoot = path.resolve('.cache/gal-advhd-test-archive')
+await mkdir(archiveRoot, { recursive: true })
+await rename(work, path.join(archiveRoot, Date.now() + '-' + path.basename(work)))
 process.exit(fail ? 1 : 0)

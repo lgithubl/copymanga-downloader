@@ -1,7 +1,7 @@
-// WillPlus ADVPlayerHD 的 .ws2 脚本解码（引擎 2.1.0.0）。
+// WillPlus ADVPlayerHD .ws2：UTF-16LE 与旧版 ANSI/Shift-JIS 字符串；参数表及二进制偏移不变。
 //   · 文件逐字节循环右移 2 位（ROR 2；exe 里是 OpenMP 并行的 ror 循环，FUN_140324e60）解开后是「1 字节 opcode + 操作数」的指令流，文件最后 8 字节是尾巴（两个 u32）
 //   · **操作数布局来自 exe 本身**：解释器主循环（FUN_14008ce80）读一个 opcode，用 PTR_DAT_1403ea420[opcode] 这张「操作数类型表」读操作数，再调 LegacyGame+0x1bb0+opcode*8 处注册的处理函数（FUN_140061fb0 里注册，161 个）。
-//     类型码：00 = u8、01 = u16、04 = u32、05 = f32、06 08 = 名字字符串、0a 08 = 文件名字符串、09 08 = 字符串、07 X = 数组（先一个 u8 个数，再 X 型元素）；字符串 = UTF-16LE + 00 00；全部小端
+//     类型码：00 = u8、01 = u16、04 = u32、05 = f32、06 08 = 名字字符串、0a 08 = 文件名字符串、09 08 = 字符串、07 X = 数组（先一个 u8 个数，再 X 型元素）；字符串随引擎版本为 UTF-16LE + 00 00 或单字节编码 + 00；数值全部小端
 //     （06 / 0a 型字符串以 @ 开头 = 脚本变量引用，运行时替换，见 FUN_140127fb0）。下面的 OPCODE_LAYOUTS 就是从 exe 里导出来的整张表（254 项里有布局的 <built-in function len> 项）。
 //   · 比社区工具（DarthFly/advhd_ws2_tools，针对 2.11）准：社区表里 SetBackground 少 2 个字节、Condition 的变长是猜的——以前的解码器把 SetBackground 后面的 (1, 1) 当成了一条假的 Condition(kind 1)。用这张表 LPSL 的 201 个脚本全部正好读到 FF（FileEnd）+ 8 字节尾巴，没有一个例外。
 //   · ShowChoice（0x0f）表里只有选项个数，选项本身由处理函数读：{u16 id, 文字, 3 个 u8, 跳转类型 u8 (6 = u32 偏移 / 7 = 脚本名)}
@@ -9,19 +9,20 @@
 export const ror2 = (buffer) => { const out = Buffer.allocUnsafe(buffer.length); for (let i = 0; i < buffer.length; i++) { const x = buffer[i]; out[i] = ((x >> 2) | ((x & 3) << 6)) & 0xff } return out }
 
 class Reader {
-  constructor(buffer) { this.b = buffer; this.p = 0 }
+  constructor(buffer, encoding = 'utf-16le') { this.b = buffer; this.p = 0; this.decoder = new TextDecoder(encoding, { fatal: true }); this.encoding = this.decoder.encoding }
   get left() { return this.b.length - this.p }
   u8() { if (this.p >= this.b.length) throw new Error('eof'); return this.b[this.p++] }
   u16() { if (this.p + 2 > this.b.length) throw new Error('eof'); const v = this.b.readUInt16LE(this.p); this.p += 2; return v }
   u32() { if (this.p + 4 > this.b.length) throw new Error('eof'); const v = this.b.readUInt32LE(this.p); this.p += 4; return v }
   f32() { if (this.p + 4 > this.b.length) throw new Error('eof'); const v = this.b.readFloatLE(this.p); this.p += 4; return Math.round(v * 1e6) / 1e6 }
   str() {
+    const width = this.encoding.startsWith('utf-16') ? 2 : 1
     let q = this.p
-    while (q + 1 < this.b.length && !(this.b[q] === 0 && this.b[q + 1] === 0)) q += 2
-    if (q + 1 >= this.b.length) throw new Error('eof')
-    const s = this.b.toString('utf16le', this.p, q)
-    this.p = q + 2
-    return s
+    while (q + width <= this.b.length && !(this.b[q] === 0 && (width === 1 || this.b[q + 1] === 0))) q += width
+    if (q + width > this.b.length) throw new Error('eof')
+    const text = this.decoder.decode(this.b.subarray(this.p, q))
+    this.p = q + width
+    return text
   }
 }
 
@@ -338,8 +339,8 @@ function readItem(r, kind) {
 
 // 解码一个已经解开 ROR2 的脚本 → [{ at, op, name, args, choices? }]；读不懂的指令抛 Error（带偏移）。
 // tolerant = true：读到不认识 / 读不完的指令就停下，返回已解出的部分（out.truncated 记原因）。到 0xFF（FileEnd）就结束（后面是 8 字节尾巴）
-export function decodeWs2(plain, { tolerant = false } = {}) {
-  const r = new Reader(plain)
+export function decodeWs2(plain, { tolerant = false, encoding = 'utf-16le', requireEnd = false } = {}) {
+  const r = new Reader(plain, encoding)
   const out = []
   while (r.left > 0) {
     const at = r.p
@@ -380,5 +381,26 @@ export function decodeWs2(plain, { tolerant = false } = {}) {
       throw new Error(message)
     }
   }
+  if (requireEnd && (out.at(-1)?.op !== 0xff || ![0, 8].includes(r.left))) {
+    const message = `ws2 结束边界不完整（偏移 ${r.p}，tail ${r.left} 字节）`
+    if (!tolerant) throw new Error(message)
+    out.truncated ||= message
+  }
+  out.encoding = r.encoding
   return out
+}
+
+// Byte-complete framing is critical: decoding ANSI as UTF-16 can encounter a
+// false FileEnd inside a string and otherwise look like a short valid script.
+// An explicit game encoding permits a diagnostic partial result; auto mode
+// accepts only a complete, unique interpretation (or equivalent no-text data).
+export function decodeWs2Auto(plain, { encoding = '', tolerant = false } = {}) {
+  if (encoding && encoding !== 'auto') return decodeWs2(plain, { encoding, tolerant, requireEnd: true })
+  const matches = [], errors = []
+  for (const candidate of ['utf-16le', 'shift_jis']) {
+    try { matches.push(decodeWs2(plain, { encoding: candidate, requireEnd: true })) }
+    catch (error) { errors.push(candidate + ': ' + error.message) }
+  }
+  if (matches.length === 1 || matches.length === 2 && JSON.stringify(matches[0]) === JSON.stringify(matches[1])) return matches[0]
+  throw new Error('WS2 encoding ' + (matches.length ? 'ambiguous，需设置游戏 config.encoding' : '未识别完整指令流；' + errors.join('; ')))
 }

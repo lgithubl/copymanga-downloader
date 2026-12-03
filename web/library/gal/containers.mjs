@@ -25,7 +25,7 @@ import { mkdir, mkdtemp, open, readdir, readFile, rename, stat, writeFile } from
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { decodeWs2, ror2 } from './adapters/advhd-ws2-decode.mjs'
+import { decodeWs2Auto, ror2 } from './adapters/advhd-ws2-decode.mjs'
 import { bwToOgg, cbgToPng, dscDecode, encodePng, isBurikoScript, parseBgiFaceSet, readBurikoArcIndex, runBurikoScript, sniffEntry } from './bgi.mjs'
 import { decodeScre } from './arcfam-decode.mjs'
 import { runCbg, runKtx, runWcg } from './decode-pool.mjs'
@@ -176,15 +176,15 @@ export const SCRIPT_DECODERS = Object.freeze({
   'imys-adv': IMYS_ADV_DECODER,
   'advhd-ws2': {
     ext: 'advhd',
-    decode(buffer, { arc, name }) {
-      const ins = decodeWs2(ror2(buffer), { tolerant: true })
+    decode(buffer, { arc, name, encoding }) {
+      const ins = decodeWs2Auto(ror2(buffer), { tolerant: true, encoding })
       const rows = ins.map((i) => JSON.stringify(i.choices ? [i.at, i.name, i.args, i.choices] : [i.at, i.name, i.args]))
-      return `{"format":"advhd-ws2/1","arc":${JSON.stringify(arc)},"name":${JSON.stringify(name)},"size":${buffer.length}${ins.truncated ? `,"truncated":${JSON.stringify(ins.truncated)}` : ''},"ins":[\n${rows.join(',\n')}\n]}\n`
+      return `{"format":"advhd-ws2/1","arc":${JSON.stringify(arc)},"name":${JSON.stringify(name)},"size":${buffer.length},"encoding":${JSON.stringify(ins.encoding)}${ins.truncated ? `,"truncated":${JSON.stringify(ins.truncated)}` : ''},"ins":[\n${rows.join(',\n')}\n]}\n`
     },
     // 画廊页（一长串 ExecuteFunction openCgBrowser(图)）按图名前缀拆成几组：组名 = 第一张图的名字（无扩展名）去掉 group 正则（默认末尾 _数字）之后的部分；
     // 每组一个脚本文件（只留这一组的 openCgBrowser 和它们前面的页码标记，适配器按画廊读，见 advhd-ws2.mjs 的 data.gallery）。不是画廊页（调用不够 minCalls）= 不拆
-    split(buffer, { arc, name }, gallery) {
-      const ins = decodeWs2(ror2(buffer), { tolerant: true })
+    split(buffer, { arc, name, encoding }, gallery) {
+      const ins = decodeWs2Auto(ror2(buffer), { tolerant: true, encoding })
       const fns = new Set(gallery.functions)
       const isCall = (i) => i.name === 'ExecuteFunction' && fns.has(String(i.args[0]))
       if (ins.filter(isCall).length < gallery.minCalls) return []
@@ -206,7 +206,7 @@ export const SCRIPT_DECODERS = Object.freeze({
         rows.push(i)
       }
       const rowOf = (i) => JSON.stringify([i.at, i.name, i.args])
-      return [...groups].map(([key, list]) => ({ name: key, text: `{"format":"advhd-ws2/1","arc":${JSON.stringify(arc)},"name":${JSON.stringify(`${name}/${key}`)},"size":${buffer.length},"gallery":${JSON.stringify({ group: key })},"ins":[\n${[...new Set(list)].map(rowOf).join(',\n')}\n]}\n` }))
+      return [...groups].map(([key, list]) => ({ name: key, text: `{"format":"advhd-ws2/1","arc":${JSON.stringify(arc)},"name":${JSON.stringify(`${name}/${key}`)},"size":${buffer.length},"encoding":${JSON.stringify(ins.encoding)},"gallery":${JSON.stringify({ group: key })},"ins":[\n${[...new Set(list)].map(rowOf).join(',\n')}\n]}\n` }))
     },
   },
 })
@@ -370,6 +370,25 @@ async function readRange(handle, offset, size) {
   return buffer
 }
 
+// The native layer-order script has many real layer names and is a reliable
+// game-level encoding anchor. This also keeps unknown-op partial diagnostics in
+// individual story scripts readable without guessing an encoding from damage.
+async function advhdGameEncoding(mediaDir, cfg) {
+  if (cfg.encoding && cfg.encoding !== 'auto') return cfg.encoding
+  const arcs = await listArcs(mediaDir, cfg)
+  arcs.sort((a,b) => Number(!/^Rio\.arc$/i.test(a.arcName)) - Number(!/^Rio\.arc$/i.test(b.arcName)))
+  for (const arc of arcs) {
+    let index
+    try { index = await readArcIndex(arc.file) } catch { continue } // Ordinary per-archive reporting handles unrelated bad files.
+    const anchor = index.entries.find(e => /(?:^|[/\\])LAYER_ORDER\.ws2$/i.test(e.name))
+    if (!anchor || anchor.size > 1024 * 1024) continue
+    const handle = await open(arc.file, 'r')
+    try { return decodeWs2Auto(ror2(await readRange(handle, anchor.offset, anchor.size))).encoding }
+    finally { await handle.close() }
+  }
+  return ''
+}
+
 // ---------- PNA（WillPlus 动画包）----------
 // 头：魔数（PNAP / PNAS / WPAP / WPAS）+ u32 + 宽 + 高 + 帧数；每帧 40 字节 { u32 type, i32 id, i32 x, i32 y, u32 w, u32 h, u32 ?, f64 scale, u32 size }，帧的 PNG 数据按顺序紧接在索引后面（size = 0 的帧没有图）。
 // type 0 = 图片帧，1 / 2 = 组的开始 / 结束标记（没有图）——类型含义来自样本（SysGraphic 的 UI 包）观察，立绘包没有样本。
@@ -417,7 +436,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1'] : []), ...(cfg.format === 'ypf' ? ['yuris-forwarders-v1'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1'] : []), ...(cfg.format === 'ypf' ? ['yuris-forwarders-v1'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -693,7 +712,7 @@ async function expandArc({ file, arcName, rule, cfg, outRoot, budget }) {
         if (!decoder) throw new Error(`没有脚本解码器 ${cfg.scriptDecoder}`)
         const base = buriko ? name : pf8 ? withoutExt(name.replace(/^script\//i, '')) : withoutExt(name)   // arcfam 同 willplus：去扩展名
         let text
-        try { text = decoder.decode(data, { arc: stem, name: base, siblings }) } catch (error) {
+        try { text = decoder.decode(data, { arc: stem, name: base, siblings, encoding: cfg.ws2Encoding || cfg.encoding }) } catch (error) {
           if (!buriko && !pf8 && !arcfam && !silky && !xfl && !edo) throw error
           if(edo||silky)result.bad.push(`${name}（${error.message}）`)
           result.skipped += 1; result.notScript = (result.notScript || 0) + 1   // DSC 里不是剧本的（动画表之类）
@@ -704,7 +723,7 @@ async function expandArc({ file, arcName, rule, cfg, outRoot, budget }) {
         await writeFile(target, text)
         result.scripts += 1
         if (rule.gallery && decoder.split) {
-          const parts = decoder.split(data, { arc: stem, name: base }, rule.gallery)
+          const parts = decoder.split(data, { arc: stem, name: base, encoding: cfg.ws2Encoding || cfg.encoding }, rule.gallery)
           for (const part of parts.slice(0, 2000)) {
             const partTarget = path.join(outRoot, 'script', stem, ...`${base}/${part.name}.${cfg.scriptExt || decoder.ext}`.split('/'))
             await mkdir(path.dirname(partTarget), { recursive: true })
@@ -1625,7 +1644,7 @@ async function readSilkyAkb(hit,seen=new Set()){
 
 // 当前的虚拟索引（不是 hybrid / 没启用 = null）。.arc 没变就沿用；并发调用共用一次重建
 export async function virtualIndex({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers
+  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
   if(['systemc','exhibit'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
   if(cfg.format==='unity-native')return unityNativeIndex(mediaDir,cfg)
@@ -1717,7 +1736,7 @@ export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDi
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers
+  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!cfg?.enabled || !mediaDir) return Promise.resolve(null)
   const key = `${mediaDir}|${cfg.dir}|${fingerprint(cfg)}`
   let promise = inflight.get(key)
@@ -1803,6 +1822,7 @@ async function run(mediaDir, cfg) {
     imysRuns.set(key, { at: Date.now(), report })
     return report
   }
+  if (cfg.scriptDecoder === 'advhd-ws2') cfg = { ...cfg, ws2Encoding: await advhdGameEncoding(mediaDir, cfg) }
   const rules = compileRules(cfg)
   const outRoot = path.join(mediaDir, ...cfg.dir.split('/'))
   const stampFile = path.join(outRoot, '.stamp.json')

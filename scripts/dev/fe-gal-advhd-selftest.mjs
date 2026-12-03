@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // 自测：WillPlus AdvHD 家族（game.id = advhd::<游戏>）——真实服务端流程：导入（gal-import + gal-layout）→ 第一次浏览时服务端读 .arc 展开 → 列表 / 播放 / 取资源 → 浏览器里画面。
-// 合成数据（ImageMagick 画纯色图：BG 蓝、EV 绿、立绘两帧红 / 黄），所以能在 canvas 上按位置点像素核对立绘的摆放。
-//   node scripts/dev/fe-gal-advhd-selftest.mjs      PLAYWRIGHT_PATH=<@playwright/test> 再加上浏览器；需要 ImageMagick
-import { execFileSync, spawn } from 'node:child_process'
+// 合成数据（Node 生成纯色图：BG 蓝、EV 绿、立绘两帧红 / 黄），所以能在 canvas 上按位置点像素核对立绘的摆放。
+//   node scripts/dev/fe-gal-advhd-selftest.mjs      PLAYWRIGHT_PATH=<@playwright/test> 再加上浏览器
+import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { encodePng } from '../../web/library/gal/bgi.mjs'
 import { STORY_001, STORY_BRANCH, arcBuild, commit, msg, pnaBuild, ws2Encode } from './make-advhd-fixture.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -16,7 +17,15 @@ let fail = 0
 const check = (name, ok, detail = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  <-- ${detail}`}`) }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const J = JSON.stringify
-const png = (size, color) => execFileSync('convert', ['-size', size, `xc:${color}`, 'png:-'], { maxBuffer: 16 * 1024 * 1024 })
+const png = (size, color) => {
+  const [width,height]=size.split('x').map(Number),raw=Buffer.alloc(width*height*3)
+  const solid={blue:[0,0,255],lime:[0,255,0],red:[255,0,0],black:[0,0,0],yellow:[255,255,0],'rgb(128,128,128)':[128,128,128]}[color]
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const rgb=solid||[Math.round(255*(1-y/(height-1))),0,Math.round(255*y/(height-1))]
+    for(let c=0;c<3;c++)raw[(y*width+x)*3+c]=rgb[c]
+  }
+  return encodePng(width,height,3,raw)
+}
 
 const work = await mkdtemp(path.join(os.tmpdir(), 'fe-advhd-'))
 const media = path.join(work, 'Lovey-dovey Part-time')
@@ -35,7 +44,7 @@ await put('Rio1.arc', arcBuild([{ name: '001_00.ws2', data: ws2Encode(STORY_001)
 await put('Chip3.arc', arcBuild([
   { name: 'BG_01.png', data: png('1280x720', 'blue') },
   { name: 'EV_01.png', data: png('1280x720', 'lime') },
-  { name: 'LONG_01.png', data: execFileSync('convert', ['-size', '1280x1400', 'gradient:red-blue', 'png:-'], { maxBuffer: 16 * 1024 * 1024 }) },
+  { name: 'LONG_01.png', data: png('1280x1400','gradient:red-blue') },
   { name: 'ST_BLEND.pna', data: pnaBuild({ width: 600, height: 800, frames: [
     { type: 0, id: 0, x: 100, y: 200, w: 100, h: 100, mode: 3, data: png('100x100', 'rgb(128,128,128)') },   // 0：灰（正片叠底），盖在底的左上角
     { type: 0, id: 1, x: 100, y: 200, w: 300, h: 400, data: png('300x400', 'red') },                            // 1：红色底
@@ -89,7 +98,7 @@ try {
     check('列表卡片：脚本卡片有封面（兜底：事件图 EV_01）', dir.node.items[0].thumb === 'Chip3/EV_01.png', J(dir.node.items[0]))
     if (!chromium) console.log('SKIP 没有 @playwright/test：跳过浏览器部分')
     else {
-      const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
+      const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}), args: ['--autoplay-policy=no-user-gesture-required'] })
       try {
         const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
         await ctx.addInitScript(() => localStorage.setItem('copymanga.immersivePref', JSON.stringify({ gal: false })))

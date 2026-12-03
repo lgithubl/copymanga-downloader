@@ -141,6 +141,7 @@ export function parse(text, ctx = null, meta = {}) {
   const byAt = new Map(list.map((ins, i) => [ins.at, i]))
   let nextScript = ''   // NextFile 的目标脚本名（最后走到的那个）：scene.next，播放器看完这一份就接着播它
   const stats = { instructions: list.length, messages: 0, choices: 0, voices: { referenced: 0, resolved: 0, unresolved: 0 }, bgm: { referenced: 0, resolved: 0, unresolved: 0 }, images: { referenced: 0, resolved: 0, unresolved: 0 }, stands: 0, raw: {}, ignored: {}, unresolved: {}, skippedFunctions: {}, links: {}, unvisited: 0 }
+  if (data.encoding) stats.encoding = data.encoding
   if (data.truncated) stats.truncated = String(data.truncated).slice(0, 200)
   const count = (bucket, key) => { stats[bucket][key] = (stats[bucket][key] || 0) + 1 }
   const hasIndex = Boolean(ctx?.hasIndex)
