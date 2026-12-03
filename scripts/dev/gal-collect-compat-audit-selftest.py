@@ -58,3 +58,16 @@ r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collec
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 assert len((base/'wadv-sibling/games.tsv').read_text().splitlines())==4
 print('PASS WAdv [G]/[] launch finds exact games across gal and sibling publishers')
+
+for name in ['WH1','WH10','WH1_backup']:
+ shutil.copytree(root/'WH3 v1.2',sibling.parent/name)
+env.update(GAL_COLLECT_OUT=str(base/'wh1'),GAL_COLLECT_RULES='^new-games:wh1-audit$')
+r=subprocess.run(['bash',os.environ.get('COLLECTOR_PATH','scripts/dev/gal-collect-run.sh'),str(sibling/'[]')],env=env,capture_output=True,text=True)
+assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
+reports=[]
+for p in (base/'wh1').glob('*.part-*'):
+ with tarfile.open(p)as t:reports.append(json.load(t.extractfile(next(n for n in t.getnames()if n.endswith('__compat/index.json')))))
+assert [r['game']for r in reports]==['WH1']
+assert any(f['source'].endswith('Assembly-CSharp.dll')for f in reports[0]['files'])
+assert any(a['selected']for a in reports[0]['assets'])
+print('PASS WH1 exact-root round, [G]/[] scope expansion, native object/schema evidence and decoy exclusion')

@@ -38,7 +38,8 @@ function controller(schema, type) {
 }
 for (const [profile, schema] of Object.entries(WADV_SCHEMA_PROFILES)) {
   const pair = Object.fromEntries(['WAdvSystem', 'CGCtrl'].map(type => [type, controller(schema, type)]))
-  const decoded = decodeWadvControllers(pair)
+  const tables = ['BustupMasterTable', 'SceneMasterTable', 'MovieMasterTable'].map(type => ({ ...controller(schema, type), type }))
+  const decoded = decodeWadvControllers(pair, tables)
   assert.equal(decoded.profile, profile)
   assert.equal(decoded.controllers.WAdvSystem.startScript, 'startScript')
   assert.equal(decoded.controllers.WAdvSystem.messageSpeed, 0.5)

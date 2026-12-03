@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { monoHeader, readTextObject } from './unity-io.mjs'
-import { decodeWadvControllers, decodeWadvData } from './unity-wadv-schema.mjs'
+import { decodeWadvControllers } from './unity-wadv-schema.mjs'
 import { nativeSpineModels } from './unity-spine-model.mjs'
 import { wadvSkeletonSettings } from './unity-wadv-spine.mjs'
 import { nativeUiLayout } from './unity-ui-layout.mjs'
@@ -23,7 +23,15 @@ export async function indexWadv(api) {
       controllerObjects[type] = { bytes: await store.data(o), source: path.basename(o.asset.file) + ':' + o.pathId }
     }
   }
-  const { controllers, schemas } = decodeWadvControllers(controllerObjects)
+  const tableRecords = []
+  for (const row of paths) {
+    if (row.object.classId !== 114) continue
+    const type = await store.type(row.object)
+    if (['SceneMasterTable', 'BustupMasterTable', 'MovieMasterTable'].includes(type))
+      tableRecords.push({ object: row.object, type, source: row.name, bytes: await store.data(row.object) })
+  }
+  const { controllers, tableData } = decodeWadvControllers(controllerObjects, tableRecords)
+  const decodedTables = new Map(tableRecords.map((record, i) => [record.object, tableData[i]]))
   let stage = null
   for (const o of scene.objects.filter((o) => o.classId === 114))
     if ((await store.type(o)) === 'CanvasScaler') {
@@ -50,7 +58,7 @@ export async function indexWadv(api) {
     if (o.classId === 114) {
       const type = await store.type(o)
       if (!['SceneMasterTable', 'BustupMasterTable', 'MovieMasterTable'].includes(type)) continue
-      const d = decodeWadvData(await store.data(o), type, schemas, row.name),
+      const d = decodedTables.get(o),
         id = row.name.split('/').at(-1)
       if (type === 'SceneMasterTable') {
         const n = d.message.length

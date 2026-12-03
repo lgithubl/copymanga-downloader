@@ -35,19 +35,28 @@ const multilingual = {
     ...(name === 'noTitleDialogButton' ? ['langDialogObject', 'langDialogGroup', 'enTitleDialogButton', 'jpTitleDialogButton', 'zhTitleDialogButton'].map(n => [n, 'ptr']) : []),
   ]), ['langControl', 'ptr']],
 }
-export const WADV_SCHEMA_PROFILES = Object.freeze({ extended, compact, legacy, early, multilingual })
+// This intermediate native layout shares compact CGCtrl/scene columns but
+// predates name2 and the title background references. Its pointer-array tail
+// can also pass compact's byte bounds, so table evidence must disambiguate it.
+const transitional = {
+  ...compact,
+  WAdvSystem: compact.WAdvSystem.filter(([name]) => !['bgTitlebackObject', 'bgTitleReCollectionObject'].includes(name)),
+  BustupMasterTable: compact.BustupMasterTable.filter(([name]) => name !== 'name2'),
+}
+export const WADV_SCHEMA_PROFILES = Object.freeze({ extended, compact, transitional, legacy, early, multilingual })
 export function decodeWadvData(bytes, type, schemas, source = '') {
   try { return decodeMonoData(bytes, type, schemas) }
   catch (e) { throw Error(`WAdv ${type}${source ? ' (' + source + ')' : ''}: ${e.message}`, { cause: e }) }
 }
-export function decodeWadvControllers(objects) {
+export function decodeWadvControllers(objects, tables = []) {
   for (const type of ['WAdvSystem', 'CGCtrl'])
     if (!objects[type]) throw Error('WAdvSystem native controller/recall definitions missing: ' + type)
   const matches = [], errors = []
   for (const [profile, schemas] of Object.entries(WADV_SCHEMA_PROFILES)) {
     try {
       const controllers = Object.fromEntries(['WAdvSystem', 'CGCtrl'].map(type => [type, decodeWadvData(objects[type].bytes, type, schemas, objects[type].source)]))
-      matches.push({ profile, schemas, controllers })
+      const tableData = tables.map(record => decodeWadvData(record.bytes, record.type, schemas, record.source))
+      matches.push({ profile, schemas, controllers, tableData })
     } catch (e) { errors.push(profile + ': ' + e.message) }
   }
   if (matches.length !== 1) throw Error('WAdv controller layout ' + (matches.length ? 'ambiguous' : 'unsupported') + '; ' + errors.join('; '))
