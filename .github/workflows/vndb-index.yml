@@ -1,0 +1,91 @@
+name: VNDB Index
+
+# 每天把 VNDB 官方整库 dump（约 185MB，dl.vndb.org 下得很慢）生成成本地索引、打包（十几 MB）发到 release `vndb-index`，
+# 服务端「刷新 VNDB dump」直接下这个包（先下同名 .json 比对，没变就不下载）。见 scripts/build-vndb-index.mjs、web/library/vndb-dump.mjs。
+#
+# 定时任务只在默认分支（main）上的 workflow 文件才会触发：所以生成用的代码固定从 feat/gal-download 检出（ref 可改），
+# main 上只要放这一个文件。特性分支上改了这个文件 / 生成代码时也会跑一次（新索引格式要尽快发出去）。
+on:
+  schedule:
+    # VNDB 每天约 09:40 UTC 发布新 dump，之后再跑
+    - cron: "23 11 * * *"
+  push:
+    branches:
+      - feat/gal-download
+    paths:
+      - ".github/workflows/vndb-index.yml"
+      - "scripts/build-vndb-index.mjs"
+      - "web/library/vndb-dump.mjs"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 用哪个分支的代码生成索引
+        required: false
+        default: feat/gal-download
+      force:
+        description: 来源 dump 没变也重新上传
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vndb-index
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || (github.event_name == 'push' && github.ref) || 'feat/gal-download' }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check zstd support
+        run: node -e "if (typeof require('node:zlib').createZstdDecompress !== 'function') { console.error('Node ' + process.version + ' 没有 zstd 解压（需要 22.15+）'); process.exit(1) }; console.log(process.version)"
+
+      - name: Build index package
+        run: node scripts/build-vndb-index.mjs "$RUNNER_TEMP/vndb-out"
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force || 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/vndb-out"
+          META="$(ls "$OUT"/vndb-index-v*.json)"
+          PKG="${META%.json}.tar.gz"
+          NAME="$(basename "$META")"
+          TAG=vndb-index
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "VNDB index" \
+              --notes "由 vndb-index.yml 每天自动生成：VNDB 官方 dump（https://dl.vndb.org/dump/ ，ODbL / DbCL 许可）抽成的本地索引，给 vndb-v1 脚本用。每次覆盖为最新。"
+          fi
+          # 来源 dump 没变就不重新上传（省得每天白传一遍）
+          if [ "$FORCE" != "true" ] && gh release download "$TAG" --repo "${{ github.repository }}" --pattern "$NAME" --dir "$RUNNER_TEMP/prev" 2>/dev/null; then
+            if node -e "const a=require(process.argv[1]),b=require(process.argv[2]);process.exit(a.version===b.version&&a.source===b.source&&a.dumpTimestamp===b.dumpTimestamp?0:1)" "$META" "$RUNNER_TEMP/prev/$NAME"; then
+              echo "来源 dump 没变（$(node -p "require('$META').source")），不重新上传"
+              exit 0
+            fi
+          fi
+          # 先传包、再传说明文件：服务端先看说明文件，说明文件是新的时包一定已经是新的
+          gh release upload "$TAG" "$PKG" --repo "${{ github.repository }}" --clobber
+          gh release upload "$TAG" "$META" --repo "${{ github.repository }}" --clobber
+          {
+            echo "## VNDB 索引"
+            node -e "const m=require(process.argv[1]);console.log('- 来源：'+m.source+'（'+m.dumpTimestamp+'）');console.log('- 作品 '+m.vns+' 部，标题 '+m.titles+' 个');console.log('- 包 '+(m.size/1048576).toFixed(1)+' MB，sha256 '+m.sha256)" "$META"
+          } >> "$GITHUB_STEP_SUMMARY"
