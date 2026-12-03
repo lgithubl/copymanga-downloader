@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.61"
+VERSION="3.62"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:advhd-audit$'
@@ -2316,7 +2316,15 @@ def advhd_audit_files(items,label):
                     if len(h)==20 and h[:4]in(b'PNAP',b'PNAS',b'WPAP',b'WPAS'):
                         frames=struct.unpack_from('<I',h,16)[0];table=20+frames*40
                         if frames>100000 or table>length:raise ValueError('PNA index bounds')
-                        if table<=MB and used+table<=52*MB:yield part(e,off,table,'pna-index')
+                        if table<=MB and used+table<=52*MB:
+                            yield part(e,off,table,'pna-index')
+                            with open(e.path,'rb')as f:f.seek(off+20);records=f.read(frames*40)
+                            pos=off+table
+                            for frame in range(frames):
+                                size=struct.unpack_from('<I',records,frame*40+36)[0]
+                                if pos+size>off+length:raise ValueError('PNA frame bounds')
+                                if size and used+min(size,12)<=56*MB:yield part(e,pos,min(size,12),'pna-frame-magic')
+                                pos+=size
                     if samples<4 and length<=6*MB and used+length<=62*MB:yield part(e,off,length,'complete-media-sample');samples+=1
                 elif re.search(r'\.(png|jpe?g|webp)$',name)and samples<6 and length<=2*MB and used+length<=62*MB:
                     yield part(e,off,length,'complete-media-sample');samples+=1
