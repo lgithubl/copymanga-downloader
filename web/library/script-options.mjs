@@ -80,7 +80,8 @@ export function compileTagMap(map) {
   const rules = []
   for (const rule of Array.isArray(map.rules) ? map.rules : []) {
     try {
-      rules.push({ re: new RegExp(String(rule?.match ?? ''), String(rule?.flags ?? '').replace(/[^imsu]/g, '')), replace: String(rule?.replace ?? '') })
+      // g = 一个标签里的所有匹配都换（不写只换第一处）；y 这种对整串替换没意义的标志丢掉
+      rules.push({ re: new RegExp(String(rule?.match ?? ''), [...new Set(String(rule?.flags ?? '').replace(/[^gimsu]/g, ''))].join('')), replace: String(rule?.replace ?? '') })
     } catch (error) {
       errors.push(`scriptTagMap.rules 里的正则无效，忽略：${rule?.match}（${error.message}）`)
     }

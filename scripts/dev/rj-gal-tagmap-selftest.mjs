@@ -40,6 +40,8 @@ async function seedCache(dir, ids) {
   check('映射：drop 丢前缀 / values 换值（"" = 丢掉）/ prefix 改名（"" = 去掉前缀）/ rules 正则；大小写和全角冒号都认；映射后重复的去掉', J(out) === J(['社团: 枕', '校园', '巨乳', '年龄: 全年龄', '发售日期: 2023-02-24', '无前缀']), J(out))
   check('映射：无效的正则忽略并报出来', m.errors.length === 1 && /无效/.test(m.errors[0]))
   check('互斥组跟着改名：丢掉的、去掉前缀的不再是组', J(mapTagGroups(['DL站点', 'DL发售日', 'DL标签', 'DL年龄'], m)) === J(['发售日期', 'DL年龄']))
+  const g = compileTagMap({ rules: [{ match: '\\s+', replace: '', flags: 'g' }, { match: 'a', replace: 'b' }] })
+  check('rules：flags 带 g 时一个标签里的所有匹配都换；不带只换第一处', J(mapTags(['声优: 手塚 りょ う こ', 'aaa'], g)) === J(['声优:手塚りょうこ', 'baa']), J(mapTags(['声优: 手塚 りょ う こ', 'aaa'], g)))
   check('不配置映射：原样', J(mapTags(['DL社团: 枕'], compileTagMap(null))) === J(['DL社团: 枕']))
   const r = resolveScriptOptions({ defaultOptions: { a: 1 }, userOptions: { byType: { gal: { scriptTagMap: { prefix: { x: 'y' } } } } }, type: 'gal' })
   check('scriptTagMap 归服务端：不传给脚本，单独返回；可以放在 byType 里', !('scriptTagMap' in r.options) && r.tagMap?.prefix?.x === 'y' && !resolveScriptOptions({ userOptions: { byType: { gal: { scriptTagMap: {} } } }, type: 'media' }).tagMap)
