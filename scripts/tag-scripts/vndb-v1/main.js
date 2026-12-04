@@ -158,6 +158,14 @@ async function ensureCover({ imageId, dir, cfg, api, logs }) {
   return file
 }
 
+// removeSpaces：去掉两个日文 / 汉字之间的空格（VNDB 的原文名常写成「手塚 りょうこ」，DLsite 是「手塚りょうこ」）。
+// 只动日文字符之间的：罗马音名（没有原文时用的「Kinomi Hijiri」）不受影响
+const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー々〆〇'
+const CJK_SPACE_RE = new RegExp(`(?<=[${CJK}])\\s+(?=[${CJK}])`, 'gu')
+export function removeCjkSpaces(value) {
+  return String(value || '').replace(CJK_SPACE_RE, '')
+}
+
 function bucket(value, buckets) {
   if (!(value > 0) || !Array.isArray(buckets)) return ''
   for (const entry of buckets) {
@@ -279,7 +287,8 @@ export async function generateTags(ctx) {
     itemTags.push(tagOf(prefix, value))
     if (isExclusive && !exclusive.includes(prefix)) exclusive.push(prefix)
   }
-  if (field('developer')) for (const name of data.developers) add(fields.developer.tag, name)
+  const tidy = (cfg, name) => (cfg.removeSpaces === true ? removeCjkSpaces(name) : name)
+  if (field('developer')) for (const name of data.developers) add(fields.developer.tag, tidy(fields.developer, name))
   if (field('released')) add(fields.released.tag, data.released, true)
   if (field('length')) add(fields.length.tag, bucket(data.lengthMinutes, fields.length.buckets), true)
   if (field('rating')) add(fields.rating.tag, bucket(data.rating, fields.rating.buckets), true)
@@ -292,10 +301,10 @@ export async function generateTags(ctx) {
     list.sort((a, b) => roles.indexOf(a.role) - roles.indexOf(b.role))
     return max ? list.slice(0, max) : list
   }
-  if (field('voice')) for (const v of new Map(pickVoices(fields.voice).map((v) => [v.voice, v])).values()) add(fields.voice.tag, v.voice)
+  if (field('voice')) for (const name of new Set(pickVoices(fields.voice).map((v) => tidy(fields.voice, v.voice)))) add(fields.voice.tag, name)
   if (field('voiceByChar')) {
     const format = String(fields.voiceByChar.format || '{voice}＃{char}')
-    for (const v of pickVoices(fields.voiceByChar)) if (v.char) add(fields.voiceByChar.tag, format.replace('{voice}', v.voice).replace('{char}', v.char))
+    for (const v of pickVoices(fields.voiceByChar)) if (v.char) add(fields.voiceByChar.tag, format.replace('{voice}', tidy(fields.voiceByChar, v.voice)).replace('{char}', tidy(fields.voiceByChar, v.char)))
   }
 
   // —— 4. VNDB 标签按白名单映射 ——

@@ -268,6 +268,16 @@ try {
   check('改配置（不带 force 也重跑）：允许剧透 1 → g97、g2202 出来；加上技术类；关掉评分；打开原语言', r.status === 'completed' && has('百合') && has('剧透') && has('技术') && !it.tags.some((t) => t.startsWith('VNDB评分')) && has('原语言: ja'), J([r.status, it.tags]))
   check('声优角色：分隔符和数量上限按配置（max 1 → 只留主角那一条）', it.tags.filter((t) => t.startsWith('声优角色')).length === 1 && has('声优角色: 手塚 りょうこ/鳥谷 静流'), J(it.tags))
 
+  // removeSpaces：打开后声优 / 声优角色（两个名字）去掉日文之间的空格，旧的带空格标签被替换；关掉恢复原样
+  await setScript({ byType: { media: { scriptEnabled: true } }, fields: { voice: { removeSpaces: true }, voiceByChar: { removeSpaces: true } } })
+  r = await runJob(item.itemId, false)
+  it = await tagsOf(item.itemId)
+  check('removeSpaces 打开（不带 force 也重跑）：声优、声优角色的两个名字都去掉空格，带空格的旧标签不留', r.status === 'completed' && has('声优: 手塚りょうこ') && has('声优角色: 手塚りょうこ＃鳥谷静流') && has('声优: 猫村ゆき') && !it.tags.some((t) => /^声优(角色)?: .*\S \S/.test(t)), J(it.tags.filter((t) => /^声优/.test(t))))
+  await setScript({ byType: { media: { scriptEnabled: true } } })
+  r = await runJob(item.itemId, false)
+  it = await tagsOf(item.itemId)
+  check('removeSpaces 关掉（默认）：恢复带空格的原样，不会两份并存', has('声优: 手塚 りょうこ') && has('声优角色: 手塚 りょうこ＃鳥谷 静流') && !has('声优: 手塚りょうこ'), J(it.tags.filter((t) => /^声优/.test(t))))
+
   // 失败 / 多个候选：编号标签被收回，状态互斥换值
   const rename = (title) => postJson(`/api/library/items/media/${encodeURIComponent(item.itemId)}/metadata`, { title })
   const f2 = new FormData(); f2.set('collectionTitle', '同名作品'); f2.append('file', new Blob([Buffer.alloc(1024)]), 'b.mp4')
