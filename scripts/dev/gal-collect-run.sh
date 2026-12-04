@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.64"
+VERSION="3.65"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec04-probe$'
@@ -2244,6 +2244,27 @@ def systemc_audit_files(items,label):
     report['sampleBytes']=used
     yield '__systemc/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
+def dec04_requested_sources(root):
+    # Publisher launchers may look like a game root to the generic walker.
+    # Inspect only requested publisher directories and their immediate children.
+    import unicodedata
+    games=[]
+    for prefix in ('','[G]','[G]/[]'):
+        parent=os.path.join(root,prefix)
+        if not os.path.isdir(parent):continue
+        for name in sorted(os.listdir(parent)):
+            normalized=unicodedata.normalize('NFKC',name).strip()
+            if not re.search(r'自宅|jitaku|^Archive$',normalized,re.I):continue
+            publisher=os.path.join(parent,name)
+            if not os.path.isdir(publisher):continue
+            children=sorted(os.listdir(publisher))
+            say('指定メーカー直下の目录 '+repr(os.path.relpath(publisher,root))+': '+json.dumps([x for x in children if os.path.isdir(os.path.join(publisher,x))],ensure_ascii=False))
+            for child in children:
+                game=os.path.join(publisher,child)
+                if os.path.isdir(game) and new_game_label(child) and (not ONLY or ONLY.search(os.path.relpath(game,root))):
+                    if game not in games:games.append(game)
+    return games
+
 def advhd_metadata_sources(root):
     import unicodedata
     target_root=os.path.realpath(root);meta=os.path.join(os.path.dirname(os.path.dirname(target_root)),'library-meta','gal');games=[];scanned=0
@@ -3395,7 +3416,7 @@ def main():
     rj_inventory = RULES_RE is not None and RULES_RE.pattern == '^rj01482469:inventory'
     requested_diagnostics = RULES_RE is not None and RULES_RE.pattern == '^(rj01482469:core|tsk:ch10380048)$'
     if new_games:
-        games=advhd_metadata_sources(root)if RULES_RE.pattern=='^new-games:advhd-audit$'else[];found={new_game_label(os.path.basename(g))for g in games};near_dirs=[]
+        games=advhd_metadata_sources(root)if RULES_RE.pattern=='^new-games:advhd-audit$'else dec04_requested_sources(root)if RULES_RE.pattern=='^new-games:dec04-probe$'else[];found={new_game_label(os.path.basename(g))for g in games};near_dirs=[]
         for d,ds,_fs in walk_follow(root):
             if RULES_RE.pattern=='^new-games:advhd-audit$' and re.search('koaku|harame|nurse|ナース|メイド|小悪魔',os.path.basename(d),re.I):near_dirs.append(os.path.relpath(d,root))
             if RULES_RE.pattern=='^new-games:wadv-audit$' and re.search(r'kkc|^da2',os.path.basename(d),re.I):near_dirs.append(os.path.relpath(d,root))
@@ -3416,6 +3437,7 @@ def main():
                 ds[:]=[]  # Other games cannot contain a requested game; avoid scanning their media/runtime trees.
             else:
                 ds[:]=sorted(x for x in ds if depth<7 and x.lower() not in ('gal-download','bundles','runs','repair-backups','bundle-backups','node_modules','img','audio','movies') and not EXCL.search(x+'/'))
+        if RULES_RE.pattern=='^new-games:dec04-probe$':games=list(dict.fromkeys(os.path.realpath(g)for g in games))
         if RULES_RE.pattern=='^new-games:advhd-audit$':say('AdvHD 相关目录名候选：'+json.dumps(near_dirs[:100],ensure_ascii=False))
         if RULES_RE.pattern=='^new-games:wadv-audit$':say('WAdv 相关目录名候选：'+json.dumps(near_dirs[:64],ensure_ascii=False))
         missing=sorted(bug_labels-found) if bug_cases else [name for name,_pattern in (COMPAT_AUDIT_PATTERNS if RULES_RE.pattern in ('^new-games:compat-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:wadv-audit$','^new-games:systemc-audit$') else DEC02_PROBE_PATTERNS if RULES_RE.pattern in ('^new-games:compat-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:wadv-audit$','^new-games:systemc-audit$','^new-games:dec04-probe$','^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$','^new-games:exhibit-scene$') else ARTEMIS_AUDIT_PATTERNS if RULES_RE.pattern=='^new-games:artemis-audit$' else YURIS_AUDIT_PATTERNS if RULES_RE.pattern=='^new-games:yuris-audit$' else NEXT_GAME_PATTERNS if new_games_next else NOV29_GAME_PATTERNS if RULES_RE.pattern in ('^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$') else PAIR_GAME_PATTERNS if RULES_RE.pattern=='^new-games:fuyu-edo$' else NEW_GAME_PATTERNS) if name not in found and (RULES_RE.pattern!='^new-games:exhibit-scene$' or name=='straysheep1') and (RULES_RE.pattern!='^new-games:neko-scene$' or name=='schswim') and (RULES_RE.pattern!='^new-games:nov29-defs$' or name in ('TODAYS2X',)) and (not age_link or name=='天結いラビリンスマイスター') and (not new_games_remaining or name in remaining_labels) and (not new_games_media or name in ('How to Build a Magnificent Kingdom v1.05','夜勤病棟リメイク'))]

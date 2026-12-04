@@ -3,6 +3,9 @@ base=pathlib.Path(tempfile.mkdtemp(prefix='gal-dec04-'));root=base/'gal';(root/'
 names=['自宅すたじお/ギャルズフィクション','自宅すたじお/リアルエロゲシチュエーション！2 多国語版','Archive/アンラベル・トリガー']
 for name in names+['自宅すたじお/ギャルズフィクション2','Archive/アンラベル・トリガー別作品']:
  d=root/name;d.mkdir(parents=True);(d/'Game.exe').write_bytes(b'MZ'+bytes(200000));(d/'script.arc').write_bytes(b'ARCHIVE-HEADER');(d/'settings.ini').write_text('[game]\nwidth=1280\n');(d/'save').mkdir();(d/'save/private.sav').write_bytes(b'PRIVATE')
+(root/'自宅すたじお/launcher.exe').write_bytes(b'MZ')
+(root/'[G]/[]/自宅すたじお').symlink_to(root/'自宅すたじお',target_is_directory=True)
+(root/'[G]/[]/Archive').symlink_to(root/'Archive',target_is_directory=True)
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')};env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_COLLECT_RULES='^new-games:dec04-probe$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root/'[G]/[]')],env=env,capture_output=True,text=True);assert r.returncode==0,(r.stdout+r.stderr)[-5000:]
