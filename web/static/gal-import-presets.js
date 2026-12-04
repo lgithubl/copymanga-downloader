@@ -1,6 +1,7 @@
 // Shared source for the import dropdown and its JSON presets.
 // Only registered playback adapters belong here; format probes are not importable adapters.
 export const GAL_PRESETS = {
+  catsystem:{label:'CatSystem Unity CSTX / ATX / E-mote（改 id / title）',adapters:['catsystem::cstx'],game:{id:'catsystem::game',title:''}},
   exhibit:{label:'ExHIBIT RLD v3 / GYU（静态剧情；未还原指令有诊断；改 id / title）',adapters:['exhibit::rld'],game:{id:'exhibit::game',title:''}},
   systemc:{label:'SystemC ACT / FPK（保留作者源码的版本；改 id / title）',adapters:['systemc::act'],game:{id:'systemc::game',title:''}},
   wadv:{label:'WAdvSystem Unity（剧情 / Spine / 原生回想；改 id / title）',adapters:['wadv::table'],game:{id:'wadv::game',title:''}},

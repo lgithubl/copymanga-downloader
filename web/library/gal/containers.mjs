@@ -210,7 +210,7 @@ export const SCRIPT_DECODERS = Object.freeze({
     },
   },
 })
-export const SCRIPT_DECODER_IDS = Object.freeze([...Object.keys(SCRIPT_DECODERS),'wadv','naninovel','unity-utage','rpgmaker-unite','resister','celltalk','rexex','orcx','catpaw','unity-spine-gallery','kaiju'])
+export const SCRIPT_DECODER_IDS = Object.freeze([...Object.keys(SCRIPT_DECODERS),'catsystem','wadv','naninovel','unity-utage','rpgmaker-unite','resister','celltalk','rexex','orcx','catpaw','unity-spine-gallery','kaiju'])
 
 // 各格式的「容器文件」文件名：dsm 里 .dsm = 脚本、.psm = 图（一个文件一个条目）
 const arcRegex = (cfg) => (cfg.format === 'nekopack' ? /\.pak$/i : cfg.format === 'ypf' ? /\.ypf$/i : cfg.format === 'bishop' ? /(?:\.bsa$|^bsxx\.dat$)/i : cfg.format === 'sakana' ? /\.sx$/i : cfg.format === 'pac' ? /\.pac$/i : cfg.format === 'pf8' ? /\.pfs(\.\d+)?$/i : cfg.format === 'krkr' ? /\.xp3$/i : cfg.format === 'xfl' ? /\.xfl$/i : cfg.format === 'dsm' ? /\.(dsm|psm)$/i : cfg.format === 'mhp' ? /\.mhp$/i : cfg.format === 'tomoe' ? /^(Arc0\d|Data\d+)\.dat$/i : cfg.format === 'imys' ? /\.encrypted$/i : cfg.format === 'arcdrama' ? /\.txt$/i : /\.arc$/i)
@@ -1644,9 +1644,9 @@ async function readSilkyAkb(hit,seen=new Set()){
 
 // 当前的虚拟索引（不是 hybrid / 没启用 = null）。.arc 没变就沿用；并发调用共用一次重建
 export async function virtualIndex({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
-  if(['systemc','exhibit'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
+  if(['systemc','catsystem','exhibit'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
   if(cfg.format==='unity-native')return unityNativeIndex(mediaDir,cfg)
   const arcs = await listArcs(mediaDir, cfg)
   const sig = arcs.map((a) => a.sig).join('|') + (cfg.format === 'krkr' ? await krkrRefsSig(mediaDir, cfg) : cfg.format === 'imys' ? `|acb:${(await listImysAcb(mediaDir, cfg)).sig}|b:${(await listImysBundles(mediaDir, cfg)).sig}` : '')
@@ -1736,7 +1736,7 @@ export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDi
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!cfg?.enabled || !mediaDir) return Promise.resolve(null)
   const key = `${mediaDir}|${cfg.dir}|${fingerprint(cfg)}`
   let promise = inflight.get(key)
@@ -1804,7 +1804,7 @@ async function runImys(mediaDir, cfg) {
 }
 
 async function run(mediaDir, cfg) {
-  if(['systemc','exhibit'].includes(cfg.format))return expandClassicNative(mediaDir,cfg)
+  if(['systemc','catsystem','exhibit'].includes(cfg.format))return expandClassicNative(mediaDir,cfg)
   if(cfg.format==='unity-native')return expandUnityNative(mediaDir,cfg)
   if (cfg.format === 'age') {
     try { const report = await expandAgeScripts(mediaDir, cfg); lastReport.set(mediaDir, report); return report }

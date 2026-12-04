@@ -41,6 +41,7 @@ export function createStageMedia({ url, onMissing = () => {} }) {
   const reported = new Set()
   const missing = (key) => { if (!reported.has(key)) { reported.add(key); onMissing(key) } }
   const image = (src) => {
+    if (!src) return Promise.resolve(null)
     if (!images.has(src)) {
       images.set(src, new Promise((resolve) => {
         const img = new Image()

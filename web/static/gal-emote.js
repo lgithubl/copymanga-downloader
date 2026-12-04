@@ -57,6 +57,14 @@ export function createEmoteLayer({ parent, url, onChange = () => {} }) {
 
   const place = (entry) => {
     const { player, spec } = entry
+    if (spec.native) {
+      const n = spec.native, stage = n.stage || [DESIGN_W, DESIGN_H], k = DESIGN_W / stage[0], scale = Number(n.scale) || 1
+      const origin = n.origin || [0, 0]
+      player.setScale(scale * k)
+      player.setCoord((Number(n.x) + origin[0]) * k, (Number(n.y) + origin[1]) * k)
+      player.setRot((Number(n.rotation) || 0) * Math.PI / 180)
+      return
+    }
     const b = player.charaBounds || {}
     const top = Number.isFinite(b.top) ? b.top : -1320
     const bottom = Number.isFinite(b.bottom) ? b.bottom : 1958
@@ -70,8 +78,10 @@ export function createEmoteLayer({ parent, url, onChange = () => {} }) {
   const apply = (entry) => {
     const { player, spec } = entry
     place(entry)
+    if (spec.native) player.globalAlpha = Number.isFinite(spec.opacity) ? Math.max(0, Math.min(1, spec.opacity)) : 1
     if (spec.main && player.mainTimelineLabel !== spec.main) player.mainTimelineLabel = spec.main
     if ((player.diffTimelineSlot1 || '') !== (spec.diff || '')) player.diffTimelineSlot1 = spec.diff || ''
+    for (const [label, value] of Object.entries(spec.variables || {})) if (Number.isFinite(value)) player.setVariable(label, value, 100)
   }
 
   async function set(specs) {

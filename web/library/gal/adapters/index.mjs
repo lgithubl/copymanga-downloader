@@ -1,3 +1,4 @@
+import {catsystemCstxAdapter} from './catsystem-cstx.mjs'
 import {exhibitRldAdapter} from './exhibit-rld.mjs'
 import {systemcActAdapter} from './systemc-act.mjs'
 import {wadvTableAdapter} from './wadv-table.mjs'
@@ -76,6 +77,7 @@ registerGalAdapter(edoLuaAdapter)
 registerGalAdapter(silkyMesAdapter)
 registerGalAdapter(edoIkunyuAdapter)
 registerGalAdapter(ageSys4Adapter)
+registerGalAdapter(catsystemCstxAdapter)
 registerGalAdapter(exhibitRldAdapter)
 registerGalAdapter(systemcActAdapter)
 registerGalAdapter(wadvTableAdapter)

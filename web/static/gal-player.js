@@ -1457,14 +1457,16 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     if (!standLayer && !state.stand && !state.stands.length) return
     if (!standLayer) { standLayer = createStandLayer({ parent: world, url, onMissing: markMissing, media: media() }); standLayer.setAdjust(views.stand) }
     const parts = state.stand?.parts || []
-    const specs = (views.emote ?? true) ? parts.filter((p) => p?.emote?.slot && p.emote.src).map((p) => p.emote) : []
+    const emoteParts = [...parts, ...state.stands.flatMap(s => s.parts || [])]
+    const specs = (views.emote ?? true) ? emoteParts.filter((p) => p?.emote?.slot && p.emote.src).map((p) => p.emote) : []
     if (specs.length) {
       if (!emoteLayer) emoteLayer = createEmoteLayer({ parent: world, url, onChange: () => paintStand() })
       emoteLayer.set(specs)
     } else emoteLayer?.clear()
     const liveSlots = emoteLayer && specs.length ? emoteLayer.live() : new Set()
     const stand = state.stand && liveSlots.size ? { ...state.stand, parts: parts.filter((p) => !(p?.emote && liveSlots.has(String(p.emote.slot)))) } : state.stand
-    standLayer.set(stand, state.stands, { live })
+    const stands = liveSlots.size ? state.stands.map(s => ({ ...s, parts: (s.parts || []).filter(p => !(p?.emote && liveSlots.has(String(p.emote.slot)))) })) : state.stands
+    standLayer.set(stand, stands, { live })
   }
   let underLayer = null   // spec.under 的叠加层：画在立绘 / 骨骼之下（背景的前景部件）
   function overlayEvent(event) {
