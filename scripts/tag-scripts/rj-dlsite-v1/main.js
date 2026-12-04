@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const PRODUCT_RE = /(?:^|[^A-Z0-9])((?:RJ|VJ|BJ|EJ)\d{6,8})(?=$|[^A-Z0-9])/gi
@@ -47,12 +47,53 @@ export async function generateTags(ctx) {
     logs.push('系列键：未找到可用编号，不产出 系列 tag')
   }
 
+  let itemPatch = patchDetail ? detailToItemPatch(patchDetail) : null
+  // 封面（cover.enabled，默认关）：只对 Gal 条目——下载 DLsite 封面到缓存（已有就不下载），config.cover 设成 dlsite:RJ…
+  if (options.cover.enabled) {
+    const coverPatch = await applyGalCover({ ctx, detail: patchDetail, options, logs })
+    if (coverPatch) itemPatch = { ...(itemPatch || {}), ...coverPatch }
+  }
+
   return {
     itemTags: filterTags(itemCandidates, options),
     unitTags: [],
-    itemPatch: patchDetail ? detailToItemPatch(patchDetail) : null,
+    itemPatch,
     logs,
   }
+}
+
+// DLsite 封面 → Gal 封面。缓存在 <DATA_DIR>/cache/external-covers/dlsite/<编号>.<扩展名>（服务端读 Gal 封面时也从这里取），
+// 已在缓存就不重新下载（要重新下载就删掉文件）；下载失败只记日志、保持原封面。媒体条目的 DL 封面仍由「缩略图生成」负责
+async function applyGalCover({ ctx, detail, options, logs }) {
+  if (ctx.type !== 'gal') { logs.push('封面：只有 Gal 条目支持替换封面（媒体条目的 DL 封面由「缩略图生成」负责），跳过'); return null }
+  if (!detail?.productId || !detail.cover) { logs.push('封面：DLsite 上没取到封面，保持原来的'); return null }
+  const dir = ctx.services?.coverCache?.dir?.('dlsite')
+  if (!dir) { logs.push('封面：服务端没有提供封面缓存目录（服务端版本太旧？），跳过'); return null }
+  const id = detail.productId
+  const want = `dlsite:${id}`
+  const existing = (await readdir(dir).catch(() => [])).find((name) => name.startsWith(`${id}.`) && !name.endsWith('.part'))
+  if (existing) logs.push(`封面 ${id} 已在缓存，不重新下载（${path.join(dir, existing)}；要重新下载就删掉这个文件再执行）`)
+  else if (options.cacheOnly) { logs.push(`封面 ${id}：cacheOnly 开启且缓存里没有，不下载`); return null }
+  else {
+    const ext = (/\.(jpe?g|png|webp|gif)(?:[?#]|$)/i.exec(detail.cover)?.[1] || 'jpg').toLowerCase()
+    const file = path.join(dir, `${id}.${ext}`)
+    const tmp = `${file}.${process.pid}.${Date.now()}.part`
+    try {
+      const buffer = await fetchBuffer(detail.cover, options)
+      if (!buffer.length) throw new Error('下载到的是空文件')
+      await mkdir(dir, { recursive: true })
+      await writeFile(tmp, buffer)
+      await rename(tmp, file)
+      logs.push(`下载封面 ${id}（${(buffer.length / 1024).toFixed(0)} KB）→ ${file}`)
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => {})
+      logs.push(`封面：下载失败（${error.message}，${detail.cover}），保持原来的封面`)
+      return null
+    }
+  }
+  if (ctx.item?.config?.cover === want) { logs.push(`封面已经是 ${want}`); return null }
+  logs.push(`封面：${ctx.item?.config?.cover || '（无）'} → ${want}`)
+  return { gal: { config: { cover: want } } }
 }
 
 // 系列关联键：有原档用原档 ID，没有就用自己的 ID，这样原档和它的各语言版本落到同一个键下。
@@ -100,6 +141,8 @@ function normalizeOptions(value = {}) {
     excludeKinds: stringSet(value.excludeKinds),
     includeTags: normalizedTagSet(value.includeTags),
     excludeTags: normalizedTagSet(value.excludeTags),
+    // 下载 DLsite 封面替换 Gal 封面（默认关；只对 Gal）
+    cover: { enabled: value.cover?.enabled === true },
     // 从路径里找编号（只在标题 / 编号 / 章节文件名都没找到时用）：pathFields 是条目上的路径字段（点分隔），
     // pathStrategy = nearest（离作品最近的那一层目录，找到就停）/ all（整条路径里的都要）
     idSearch: {
@@ -309,6 +352,14 @@ async function fetchJson(url, options) {
 }
 
 async function fetchText(url, options) {
+  return fetchBody(url, options, 'text')
+}
+
+async function fetchBuffer(url, options) {
+  return fetchBody(url, options, 'buffer')
+}
+
+async function fetchBody(url, options, as) {
   let lastError
   for (let attempt = 0; attempt <= options.requestMaxRetries; attempt += 1) {
     if (attempt > 0) await sleep(retryDelayMs(attempt, options, lastError?.retryAfterMs))
@@ -332,7 +383,7 @@ async function fetchText(url, options) {
         lastError = error
         continue
       }
-      return await res.text()
+      return as === 'buffer' ? Buffer.from(await res.arrayBuffer()) : await res.text()
     } catch (error) {
       lastError = error
       if (!shouldRetry(error, attempt, options)) throw error

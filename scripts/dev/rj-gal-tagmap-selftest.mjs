@@ -7,6 +7,8 @@
 //     手动改标签按改名后的组认、不配置不改
 //   node scripts/dev/rj-gal-tagmap-selftest.mjs
 import { execFileSync, spawn } from 'node:child_process'
+import http from 'node:http'
+import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -82,6 +84,18 @@ async function seedCache(dir, ids) {
 }
 
 // ================= 服务端：Gal =================
+// 模拟 DLsite 的图片服务器（封面）
+const sharp = createRequire(path.join(root, 'web', 'package.json'))('sharp')
+const COVER = await sharp({ create: { width: 30, height: 40, channels: 3, background: { r: 10, g: 120, b: 200 } } }).jpeg().toBuffer()
+let coverHits = 0
+let coverFail = false
+const img = http.createServer((req, res) => {
+  if (coverFail) { res.writeHead(503); res.end(); return }
+  coverHits++
+  res.writeHead(200, { 'content-type': 'image/jpeg' }); res.end(COVER)
+})
+await new Promise((r) => img.listen(0, '127.0.0.1', r))
+const COVER_URL = `http://127.0.0.1:${img.address().port}/modpub/images2/work/doujin/RJ01235000/RJ01234567_img_main.jpg`
 const dataDir = path.join(work, 'data')
 await mkdir(dataDir, { recursive: true })
 const port = 8179
@@ -96,6 +110,7 @@ const postJson = (p, v) => api(p, { method: 'POST', headers: { 'content-type': '
 try {
   const RJ = 'RJ01234567'
   await seedCache(path.join(dataDir, 'cache', 'library', 'tag-script-cache', 'rj-dlsite-v1'), [RJ, 'RJ02222222'])
+  await writeFile(path.join(dataDir, 'cache', 'library', 'tag-script-cache', 'rj-dlsite-v1', `${RJ}.json`), J(detail(RJ, { cover: COVER_URL })))
   const gameDir = path.join(work, 'games', RJ, '游戏本体')
   await mkdir(gameDir, { recursive: true })
   const form = new FormData()
@@ -136,7 +151,7 @@ try {
   check('配了映射（不带 force 也重跑）：社团 / 发售日期 / 去掉前缀的标签按新名字写入', r.status === 'completed' && has('社团: 枕') && has('发售日期: 2023-02-24') && has('校园') && has('巨乳'), J([r.status, it.tags]))
   check('映射后旧名字的标签都被替换掉；drop 的不写', !it.tags.some((t) => /^(DL社团|DL发售日|DL标签|DL站点|DL脚本)\s*:/.test(t)), J(it.tags))
   // 互斥组跟着改名：发售日变了，旧的「发售日期」被替换而不是并存
-  await writeFile(path.join(dataDir, 'cache', 'library', 'tag-script-cache', 'rj-dlsite-v1', `${RJ}.json`), J(detail(RJ, { releaseDate: '2024-01-01' })))
+  await writeFile(path.join(dataDir, 'cache', 'library', 'tag-script-cache', 'rj-dlsite-v1', `${RJ}.json`), J(detail(RJ, { releaseDate: '2024-01-01', cover: COVER_URL })))
   r = await run('rj-dlsite-v1')
   it = await galItem()
   check('互斥组跟着改名：发售日换了，「发售日期」只留新值', it.tags.filter((t) => t.startsWith('发售日期')).length === 1 && it.tags.includes('发售日期: 2024-01-01'), J(it.tags))
@@ -151,9 +166,30 @@ try {
   await setRj({ byType: { gal: { scriptEnabled: true } } })
   r = await run('rj-dlsite-v1', false)
   it = await galItem()
+  // ---- 封面（cover.enabled，默认关）----
+  const coverDir = path.join(dataDir, 'cache', 'external-covers', 'dlsite')
+  check('封面开关默认关：没下载、Gal 封面没动', coverHits === 0 && !String((await galItem()).config?.cover || '').startsWith('dlsite:'), J([coverHits, (await galItem()).config?.cover]))
+  await setRj({ cacheOnly: false, byType: { gal: { scriptEnabled: true, cover: { enabled: true } } } })
+  r = await run('rj-dlsite-v1')
+  it = await galItem()
+  check('打开封面：下载 DLsite 封面到缓存，Gal 封面换成 dlsite:RJ01234567', r.status === 'completed' && it.config?.cover === `dlsite:${RJ}` && coverHits === 1 && (r.logs || []).some((l) => /下载封面 RJ01234567/.test(l)), J([r.status, it.config?.cover, coverHits, r.logs?.filter((l) => /封面/.test(l))]))
+  const thumb = await fetch(base + it.cover)
+  check('卡片封面接口返回缓存里的这张图', thumb.status === 200 && /image\//.test(thumb.headers.get('content-type') || ''), `${thumb.status}`)
+  r = await run('rj-dlsite-v1')
+  check('再跑：缓存已有，不重新下载', coverHits === 1 && (r.logs || []).some((l) => /已在缓存，不重新下载/.test(l)), J(r.logs?.filter((l) => /封面/.test(l))))
+  const layout = await run('gal-layout')
+  check('gal-layout 重跑：保留 dlsite: 封面', (await galItem()).config?.cover === `dlsite:${RJ}` && (layout.logs || []).some((l) => /保留 DLsite 封面/.test(l)), J([(await galItem()).config?.cover, (layout.logs || []).filter((l) => /封面/.test(l))]))
+  await rm(path.join(coverDir, `${RJ}.jpg`))
+  coverFail = true
+  r = await run('rj-dlsite-v1')
+  check('下载失败：任务照常完成，日志写原因，封面不动', r.status === 'completed' && (await galItem()).config?.cover === `dlsite:${RJ}` && (r.logs || []).some((l) => /下载失败/.test(l)), J(r.logs?.filter((l) => /封面/.test(l))))
+  coverFail = false
+  await setRj({ byType: { gal: { scriptEnabled: true } } })
+
   check('去掉映射再跑：回到 DL社团 / DL标签 这些原名字', has === has && it.tags.includes('DL社团: 枕') && it.tags.includes('DL标签: 学園もの') && !it.tags.includes('社团: 枕'), J(it.tags))
 } finally {
   server.kill()
+  img.close()
   await rm(work, { recursive: true, force: true }).catch(() => {})
   if (fail && serverErr) console.log(serverErr.slice(-2000))
 }

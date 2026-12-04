@@ -4825,6 +4825,8 @@ async function executeTagScript(script, { type, item, units, selectedUnitIds = [
       archiveGallery: type === ARCHIVE_TYPE ? archiveGalleryScriptServices(item?.itemId) : null,
       // VNDB 本地索引：match(标题数组) → 作品编号数组；details(编号) → 作品详情；tags() → 标签定义；meta() → 索引信息
       vndb: vndbIndex,
+      // 外部来源封面的缓存目录（按来源分子目录，比如 dlsite）：脚本下载到这里，Gal 读封面时也从这里取
+      coverCache: { dir: (source) => path.join(DATA_DIR, 'cache', 'external-covers', safeSegment(String(source || 'misc'))) },
     },
     config,
   }

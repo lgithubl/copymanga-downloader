@@ -384,6 +384,16 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
       if (!(await stat(file).catch(() => null))) throw Error('VNDB 封面缓存不存在（重跑 vndb-v1 会重新下载）')
       return file
     }
+    // rj-dlsite-v1 下载的 DLsite 封面：<DATA_DIR>/cache/external-covers/dlsite/RJ….<扩展名>
+    const dlsiteCover = /^dlsite:((?:RJ|VJ|BJ|EJ)\d{6,8})$/.exec(String(item.coverPath))
+    if (dlsiteCover) {
+      const dir = path.join(dataDir, 'cache', 'external-covers', 'dlsite')
+      for (const ext of ['jpg', 'jpeg', 'png', 'webp', 'gif']) {
+        const file = path.join(dir, `${dlsiteCover[1]}.${ext}`)
+        if (await stat(file).catch(() => null)) return file
+      }
+      throw Error('DLsite 封面缓存不存在（重跑 rj-dlsite-v1 会重新下载）')
+    }
     if(String(item.coverPath).startsWith('exe:')) return exeIconFile(item,item.coverPath)
     if(!String(item.coverPath).startsWith('icon:')) return resolveAsset(item,item.coverPath,{allowMedia:true})
     const rel=item.coverPath.slice(5)
