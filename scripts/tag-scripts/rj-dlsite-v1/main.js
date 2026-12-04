@@ -11,7 +11,11 @@ export async function generateTags(ctx) {
   const units = Array.isArray(ctx.units) ? ctx.units : []
   const itemProductIds = productIdsFromTexts([ctx.item?.productId, ctx.item?.title, ctx.item?.itemId, ctx.item?.path, ctx.item?.sourcePath])
   const unitIds = new Map(units.map((unit) => [unit.unitId, productIdsFromTexts(unitTexts(unit))]))
-  const allProductIds = unique([...itemProductIds, ...[...unitIds.values()].flat()])
+  let allProductIds = unique([...itemProductIds, ...[...unitIds.values()].flat()])
+  // 上面（标题 / 编号 / 章节文件名）都没找到时，再按 idSearch.pathFields 从条目的路径字段里找（默认不配置 = 不找，媒体条目行为不变）。
+  // Gal 的游戏目录常是 /…/RJ123456/游戏名：编号在上一层目录，目录名和标题里都没有
+  const pathFound = allProductIds.length ? null : productIdsFromPaths(ctx.item, options.idSearch)
+  if (pathFound?.ids.length) allProductIds = pathFound.ids
 
   const itemCandidates = [
     tag('script_version', `DL脚本: ${ctx.script?.version || 'unknown'}`),
@@ -22,7 +26,7 @@ export async function generateTags(ctx) {
   ]
 
   const detailsById = new Map()
-  const logs = [`识别编号 ${allProductIds.length ? allProductIds.join(', ') : '无'}`]
+  const logs = [`识别编号 ${allProductIds.length ? allProductIds.join(', ') : '无'}${pathFound?.ids.length ? `（从路径 ${pathFound.field} 的「${pathFound.segment}」找到，策略 ${options.idSearch.pathStrategy}）` : ''}`]
   for (const productId of allProductIds) {
     const detail = await loadProductDetail(productId, options, ctx.cacheDir)
     detailsById.set(productId, detail)
@@ -96,7 +100,39 @@ function normalizeOptions(value = {}) {
     excludeKinds: stringSet(value.excludeKinds),
     includeTags: normalizedTagSet(value.includeTags),
     excludeTags: normalizedTagSet(value.excludeTags),
+    // 从路径里找编号（只在标题 / 编号 / 章节文件名都没找到时用）：pathFields 是条目上的路径字段（点分隔），
+    // pathStrategy = nearest（离作品最近的那一层目录，找到就停）/ all（整条路径里的都要）
+    idSearch: {
+      pathFields: Array.isArray(value.idSearch?.pathFields) ? value.idSearch.pathFields.map(String).filter(Boolean) : [],
+      pathStrategy: value.idSearch?.pathStrategy === 'all' ? 'all' : 'nearest',
+    },
   }
+}
+
+function fieldValue(source, fieldPath) {
+  let value = source
+  for (const key of String(fieldPath).split('.')) value = value === null || value === undefined ? undefined : value[key]
+  return typeof value === 'string' ? value : ''
+}
+
+// 按配置的顺序看每个路径字段：nearest 从最后一层往上逐层找，第一个带编号的那层停下（这一层名字里有几个编号就都要）；
+// all 整条路径里的编号都要。返回 { ids, field, segment }
+export function productIdsFromPaths(item, idSearch = {}) {
+  for (const field of idSearch.pathFields || []) {
+    const value = fieldValue(item || {}, field)
+    if (!value) continue
+    if (idSearch.pathStrategy === 'all') {
+      const ids = productIdsFromTexts([value])
+      if (ids.length) return { ids, field, segment: value }
+      continue
+    }
+    const segments = value.split(/[\\/]+/).filter(Boolean)
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const ids = productIdsFromTexts([segments[i]])
+      if (ids.length) return { ids, field, segment: segments[i] }
+    }
+  }
+  return { ids: [], field: '', segment: '' }
 }
 
 async function loadProductDetail(productId, options, cacheDir, depth = 0) {

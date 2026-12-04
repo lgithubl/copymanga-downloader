@@ -13,12 +13,14 @@
 // 服务端自己读的键（和 scriptTimeoutMs 一样以 script 开头，保留给服务端，脚本不要拿来当自己的选项名）：
 //   "scriptEnabled": false —— 对这一类条目不运行这个脚本（服务端直接跳过，已有的标签原样保留）；不会传给脚本。
 //   不叫 "enabled"：anidb-udp-v1 已经有一个叫 enabled 的选项（意思是「运行但什么都不做」），会撞名。
+//   "scriptTagMap": {...}  —— 脚本产出的标签写入前先改名 / 换值 / 丢弃（见 applyTagMap），用来把不同脚本的标签统一
+//   （比如 rj-dlsite 的「DL社团: 枕」和 vndb 的「社团: 枕」）。不配置就不改。
 
 import { createHash } from 'node:crypto'
 
 export const LAYER_KEYS = ['byType', 'byProfile']
 // 只给服务端用、不传给脚本的键
-export const SERVER_ONLY_KEYS = ['scriptEnabled']
+export const SERVER_ONLY_KEYS = ['scriptEnabled', 'scriptTagMap']
 
 export function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -54,7 +56,105 @@ export function resolveScriptOptions({ defaultOptions = {}, userOptions = {}, ty
     effective = deepMerge(effective, byProfile[profile])
     layers.push(`byProfile.${profile}`)
   }
-  return { options: stripServerKeys(effective), enabled: effective.scriptEnabled !== false, layers }
+  const tagMap = isPlainObject(effective.scriptTagMap) ? effective.scriptTagMap : null
+  return { options: stripServerKeys(effective), enabled: effective.scriptEnabled !== false, tagMap, layers }
+}
+
+// —— 标签映射（scriptTagMap）——
+// {
+//   "drop":   ["DL站点"],                          这些前缀的标签整个丢掉
+//   "values": { "DL标签": { "学園もの": "校园" } },  按原前缀换值（值不在表里保留原值；换成 "" = 丢掉）
+//   "prefix": { "DL社团": "社团", "DL标签": "" },   前缀改名（"" = 去掉前缀只留值）
+//   "rules":  [{ "match": "^DL年龄: 全年齢$", "replace": "年龄: 全年龄", "flags": "" }]  正则替换整个标签（结果为空 = 丢掉）
+// }
+// 按 drop → values → prefix → rules 的顺序处理。前缀、值的比较不分大小写（标签本身也不分大小写）
+function splitTag(tag) {
+  const match = /^([^:：]+?)\s*[:：]\s*(.*)$/.exec(String(tag || '').trim())
+  return match ? { prefix: match[1].trim(), value: match[2].trim() } : { prefix: '', value: String(tag || '').trim() }
+}
+const lowerKeyMap = (object) => new Map(Object.entries(isPlainObject(object) ? object : {}).map(([key, value]) => [key.trim().toLowerCase(), value]))
+
+export function compileTagMap(map) {
+  if (!isPlainObject(map)) return null
+  const errors = []
+  const rules = []
+  for (const rule of Array.isArray(map.rules) ? map.rules : []) {
+    try {
+      rules.push({ re: new RegExp(String(rule?.match ?? ''), String(rule?.flags ?? '').replace(/[^imsu]/g, '')), replace: String(rule?.replace ?? '') })
+    } catch (error) {
+      errors.push(`scriptTagMap.rules 里的正则无效，忽略：${rule?.match}（${error.message}）`)
+    }
+  }
+  const values = new Map([...lowerKeyMap(map.values)].map(([prefix, table]) => [prefix, lowerKeyMap(table)]))
+  return {
+    drop: new Set((Array.isArray(map.drop) ? map.drop : []).map((prefix) => String(prefix).trim().toLowerCase())),
+    values,
+    prefix: lowerKeyMap(map.prefix),
+    rules,
+    errors,
+  }
+}
+
+// 返回映射后的标签（丢掉的不返回）；一个标签只映射成一个
+export function mapTag(tag, compiled) {
+  if (!compiled) return String(tag)
+  let { prefix, value } = splitTag(tag)
+  const key = prefix.toLowerCase()
+  if (prefix && compiled.drop.has(key)) return ''
+  const table = prefix ? compiled.values.get(key) : null
+  if (table?.has(value.toLowerCase())) value = String(table.get(value.toLowerCase()) ?? '')
+  if (prefix && !value) return ''
+  let out = prefix ? `${prefix}: ${value}` : value
+  if (prefix && compiled.prefix.has(key)) {
+    const renamed = String(compiled.prefix.get(key) ?? '').trim()
+    out = renamed ? `${renamed}: ${value}` : value
+  }
+  for (const rule of compiled.rules) out = out.replace(rule.re, rule.replace)
+  return out.trim()
+}
+
+export function mapTags(tags, compiled) {
+  if (!compiled) return tags
+  const seen = new Set()
+  const out = []
+  for (const tag of tags || []) {
+    const mapped = mapTag(tag, compiled)
+    if (!mapped || seen.has(mapped.toLowerCase())) continue
+    seen.add(mapped.toLowerCase())
+    out.push(mapped)
+  }
+  return out
+}
+
+// 互斥标签组跟着改名：丢掉的、去掉前缀的组不再是组；改名的换成新名字
+export function mapTagGroups(groups, compiled) {
+  if (!compiled) return [...(groups || [])]
+  const out = []
+  for (const group of groups || []) {
+    const key = String(group).trim().toLowerCase()
+    if (compiled.drop.has(key)) continue
+    if (compiled.prefix.has(key)) {
+      const renamed = String(compiled.prefix.get(key) ?? '').trim()
+      if (renamed) out.push(renamed)
+      continue
+    }
+    out.push(String(group))
+  }
+  return out
+}
+
+// 一个脚本配置里出现过的所有 scriptTagMap（全局 / 各 byType / 各 byProfile）：手动改标签时，
+// 服务端要按改名后的名字认「这是哪个互斥组」
+export function allTagMaps(defaultOptions = {}, userOptions = {}) {
+  const merged = deepMerge(defaultOptions, userOptions)
+  const maps = []
+  if (isPlainObject(merged.scriptTagMap)) maps.push(merged.scriptTagMap)
+  for (const layer of LAYER_KEYS) {
+    for (const entry of Object.values(isPlainObject(merged[layer]) ? merged[layer] : {})) {
+      if (isPlainObject(entry?.scriptTagMap)) maps.push(deepMerge(merged.scriptTagMap || {}, entry.scriptTagMap))
+    }
+  }
+  return maps
 }
 
 // 生效配置的指纹：记进脚本的运行记录。配置改了（哪怕脚本版本没变），「同版本已生成，跳过」就不再成立。

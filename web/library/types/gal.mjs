@@ -63,6 +63,19 @@ const extOf = (file) => path.extname(file).slice(1).toLowerCase()
 const contentTypeOf = (file) => MIME[extOf(file)] || 'application/octet-stream'
 const sha1 = (value) => createHash('sha1').update(value).digest('hex')
 
+const GAL_DLSITE_KEYS = ['productId', 'originalProductId', 'status', 'site', 'originalSite', 'title', 'circle', 'cover', 'releaseDate', 'error', 'fetchedAt']
+const GAL_DLSITE_TRANSLATION_KEYS = ['productId', 'site', 'title', 'circle', 'cover', 'releaseDate']
+function normalizeGalDlsite(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const out = {}
+  for (const key of GAL_DLSITE_KEYS) out[key] = String(value[key] || '')
+  if (value.translation && typeof value.translation === 'object' && !Array.isArray(value.translation)) {
+    out.translation = {}
+    for (const key of GAL_DLSITE_TRANSLATION_KEYS) out.translation[key] = String(value.translation[key] || '')
+  } else out.translation = null
+  return out
+}
+
 export function normalizeGalOptions(value = {}) {
   const v = value && typeof value === 'object' ? value : {}
   const adapters = (Array.isArray(v.adapters) ? v.adapters : GAL_DEFAULT_OPTIONS.adapters).map(String).filter((id) => galAdapterIds().includes(id))
@@ -143,10 +156,11 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
       tags: parseTags(raw?.tags || []),
       cover: '',
       coverPath: '',
-      productId: '',
+      // DLsite 信息（rj-dlsite-v1 在 Gal 上运行时写；字段和媒体条目一样）。原来这里强制清空，脚本写了也存不下来
+      productId: String(raw?.productId || ''),
       sourceProfile: String(raw?.sourceProfile || GAL_PROFILE),
       workKey: String(raw?.workKey || ''),
-      dlsite: null,
+      dlsite: normalizeGalDlsite(raw?.dlsite),
       // 脚本格式适配器（可以有几个，按顺序试）
       adapters: (Array.isArray(raw?.adapters) ? raw.adapters.map(String) : []).filter((id) => galAdapterIds().includes(id)).slice(0, 5),
       source: { path: String(raw?.source?.path || '') },
@@ -612,6 +626,18 @@ export function createGalHandler({ type = GAL_TYPE, dataDir, safeSegment, pathEx
     if (patch.title !== undefined && String(patch.title || '').trim()) next.title = String(patch.title).trim()
     const published = Date.parse(String(patch.publishedAt || ''))
     if (Number.isFinite(published)) next.publishedAt = new Date(published).toISOString()
+    // DLsite 信息：按字段合并（只写了部分字段时不冲掉别的），和媒体条目的 mergeItemPatch 一样
+    if (patch.dlsite && typeof patch.dlsite === 'object' && !Array.isArray(patch.dlsite)) {
+      const current = normalizeGalDlsite(item.dlsite) || {}
+      const merged = { ...current }
+      for (const key of GAL_DLSITE_KEYS) if (patch.dlsite[key] !== undefined) merged[key] = String(patch.dlsite[key] || '')
+      if (patch.dlsite.translation && typeof patch.dlsite.translation === 'object') {
+        merged.translation = { ...(current.translation || {}) }
+        for (const key of GAL_DLSITE_TRANSLATION_KEYS) if (patch.dlsite.translation[key] !== undefined) merged.translation[key] = String(patch.dlsite.translation[key] || '')
+      }
+      next.dlsite = normalizeGalDlsite(merged)
+      if (next.dlsite?.productId && !next.productId) next.productId = next.dlsite.productId
+    }
     // gal.config：tag 脚本（gal-layout）写的配置补丁。默认合并（补丁里写了的字段替换原来的，值为 null = 删掉回默认），replace = 整体替换
     if (patch.gal && typeof patch.gal === 'object' && !Array.isArray(patch.gal) && patch.gal.config !== undefined) {
       const applied = applyGalConfigPatchWithWarnings(item.config, patch.gal.config, { replace: patch.gal.replace === true })

@@ -1,10 +1,15 @@
 {
   "id": "rj-dlsite-v1",
   "name": "RJ / DLsite v1",
-  "version": "1.0.9",
-  "description": "从媒体文件名、目录和标题提取 RJ/VJ/BJ/EJ 编号，并尝试从 DLsite 获取作品 tag；同时生成「系列」关联键（有原档用原档 ID，否则用自身 ID）。",
-  "scope": ["item"],
-  "libraryTypes": ["media"],
+  "version": "1.1.0",
+  "description": "从媒体文件名、目录和标题提取 RJ/VJ/BJ/EJ 编号，并尝试从 DLsite 获取作品 tag；同时生成「系列」关联键（有原档用原档 ID，否则用自身 ID）。 也可以用在 Gal 条目上（默认关闭：配置里 byType.gal.scriptEnabled 设 true）；标题 / 章节文件名里都没有编号时，按 idSearch.pathFields 从路径里找（Gal 默认 source.path，pathStrategy: nearest = 离游戏目录最近的那层、all = 整条路径都要），媒体条目默认不看路径、行为不变。",
+  "scope": [
+    "item"
+  ],
+  "libraryTypes": [
+    "media",
+    "gal"
+  ],
   "exclusiveTagGroups": [
     "RJ生成",
     "编号",
@@ -36,6 +41,17 @@
     "includeKinds": [],
     "excludeKinds": [],
     "includeTags": [],
-    "excludeTags": []
+    "excludeTags": [],
+    "byType": {
+      "gal": {
+        "scriptEnabled": false,
+        "idSearch": {
+          "pathFields": [
+            "source.path"
+          ],
+          "pathStrategy": "nearest"
+        }
+      }
+    }
   }
 }

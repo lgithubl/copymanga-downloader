@@ -23,7 +23,7 @@ import { callGsvTtsBatched } from './library/epub-tts.mjs'
 import { padWavSilence } from './library/wav-pad.mjs'
 import { createVndbIndexReader, readVndbDumpStatus } from './library/vndb-dump.mjs'
 import { fork } from 'node:child_process'
-import { deepMerge, optionsFingerprint, resolveScriptOptions, scriptAppliesToType } from './library/script-options.mjs'
+import { allTagMaps, compileTagMap, deepMerge, mapTagGroups, mapTags, optionsFingerprint, resolveScriptOptions, scriptAppliesToType } from './library/script-options.mjs'
 import { createGalTranslator } from './library/gal-translate.mjs'
 import { cleanGalTtsRules, createGalTts } from './library/gal-tts.mjs'
 import { annotateEpubSentences } from './library/epub-tts-sentences.mjs'
@@ -4660,7 +4660,8 @@ async function runTagJob(job) {
         results.push({ scriptId, actionId: action.id, scriptVersion: action.version, status: 'skipped', message: `配置里对这类条目关闭了（${resolved.layers.join(' + ') || '全局'} 里 scriptEnabled: false），已有标签不动` })
         continue
       }
-      const optionsHash = optionsFingerprint(resolved.options)
+      // 标签映射也算生效配置：改了映射要重跑（旧名字的标签换成新名字）。没配映射时指纹和原来一样，不会白白重跑
+      const optionsHash = resolved.tagMap ? optionsFingerprint({ options: resolved.options, scriptTagMap: resolved.tagMap }) : optionsFingerprint(resolved.options)
       const previous = await readTagRun(job.type, job.itemId, action.id)
       // 同版本 + 同配置才算「已生成」；老的运行记录没有配置指纹，按原来的规则只比版本
       const sameOptions = !previous?.optionsHash || previous.optionsHash === optionsHash
@@ -4679,7 +4680,7 @@ async function runTagJob(job) {
         ? units.filter((unit) => job.unitIds.includes(unit.unitId))
         : units
       const output = await executeTagScript(action, { type: job.type, item, units: selectedUnits, selectedUnitIds: job.unitIds || [], options: resolved.options })
-      const applied = await applyTagScriptOutput({ type: job.type, itemId: job.itemId, script: action, output, unitIds: job.unitIds || [], optionsHash })
+      const applied = await applyTagScriptOutput({ type: job.type, itemId: job.itemId, script: action, output, unitIds: job.unitIds || [], optionsHash, tagMap: compileTagMap(resolved.tagMap) })
       results.push({ scriptId, actionId: action.id, scriptVersion: action.version, status: 'completed', ...applied })
     } catch (error) {
       results.push({ scriptId, actionId: scriptId, scriptVersion: action?.version || '', status: 'failed', message: error.message })
@@ -5045,20 +5046,29 @@ function normalizeScriptDetails(value) {
   }
 }
 
-async function applyTagScriptOutput({ type, itemId, script, output, unitIds = [], optionsHash = '' }) {
+async function applyTagScriptOutput({ type, itemId, script, output, unitIds = [], optionsHash = '', tagMap = null }) {
   const handler = libraryHandler(type)
   if (!handler.updateItemTags || !handler.updateUnitTags) throw new Error('当前媒体类型不支持 tag 更新')
   const previous = await readTagRun(type, itemId, script.id)
   const allRuns = await readAllTagRuns(type, itemId)
   const overrides = await readTagOverrides(type, itemId)
   const next = normalizeTagScriptOutput(output)
+  // scriptTagMap：写入前先改名 / 换值 / 丢弃；互斥组（manifest 声明的 + 脚本这次声明的）跟着改名
+  let manifestGroups = [...scriptExclusiveGroups(script)]
+  if (tagMap) {
+    next.itemTags = mapTags(next.itemTags, tagMap)
+    next.unitTags = next.unitTags.map((entry) => ({ ...entry, tags: mapTags(entry.tags, tagMap) })).filter((entry) => entry.tags.length)
+    next.exclusiveTagGroups = mapTagGroups(next.exclusiveTagGroups, tagMap)
+    manifestGroups = mapTagGroups(parseTags(script?.exclusiveTagGroups || []), tagMap).map(normalizeTagName)
+    if (tagMap.errors.length) next.logs = [...next.logs, ...tagMap.errors]
+  }
   const selectedUnitIds = new Set(unitIds || [])
   if (selectedUnitIds.size) {
     next.unitTags = next.unitTags.filter((entry) => selectedUnitIds.has(entry.unitId))
     next.unitPatches = next.unitPatches.filter((entry) => selectedUnitIds.has(entry.unitId))
     next.itemTags = []
   }
-  const exclusiveGroups = new Set([...scriptExclusiveGroups(script), ...next.exclusiveTagGroups.map(normalizeTagName)])
+  const exclusiveGroups = new Set([...manifestGroups, ...next.exclusiveTagGroups.map(normalizeTagName)])
   const item = await handler.getItem(itemId)
   const previousItemTags = previous?.itemTags || []
   let updatedItem = item
@@ -5173,7 +5183,13 @@ function scriptExclusiveGroups(script) {
 
 async function knownExclusiveTagGroups() {
   const scripts = await scanMetadataActions()
-  return new Set(scripts.flatMap((script) => script.exclusiveTagGroups || []).map(normalizeTagName))
+  const groups = scripts.flatMap((script) => script.exclusiveTagGroups || [])
+  // 配了 scriptTagMap 的脚本：改名后的互斥组也要认（手动改标签时按新名字记「手动指定」）
+  for (const script of scripts) {
+    if (!script.exclusiveTagGroups?.length || !script.defaultOptions) continue
+    for (const map of allTagMaps(script.defaultOptions, script.userOptions || {})) groups.push(...mapTagGroups(script.exclusiveTagGroups, compileTagMap(map)))
+  }
+  return new Set(groups.map(normalizeTagName))
 }
 
 function canonicalizeExclusiveTags(tags, exclusiveGroups = new Set()) {
