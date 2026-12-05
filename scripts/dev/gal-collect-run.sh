@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.78"
+VERSION="3.79"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-two$'
@@ -2850,6 +2850,10 @@ def new_game_detail_files(items, label):
         if samples:
             selected=[(i,x) for i,x in enumerate(entries) if re.search(r'\.(tjs|ini|txt\.scn|ks|scn)$',x['name'],re.I) and x.get('size',0)<=256*1024]
             selected=selected[:6]+selected[6:][::max(1,len(selected[6:])//10)][:10]
+            if label=='jitaku-xp3':
+                for ext in ('.stand','.stage','.func'):
+                    selected += [(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and x.get('size',0)<=256*1024][:2]
+                selected=list({i:(i,x)for i,x in selected}.values())
             if not selected:selected=[(i,x) for i,x in enumerate(entries) if x.get('flags') and 32<x.get('size',0)<=64*1024][:6]
             for i,x in selected:
                 for k,(_flag,off,original,stored) in enumerate(x['segments']):
