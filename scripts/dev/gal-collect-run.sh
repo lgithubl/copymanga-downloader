@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.97"
+VERSION="3.98"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:omega-followup$'
@@ -3677,9 +3677,13 @@ def omega_detail_files(items):
         if len(b)!=n:raise RuntimeError('Omega truncated index: '+e.rel)
         return b
     def sample(e,entries,family):
+        requested=set(['bgm/08織節家のテーマ.ogg', 'effect/白もや縁.png', 'tobasicg/ミンミン蝉と火山01.png', 'tobasicg/ミンミン蝉と火山02.png', 'bg/32織節家前昼.png', 'voice/akn/akn0000.ogg', 'obj/秋奈/普段着01/02微笑み1.png', 'obj/秋奈/普段着01/01通常2.png', 'voice/akn/akn0001.ogg', 'voice/akn/akn0002.ogg', 'se/アイキャッチ03.ogg', 'ev/open-01-01-001.png', 'ev/open-01-02-001.png', 'bgm/19エロシーン03.ogg', 'ev/aki-01-01-003.png', 'voice/akn/akn0257.ogg', 'ev/aki-01-01-001.png', 'voice/akn/akn0258.ogg', 'ev/aki-01-01-004.png', 'voice/akn/akn0259.ogg', 'effect/白.png', 'bg/30織節家洗面所昼.png', 'obj/秋奈/普段着01/13a照れ1.png', 'bgm/20明るい曲.ogg', 'bg/01電車内昼.png', 'voice/etc/anu/anu0000.ogg', 'voice/etc/krs/krs0000.ogg', 'voice/etc/krs/krs0001.ogg', 'effect/外側line.anm/0.png', 'effect/外line1.png', 'effect/外line2.png', 'effect/外line3.png', 'effect/外line4.png', 'obj/夏実/普段着02/01通常1.png', 'bgm/11ドタバタ.ogg', 'ev/OP0627-02101.png', 'bgm/16コミカル.ogg', 'ev/OP0628-01106.png', 'voice/akn/akn0132.ogg', 'ev/OP0628-01105.png', 'voice/akn/akn0133.ogg', 'ev/OP0628-01104.png', 'voice/akn/akn0134.ogg', 'image/cut/c_冒頭イメージ.b.png', 'music/wbgm01.ogg', 'image/cut/c_青空1.png', 'image/cut/eyecatch01.b.png', 'music/wbgm13.ogg', 'chara/仲居/仲居_小_旅館制服_1_微笑01.png', 'voice/naka0001.ogg', 'chara/仲居/仲居_小_旅館制服_1_微笑02.png', 'voice/naka0002.ogg', 'chara/仲居/仲居_小_旅館制服_1_喜び01.png', 'voice/naka0003.ogg', 'music/wbgm09.ogg', 'voice/sizu1023.ogg', 'face/雫/雫_小_私服_1_70キス02.png', 'image/ev/w＠03_02_1_006.png', 'voice/sizu1024.ogg', 'voice/sizu1025.ogg', 'image/ev/w＠03_02_1_001.png', 'image/effect/フラッシュh.b.png', 'image/cut/c_black.png', '画像/cutin/c_青空1.png', '音楽/25孤独の曲.ogg', '画像/cutin/c_緑01.png', '画像/ev/c_t01_01_1_01.png', '画像/ev/c_t01_01_2_01.png', '画像/ev/c_t01_01_1_02.png', '画像/bg/color_白.png', '音楽/24苦しみの曲.ogg', '音楽/04ヒロインの曲.ogg', '画像/ev/y01_02_004.png', '音楽/23.心温まるh.ogg', '画像/ev/y01_02_003.png', '画像/ev/y01_02_007.png', 'graph/main_window', 'graph/icon_skip', 'graph/icon_autoskip', 'graph_bs/CHR_世枝瑠_悲_私服L', 'voice/0300196', 'bgm/16', 'graph_bs/CHR_世枝瑠_基_私服L_表情', 'graph_bs/CHR_世枝瑠_基_私服L', 'voice/0300197', 'voice/0300198', 'bgm/17', 'bgm/03'])
         selected=[]
         for row in entries:
             name=row['name'].lower()
+            normalized=name.replace('\\','/');stem=os.path.splitext(os.path.basename(e.rel))[0].lower()
+            if normalized in requested or stem+'/'+normalized in requested or family.startswith('ast')and any(w.endswith('/'+normalized)for w in requested):
+                if row['size']<=16*MB:part(e,row['offset'],row['size'],'scene-referenced-real-media')
             if family=='fvp':part(e,row['offset'],min(64,row['size']),'native-image-audio-header')
             if re.search(r'\.(s|ks|scn|adv|anm|txt|csv|ini|cfg|tbl|xml|lua|json)$',name)or'pack_keyfile'in name:
                 part(e,row['offset'],row['size'],'script-or-definition');selected.append(row['name'])
@@ -3697,7 +3701,7 @@ def omega_detail_files(items):
         if followup and qlie:
             if low.endswith('.exe')and e.rel.count('/')==0 and e.size<=40*MB or base in ('mai@kf.dll','main.bin'):
                 for off in range(0,e.size,8*MB):part(e,off,min(8*MB,e.size-off),'complete-native-key-source')
-            continue
+            # Continue with archive ranges so media requests are also collected.
         if low.endswith('.hcb')or base=='key.fkey' or low.endswith('.exe')and e.rel.count('/')==0 and not re.search(r'config|setting|launch|patch|filecheck|エンジン',low):
             if e.size<=8*MB:part(e,0,e.size,'bytecode-or-native-key-source')
         if low.endswith('.pack')and e.rel.count('/')<=1:
@@ -3782,7 +3786,7 @@ def collect_omega_probe():
             if any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)for n in fs):games.append(d);ds[:]=[]
             else:ds[:]=sorted(n for n in ds if depth<4 and not EXCL.search(n+'/') and n.lower()not in('node_modules','arc'))
     games=list(dict.fromkeys(games))
-    if RULES_RE.pattern=='^publisher:omega-followup$':games=[g for g in games if any(n in os.path.basename(g)for n in('クラ☆','彼女×','理与','かつて','雪おんな'))]
+    
     if not games or len(games)>32:raise RuntimeError('ωstar game count outside 1..32: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
