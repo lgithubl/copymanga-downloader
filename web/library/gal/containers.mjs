@@ -52,6 +52,7 @@ import { extractZipMember, parseZipCentral, parseZipEnd } from './l2d-zip.mjs'
 import { Psb, isPsb } from './psb.mjs'
 import { readArtemisPngInfo } from './artemis-png.mjs'
 import { pf8Decrypt, readPf8Index } from './pf8.mjs'
+import { convertReaani2Ast } from './artemis-reaani2.mjs'
 import { convertEmotePsb, findEmoteSeed } from './emote-psb.mjs'
 import { unpremultiplyPng } from './png-unpremultiply.mjs'
 import { compileSafeRegex } from './voice.mjs'
@@ -102,7 +103,8 @@ const BGI_BS_DECODER = {
 // Artemis（pf8 里的 .ast = Lua 表脚本）：调用方已经把条目解密成明文，这里只检查是不是 ast 并原样输出（适配器 artemis::ast 吃文本）
 const ARTEMIS_AST_DECODER = {
   ext: 'ast',
-  decode(buffer) {
+  decode(buffer, context = {}) {
+    if (context.reaani2 === true) return convertReaani2Ast(buffer, context)
     const text = buffer.toString('utf8').replace(/^\uFEFF/, '')
     if (!/^\s*astver\s*=/.test(text.slice(0, 64))) throw new Error('不是 Artemis ast')
     return text
@@ -218,7 +220,8 @@ const arcRegex = (cfg) => (cfg.format === 'nekopack' ? /\.pak$/i : cfg.format ==
 // 按 config.containers.format：willplus（默认）/ buriko（BGI 的 BURIKO ARC20）。两种都返回 { size, entries: [{ name, offset, size }] }
 const readIndexFor = (file, cfg) => (cfg?.format === 'edo' ? readEdoIndex(file) : cfg?.format === 'pac' ? readPacIndex(file) : cfg?.format === 'buriko' ? readBurikoArcIndex(file) : cfg?.format === 'pf8' ? readPf8Index(file) : ['arcfam','silky'].includes(cfg?.format) ? readArcfamIndex(file) : cfg?.format === 'xfl' ? readXflIndex(file) : readArcIndex(file))
 // pf8（Artemis）：按扩展名分——.ast = 脚本（解密后交给解码器），图 / 声音 = 资源（取出来时解密），别的（lua / csv / psb …）跳过
-function classifyPf8(name) {
+function classifyPf8(name, cfg = {}) {
+  if (cfg._reaani2 && /^system\/table\/list_windows\.tbl$/i.test(name)) return { kind: 'res', transform: 'pf8' }
   const ext = extOf(name)
   if (ext === 'ast') return { kind: 'script' }
   if (PF8_RES_EXTS.has(ext)) return { kind: 'res', transform: 'pf8' }
@@ -436,7 +439,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1'] : []), ...(cfg.format === 'ypf' ? ['yuris-forwarders-v1'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._reaani2 ? ['reaani2-sequential-v2'] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-forwarders-v1'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -682,7 +685,7 @@ async function expandArc({ file, arcName, rule, cfg, outRoot, budget }) {
       const name = safeEntryName(entry.name, edo ? 12 : 5)
       if (!name) { result.bad.push(entry.name.slice(0, 60)); continue }
       // buriko（BGI）的条目没有扩展名，按内容分：DSC = 剧本、CompressedBG = 图、BW = 声音（图 / 声音只在 hybrid 的虚拟索引里，取出来时才转）
-      const cls = buriko ? await classifyBuriko(handle, entry) : pf8 ? classifyPf8(name) : arcfam ? classifyArcfam(name, entry) : silky ? {kind:/\.(mes|lib)$/i.test(name)?'script':/\.(akb|ogg|wav|mp3)$/i.test(name)?'res':''} : xfl ? classifyXfl(name) : edo ? {kind:entry.kind} : null
+      const cls = buriko ? await classifyBuriko(handle, entry) : pf8 ? classifyPf8(name, cfg) : arcfam ? classifyArcfam(name, entry) : silky ? {kind:/\.(mes|lib)$/i.test(name)?'script':/\.(akb|ogg|wav|mp3)$/i.test(name)?'res':''} : xfl ? classifyXfl(name) : edo ? {kind:entry.kind} : null
       const kind = buriko || pf8 || arcfam || silky || xfl || edo ? cls.kind : kindOf(name, 'script')
       if (arcfam && cls.compressed) { result.unsupported = (result.unsupported || 0) + 1 }
       if (!kind || !rule.kinds.has(kind) || (kind === 'pna' && rule.pna === 'skip')) { result.skipped += 1; continue }
@@ -712,9 +715,10 @@ async function expandArc({ file, arcName, rule, cfg, outRoot, budget }) {
         if (!decoder) throw new Error(`没有脚本解码器 ${cfg.scriptDecoder}`)
         const base = buriko ? name : pf8 ? withoutExt(name.replace(/^script\//i, '')) : withoutExt(name)   // arcfam 同 willplus：去扩展名
         let text
-        try { text = decoder.decode(data, { arc: stem, name: base, siblings, encoding: cfg.ws2Encoding || cfg.encoding }) } catch (error) {
+        if (cfg._reaani2 && cfg.reaaniScriptNames && !cfg.reaaniScriptNames.has(name.toLowerCase())) { result.shadowedScripts = (result.shadowedScripts || 0) + 1; continue }
+        try { text = decoder.decode(data, { arc: stem, name: base, siblings, encoding: cfg.ws2Encoding || cfg.encoding, reaani2: cfg._reaani2 === true }) } catch (error) {
           if (!buriko && !pf8 && !arcfam && !silky && !xfl && !edo) throw error
-          if(edo||silky)result.bad.push(`${name}（${error.message}）`)
+          if(edo||silky||cfg._reaani2)result.bad.push(`${name}（${error.message}）`)
           result.skipped += 1; result.notScript = (result.notScript || 0) + 1   // DSC 里不是剧本的（动画表之类）
           continue
         }
@@ -1217,7 +1221,7 @@ async function listArcs(mediaDir, cfg) {
   for (const scanDir of cfg.scan) {
     const dir = path.join(mediaDir, ...(scanDir && scanDir !== '.' ? scanDir.split('/') : []))
     let names = []
-    try { names = (await readdir(dir)).sort() } catch { continue }
+    try { names = (await readdir(dir)).sort(); if (cfg._reaani2 && cfg.format === 'pf8') names.reverse() } catch { continue }
     for (const arcName of names) {
       if (!arcRegex(cfg).test(arcName)) continue
       const rule = rules.find((r) => r.re.test(arcName))
@@ -1580,7 +1584,7 @@ async function buildVirtual(mediaDir, cfg, arcs, sig) {
             add(`${cfg.dir}/${resRel(cfg, stem, name.replace(/\.ogv$/i, '.mp4'))}`, { file, offset: entry.offset, size: entry.size, transform: 'pf8-ogv-mp4', key, crf: cfg.video.crf })
             continue
           }
-          if (classifyPf8(name).kind !== 'res') continue
+          if (classifyPf8(name, cfg).kind !== 'res') continue
           if ((rule.include.length && !rule.include.some((re) => re.test(name))) || rule.exclude.some((re) => re.test(name))) continue
           if (/^image\/fg\/(?!_blog\/).*\.png$/i.test(name)) add(`${cfg.dir}/${resRel(cfg, stem, name)}.pos.json`, { file, offset: entry.offset, size: entry.size, transform: 'pf8-png-info', key })
           add(`${cfg.dir}/${resRel(cfg, stem, name)}`, { file, offset: entry.offset, size: entry.size, transform: 'pf8', key })
@@ -1831,10 +1835,12 @@ async function run(mediaDir, cfg) {
   const fp = fingerprint(cfg)
   const report = { at: Date.now(), arcs: {} }
   const budget = { bytes: 0, limit: cfg.maxTotalMB * 1024 * 1024 }
+  const reaaniOwners = new Set()
+  let reaaniSources = ''
   for (const scanDir of cfg.scan) {
     const dir = path.join(mediaDir, ...(scanDir && scanDir !== '.' ? scanDir.split('/') : []))
     let names = []
-    try { names = (await readdir(dir)).sort() } catch { continue }
+    try { names = (await readdir(dir)).sort(); if (cfg._reaani2 && cfg.format === 'pf8') names.reverse() } catch { continue }
     for (const arcName of names) {
       if (!arcRegex(cfg).test(arcName)) continue
       const rule = rules.find((r) => r.re.test(arcName))
@@ -1846,6 +1852,26 @@ async function run(mediaDir, cfg) {
       try { info = await stat(file) } catch { continue }
       if (!info.isFile()) continue
       let sig = `${info.size}:${Math.floor(info.mtimeMs)}:${fp}`
+      let arcCfg = cfg
+      if (cfg._reaani2 && cfg.format === 'pf8') {
+        // Match the virtual resource index: complete numbered volumes override the short base package.
+        // Recompute ownership even for cached archives; lower-priority copies
+        // must not appear as duplicate, partly translated scenes.
+        const allowed = new Set()
+        try {
+          const index = await readPf8Index(file)
+          for (const entry of index.entries) {
+            const name = safeEntryName(entry.name)?.toLowerCase()
+            if (!name?.endsWith('.ast')) continue
+            if (!rule.kinds.has('script') || (rule.include.length && !rule.include.some(re => re.test(name))) || rule.exclude.some(re => re.test(name))) continue
+            if (!reaaniOwners.has(name)) allowed.add(name)
+            reaaniOwners.add(name)
+          }
+        } catch (error) { report.arcs[key] = { error: error.message }; continue }
+        reaaniSources += key + ':' + sig + ';'
+        sig += ':' + createHash('sha1').update(reaaniSources).digest('hex').slice(0, 16)
+        arcCfg = { ...cfg, reaaniScriptNames: allowed }
+      }
       if(cfg.format==='sakana')sig+='|'+await sakanaStorageSig(file)
       if (cfg.format === 'tomoe' && /^arc04\.dat$/i.test(arcName)) {
         const index = (await readdir(dir)).find(name => /^arc01\.dat$/i.test(name))
@@ -1855,7 +1881,7 @@ async function run(mediaDir, cfg) {
       const stem = cfg.format === 'pf8' ? pf8Stem(arcName) : withoutExt(arcName)
       const tmp = path.join(outRoot, `.tmp-${process.pid}-${Date.now()}`)
       try {
-        const result = await (NATIVE_FORMATS.includes(cfg.format) ? expandNative({file,arcName,rule,cfg,outRoot:tmp,budget}) : cfg.format === 'sakana' ? expandSakana({file,cfg,outRoot:tmp,budget}) : cfg.format === 'krkr' ? expandKrkr({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'dsm' ? expandDsm({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'mhp' ? expandMhp({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'tomoe' ? expandTomoe({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'arcdrama' ? expandArcdrama({ file, arcName, rule, cfg, outRoot: tmp, budget }) : expandArc({ file, arcName, rule, cfg, outRoot: tmp, budget }))
+        const result = await (NATIVE_FORMATS.includes(cfg.format) ? expandNative({file,arcName,rule,cfg,outRoot:tmp,budget}) : cfg.format === 'sakana' ? expandSakana({file,cfg,outRoot:tmp,budget}) : cfg.format === 'krkr' ? expandKrkr({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'dsm' ? expandDsm({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'mhp' ? expandMhp({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'tomoe' ? expandTomoe({ file, arcName, rule, cfg, outRoot: tmp, budget }) : cfg.format === 'arcdrama' ? expandArcdrama({ file, arcName, rule, cfg, outRoot: tmp, budget }) : expandArc({ file, arcName, rule, cfg: arcCfg, outRoot: tmp, budget }))
         // 先展开到临时目录，再整体换掉这个容器的两个子目录（中途失败不会留下半截内容）
         for (const part of ['script', 'res', 'refs']) {
           const from = path.join(tmp, part, stem)

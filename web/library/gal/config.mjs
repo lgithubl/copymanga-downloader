@@ -1047,6 +1047,14 @@ export function normalizeGalConfigWithWarnings(raw) {
   if (Array.isArray(v.scriptExtensions)) dropped('scriptExtensions', v.scriptExtensions, config.scriptExtensions.length)
   if (Array.isArray(v.hiddenDirs)) dropped('hiddenDirs', v.hiddenDirs, config.hiddenDirs.length)
   if (Array.isArray(v.stripPrefixes)) dropped('stripPrefixes', v.stripPrefixes, config.stripPrefixes.length)
+  // Reserved runtime profile: derive from the exact game ID, never from a
+  // user-supplied adapter flag. Reaani2's sequential AST is not the family ABI.
+  delete config.containers._reaani2
+  if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._reaani2
+  if (config.game?.id === 'artemis::Reaani2') {
+    config.containers._reaani2 = true
+    config.adapterOptions['artemis::ast'] = { ...config.adapterOptions['artemis::ast'], _reaani2: true }
+  }
   return { config, warnings }
 }
 

@@ -297,14 +297,19 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
     add(local, await listDir(set, effectiveParentDir(rel)).catch(() => null))
     let everywhere = null
     const nodeOf = async (name) => {
+      let label = ''
+      if (config.game?.id === 'artemis::Reaani2') {
+        const at = String(name).indexOf('::')
+        if (at >= 0) { label = String(name).slice(at); name = String(name).slice(0, at) }
+      }
       const key = stemKey(name)
-      if (local.has(key)) return idOf(set, 'script', local.get(key))
+      if (local.has(key)) return idOf(set, 'script', local.get(key)) + label
       if (!everywhere) {
         everywhere = new Map()
         const root = await listDir(set, '').catch(() => null)
         for (const entry of root?.all || []) if (entry.type === 'dir') add(everywhere, await listDir(set, entry.rel).catch(() => null))
       }
-      return everywhere.has(key) ? idOf(set, 'script', everywhere.get(key)) : ''
+      return everywhere.has(key) ? idOf(set, 'script', everywhere.get(key)) + label : ''
     }
     for (const command of wanted) { const node = await nodeOf(command.script); if (node) command.node = node }
     if (scene.next?.script) { const node = await nodeOf(scene.next.script); if (node) scene.next.node = node }
@@ -1133,6 +1138,9 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
       try { listing = await listDir(set, rel) } catch (error) {
         if (rel || error.statusCode !== 404) throw error
         const failures = config.containers.enabled ? [containerFailure, ...Object.entries(containerReport(mediaDir)?.arcs || {}).filter(([, r]) => r.error).map(([name, r]) => `${name}: ${r.error}`)].filter(Boolean) : []
+        if (config.game?.id === 'artemis::Reaani2') for (const [name, result] of Object.entries(containerReport(mediaDir)?.arcs || {})) {
+          for (const error of result.bad?.slice(0, 3) || []) failures.push(`${name}: ${error}`)
+        }
         const notice = failures.length ? `脚本根「${set.dir || '.'}」尚未生成，容器展开失败：${failures.slice(0, 3).join('；')}` : `脚本根「${set.dir || '.'}」读不到：这个目录没有按标准结构放，请运行元数据脚本 gal-layout 探测并调整配置（或手动改 config）。`
         return { node: { id: dirNodeId(set, '', 1), kind: 'cards', title: '首页', ...base, page: 1, pageCount: 1, total: 0, items: [], notice, ...viewInfo(view, { size: pageSize, unfiltered: 0 }, dirNodeId(set, '', 1)) } }
       }

@@ -1,3 +1,5 @@
+import { LuaTable, parseLua } from '../artemis-lua.mjs'
+import { reaani2Assignment, reaani2Condition, reaani2Catalog } from '../artemis-reaani2.mjs'
 import { artemisStripAnimation } from '../artemis-animation.mjs'
 // 适配器：Artemis 引擎的剧情脚本（.ast = Lua 表，astver = 2.0；由 containers.mjs 从 pf8 档案里解密、原样展开成文本）→ 规范场景（gal-scene/1）。
 // id = artemis::ast：引擎家族 artemis 的脚本适配器，家族里所有游戏（game.id = artemis::<游戏>）共用；游戏之间的差别只在 config（adapterOptions['artemis::ast'] + containers 规则）。
@@ -51,7 +53,7 @@ export const explainSniff = () => '开头不是 astver = …（这个适配器�
 
 export const contextFiles = () => []
 export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, opt.scriptDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
-export const contextTextFilter = () => rel => /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel)
+export const contextTextFilter = (options) => rel => Boolean(options?._reaani2 && /(?:^|\/)system\/table\/list_windows\.tbl$/i.test(rel)) || /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel)
 export const contextWalkLimit = 800000
 export const contextSampleLimit = 20000
 
@@ -72,7 +74,8 @@ export function prepare({ options, files, texts, toResourcePath, resourceResolve
     }
   }
   const wrappers=[],stories=[];for(const[rel,text]of Object.entries(texts||{})){if(!/\.ast$/i.test(rel))continue;if(/\bselback\b/.test(text)){try{const ast=parseLua(text).get('ast');for(const b of ast?.map?.values()||[]){if(!(b instanceof LuaTable))continue;const back=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='selback'&&c.get('file')==='scene'),call=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='excall');if(back&&call){const stem=String(call.get('file')||''),target=(files||[]).find(f=>f.replace(/\\/g,'/').split('/').at(-1)===stem+'.ast');if(target)wrappers.push({id:target+'::'+(call.get('label')||'top'),title:stem,script:target+'::'+(call.get('label')||'top')})}}}catch{}}else if(/(?:^|\n)text\s*=\s*\{/.test(text))stories.push({id:rel,title:rel.replace(/\\/g,'/').split('/').at(-1).replace(/\.ast$/i,''),script:rel})}
-  const catalogTree=wrappers.length&&[...pngInfo.values()].some(v=>v.hasPosition)?{children:[{id:'special',title:'特殊场景',children:wrappers},{id:'story',title:'剧情',children:stories}]}:null
+  let catalogTree=wrappers.length&&[...pngInfo.values()].some(v=>v.hasPosition)?{children:[{id:'special',title:'特殊场景',children:wrappers},{id:'story',title:'剧情',children:stories}]}:null
+  if (opt._reaani2) catalogTree = reaani2Catalog(files || [], texts) || catalogTree
   return { catalogTree, layeredPortraits:[...pngInfo.values()].some(v=>v.hasPosition), pngInfo, imageRecipes, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
 }
 
@@ -110,101 +113,7 @@ export function readImageRecipe(text) {
 }
 
 // ---------- Lua 表解析（只认 ast 用到的子集：表 / 字符串 / 数字 / true false nil / 标识符；注释） ----------
-export class LuaTable {
-  constructor() { this.list = []; this.map = new Map() }
-  get(key) { return this.map.get(key) }
-}
-export function parseLua(text) {
-  const src = String(text)
-  const n = src.length
-  let i = 0
-  const fail = (msg) => { throw new Error(`Lua 解析：${msg}（第 ${src.slice(0, i).split('\n').length} 行）`) }
-  const skip = () => {
-    for (;;) {
-      while (i < n && /\s/.test(src[i])) i++
-      if (src[i] === '-' && src[i + 1] === '-') { while (i < n && src[i] !== '\n') i++; continue }
-      return
-    }
-  }
-  const ESC = { n: '\n', t: '\t', r: '\r', '\\': '\\', '"': '"', "'": "'", a: '\x07', b: '\b', f: '\f', v: '\v', 0: '\0' }
-  const readString = (quote) => {
-    i++
-    let out = ''
-    while (i < n && src[i] !== quote) {
-      if (src[i] === '\\') {
-        i++
-        const c = src[i]
-        if (/[0-9]/.test(c) && c !== '0') { let d = ''; while (d.length < 3 && /[0-9]/.test(src[i])) d += src[i++]; out += String.fromCharCode(Number(d)); continue }
-        out += c in ESC ? ESC[c] : c
-        i++
-      } else out += src[i++]
-    }
-    if (i >= n) fail('字符串没有结束')
-    i++
-    return out
-  }
-  const readValue = () => {
-    skip()
-    const c = src[i]
-    if (c === '{') return readTable()
-    if (c === '"' || c === "'") return readString(c)
-    const m = /^(?:-?(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+)|[A-Za-z_][A-Za-z0-9_]*)/.exec(src.slice(i, i + 64))
-    if (!m) fail(`看不懂的字符 ${JSON.stringify(c)}`)
-    i += m[0].length
-    const t = m[0]
-    if (t === 'true') return true
-    if (t === 'false') return false
-    if (t === 'nil') return null
-    if (/^[-\d.]/.test(t)) return Number(t)
-    return { ident: t }
-  }
-  const readTable = () => {
-    i++
-    const table = new LuaTable()
-    for (;;) {
-      skip()
-      if (i >= n) fail('表没有结束')
-      if (src[i] === '}') { i++; return table }
-      if (src[i] === ',' || src[i] === ';') { i++; continue }
-      // 键 = 值：标识符 / [表达式] 后面跟 =（不是 ==）
-      const save = i
-      let key
-      if (src[i] === '[') {
-        i++
-        key = readValue()
-        skip()
-        if (src[i] !== ']') fail('缺 ]')
-        i++
-        skip()
-        if (src[i] !== '=') fail('缺 =')
-        i++
-        table.map.set(key, readValue())
-        continue
-      }
-      const id = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i, i + 128))
-      if (id) {
-        i += id[0].length
-        skip()
-        if (src[i] === '=' && src[i + 1] !== '=') { i++; table.map.set(id[0], readValue()); continue }
-        i = save
-      }
-      table.list.push(readValue())
-    }
-  }
-  const root = new LuaTable()
-  for (;;) {
-    skip()
-    if (i >= n) break
-    const id = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i, i + 128))
-    if (!id) fail('顶层应该是 名字 = 值')
-    i += id[0].length
-    skip()
-    if (src[i] !== '=') fail('顶层缺 =')
-    i++
-    root.map.set(id[0], readValue())
-  }
-  return root
-}
+export { LuaTable, parseLua } from '../artemis-lua.mjs'
 
 const num = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number(value) : fallback)
 const isTable = (v) => v instanceof LuaTable
@@ -259,6 +168,13 @@ export function parse(text, ctx = null, meta = {}) {
   let nextScript = ''
   const emit = (command) => commands.push(command)
   const endStep = () => { steps.push({ index: steps.length, commands }); commands = [] }
+  function reaaniWarning(command, block) {
+    const warning = { script: meta.rel || meta.stem || '', block: block.get('sourceBlock'), line: block.get('sourceLine'), command, step: steps.length }
+    stats.warnings ??= []
+    if (stats.warnings.length < 200) stats.warnings.push(warning)
+    count('raw', command)
+    emit({ op: 'raw', cmd: 'artemis:' + command, args: `${warning.script} block=${warning.block} line=${warning.line}` })
+  }
 
   // ---- 画面状态：视觉变化在发台词那一刻提交 ----
   let bgState = null
@@ -532,7 +448,11 @@ export function parse(text, ctx = null, meta = {}) {
     if (!host) { into.push({ op: 'text', segments: [] }); endStep() }
     targets.forEach((script, n) => {
       count('links', `select:${script}`)
-      if (n < texts.length) emit({ op: 'goto', script, when: [{ var: variable, op: '==', value: n + 1 }] })
+      if (n < texts.length) {
+        const when = [{ var: variable, op: '==', value: n + 1 }]
+        if (opt._reaani2 && strParam(selects[n], 'reaaniExp')) emit({ ...reaani2Assignment(strParam(selects[n], 'reaaniExp')), when })
+        emit({ op: 'goto', script, when })
+      }
     })
     if (commands.length) { emit({ op: 'text', segments: [] }); endStep() }
   }
@@ -553,21 +473,42 @@ export function parse(text, ctx = null, meta = {}) {
     const selects = []
     let textDone = false
     let lastExcall = ''
+    let replayEnded = false
     for (const item of block.list) {
       const name = cmdName(item)
       if (!name) continue
       stats.events += 1
       if (name === 'text') { if (!textDone) { textDone = true; if (selects.length) { onSelect(block, selects); selects.length = 0 } else onText(block) } }
       else if (name === 'rt2') continue
-      else if (name === 'bg') onBg(item)
-      else if (name === 'fg') onFg(item)
+      else if (name === 'bg') {
+        onBg(item)
+        if (opt._reaani2 && ['x2', 'y2', 'speed', 'zoom'].some(field => param(item, field) !== undefined)) reaaniWarning('bg-camera', block)
+      }
+      else if (name === 'fg') {
+        onFg(item)
+        if (opt._reaani2 && num(param(item, 'mode')) === 1 && strParam(item, 'face')) reaaniWarning('message-face', block)
+      }
       else if (name === 'cgdel') onCgdel(item)
       else if (name === 'bgm' || name === 'se') onSound(name, item)
+      else if (opt._reaani2 && name === 'eval') emit(reaani2Assignment(strParam(item, 'exp')))
+      else if (opt._reaani2 && name === 'reaani2:goto') emit({ op: 'goto', script: strParam(item, 'file'), when: reaani2Condition(strParam(item, 'condition')) })
+      else if (opt._reaani2 && name === 'vostop') emit({ op: 'voiceStop' })
+      else if (opt._reaani2 && name === 'sceneend') { if (meta.scene === 'scene') { replayEnded = true; break } }
+      else if (opt._reaani2 && name === 'lvo') {
+        const slot = strParam(item, 'ch') || 'artemis'
+        if (num(param(item, 'stop')) === 1) emit({ op: 'bgvoiceOff', slot })
+        else {
+          const file = strParam(item, 'file'), src = findByName(file, opt.audioExts)
+          if (src) emit({ op: 'bgvoice', slot, src, volume: 1 })
+          else if (file) count('unresolved', 'bgvoice:' + file)
+        }
+      }
       else if (name === 'ex') { if (strParam(item, 'func') === 'wait') { if (opt.wait.enabled) { const seconds = Math.min(opt.wait.max, num(param(item, 'time')) / 1000); if (seconds > 0) emit({ op: 'wait', seconds }) } } else count('ignored', `ex:${strParam(item, 'func')}`) }
       else if (name === 'select') selects.push(item)
       else if (name === 'excall') { const file = strParam(item, 'file'); if (file) { lastExcall = file; count('links', `excall:${file}`) } }
-      else {count('ignored', name);if(ctx?.layeredPortraits&&!['savetitle','msg','selback','bookmark','scene','evset'].includes(name)){stats.warnings??=[];if(stats.warnings.length<200)stats.warnings.push({script:meta.rel||meta.stem||'',block:key,command:name,step:steps.length});emit({op:'raw',cmd:'artemis:'+name,args:(meta.rel||meta.stem||'')+' '+key})}}
+      else {count('ignored', name);if((ctx?.layeredPortraits||opt._reaani2)&&!['savetitle','msg','selback','bookmark','scene','evset'].includes(name)){stats.warnings??=[];if(stats.warnings.length<200)stats.warnings.push({script:meta.rel||meta.stem||'',block:block.get('sourceBlock')??key,line:block.get('sourceLine')??null,command:name,step:steps.length});emit({op:'raw',cmd:'artemis:'+name,args:(meta.rel||meta.stem||'')+' '+key})}}
     }
+    if (replayEnded) break
     if (selects.length) onSelect(block, selects)
     if (!textDone) onText(block)   // 没有 {"text"} 标记但有 text 表（保险）
     const next = block.get('linknext')

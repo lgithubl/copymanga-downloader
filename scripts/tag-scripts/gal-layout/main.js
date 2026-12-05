@@ -5122,8 +5122,14 @@ async function detectArtemis(scope) {
   const slug = path.basename(path.resolve(media)).toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 30)
   found.id = scope.gameId || `artemis::${slug || 'game'}`
   found.kind = entry.kind || 'artemis'
+  if (found.id === 'artemis::Reaani2') {
+    config.views = [{ parent: '', as: 'special', label: '特殊场景', dirs: ['*'], match: '_H[0-9]*$', exclusive: false, badges: {} }]
+    config.sceneMarkers = [{ label: 'CG 开始', kind: 'bg', match: '(?:^|/)image/ev/', pick: 'run', max: 5 }]
+    logs.push('Reaani2 专用兼容：顺序 AST / 独立多语言文本表；由新版镜像按精确 game.id 启用，旧 Artemis 游戏不切换解析路径')
+  }
   logs.push(`Artemis 游戏根：${base || '.'}；pf8 档案 ${pfs.length} 个（${pfs.slice(0, 4).join(' / ')}）；game.id：${found.id}`)
-  for (const line of entry.notes) logs.push(line)
+  if (found.id === 'artemis::Reaani2') logs.push('PNG 立绘按原始位置叠加身体和表情；特殊场景读取原生 extra_scene 回想表；不支持的镜头/动作保留逐句诊断')
+  else for (const line of entry.notes) logs.push(line)
   return found
 }
 
