@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.81"
+VERSION="3.82"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-two$'
@@ -2852,7 +2852,7 @@ def new_game_detail_files(items, label):
             selected=selected[:6]+selected[6:][::max(1,len(selected[6:])//10)][:10]
             if label=='jitaku-xp3':
                 # Complete bounded script/config set, now that local sample decryption is verified.
-                selected=[(i,x)for i,x in enumerate(entries)if re.search(r'\.(ks|tjs|stand|stage|func|ini|csv)$',x['name'],re.I)and x.get('size',0)<=512*1024]
+                selected=[(i,x)for i,x in enumerate(entries)if re.search(r'\.(ks|tjs|stand|stage|func|ini|csv|txt)$',x['name'],re.I)and x.get('size',0)<=512*1024 and not x['name'].startswith('$$$')]
                 # Two small original media samples per format; no bulk asset download.
                 for ext in ('.png','.tlg','.ogg','.mpg'):
                     candidates=[(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and 1024<x.get('size',0)<=512*1024]
@@ -2873,7 +2873,7 @@ def new_game_detail_files(items, label):
         for e in items:
             if '/'not in e.rel and e.rel.lower().endswith('.exe')and'honey'in e.rel.lower():whole(e.rel,4*MB)
         # Names verified against this game's collected ACV index; collect raw bytes only.
-        wanted={'arc0.dat':['bg/BG_121_00_0.tlg','bgm/BGM_14.ogg','ev/EV_003_24_1B.tlg','st/001S/1_001.tlg'],
+        wanted={'arc0.dat':['bg/BG_121_00_0.tlg','bgm/BGM_14.ogg','ev/EV_003_24_1A.tlg','ev/EV_003_24_1B.tlg','st/001S/1_001.tlg'],
                 'arc1.dat':['vo/001/S001_B2_0127.ogg','vo/002/S002_C1_0046.ogg']}
         def nc_crc(raw):
             value=(1<<64)-1
