@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.72"
+VERSION="3.73"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:reaani2-audit$'
@@ -2249,7 +2249,7 @@ def reaani2_audit_files(items,game):
     report={'sourceReadOnly':True,'files':[],'archives':[],'omitted':[],'importConfigs':[]};used=0;code=0
     def part(e,offset,length,kind,member=None):
         nonlocal used
-        if offset<0 or length<0 or offset+length>e.size or length>4*MB or used+length>24*MB:raise RuntimeError('Reaani2 evidence range/budget '+e.rel)
+        if offset<0 or length<0 or offset+length>e.size or length>4*MB or used+length>64*MB:raise RuntimeError('Reaani2 evidence range/budget '+e.rel)
         with open(e.path,'rb')as f:f.seek(offset);raw=f.read(length)
         if len(raw)!=length:raise RuntimeError('Reaani2 source changed '+e.rel)
         name='__reaani2/files/'+str(len(report['files']))+'.bin';used+=length
@@ -2269,8 +2269,13 @@ def reaani2_audit_files(items,game):
             for member,offset,size in entries:
                 arc['entries'].append(dict(name=member,offset=offset,bytes=size))
                 name=member.replace('\\','/').lower()
+                media=bool(re.search(r'^image/bg/(?:z?bg0[126][ab]|zbg01b)\.(?:jpg|png)$',name)or name.startswith('image/fg/nao/no/')or re.fullmatch(r'image/fg/rin/z1/(?:rin_z1a0200|a0024)\.png',name)or re.fullmatch(r'image/ev/ev_rin_h07/(?:z?ev_rin_h07a01)\.(?:jpg|png)',name)or re.fullmatch(r'sound/vo/nao/fem_nao_0000[12]\.ogg',name))
+                if media:
+                    if size<=4*MB and used+size<=60*MB:yield part(e,offset,size,'original-media',member)
+                    else:report['omitted'].append(dict(source=rel,member=member,bytes=size,reason='selected media budget'))
+                    continue
                 if not name.endswith(('.ast','.lua','.json','.ini','.tbl','.csv','.xml','.ipt')):continue
-                if size>2*MB or code+size>12*MB or offset+size>e.size:
+                if size>2*MB or code+size>40*MB or offset+size>e.size:
                     report['omitted'].append(dict(source=rel,member=member,bytes=size,reason='text budget or cross-volume entry'));continue
                 code+=size;yield part(e,offset,size,'original-text',member)
         elif re.search(r'(?:^|/)(?:\.stamp\.json|native\.json|config\.json)$',rel,re.I)and e.size<=MB:
