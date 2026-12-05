@@ -1532,3 +1532,10 @@ NEKOPACK4A / YPF / BSA 容器按需读取图片和声音，脚本转换后进入
 收藏单独保存在 `<DATA_DIR>/library-state/gal-scene-favorites/<游戏ID的sha256>.json`，不属于解析缓存；重启、刷新解析缓存、重新执行 gal-layout 不清除收藏。条目包含场景路径和卡片显示快照，原始场景或路径被移动后需要重新收藏。每个游戏最多20000项、16MB；一次最多增删2000项。存储使用按文件串行锁与临时文件原子替换，避免同时操作丢失更新。
 
 接口：`GET /api/library/items/gal/:itemId/scene-favorites` 返回 `{nodes,count}`；`POST` 接收 `{add:[场景卡片],remove:[节点ID]}`，返回 `{nodes,count,added,removed}`。收藏页阅读节点为 `x:favorites`，支持原有分页查询形式。收藏数据在阅读缓存外叠加，操作收藏不触发剧情目录缓存重建。适配器无需分别实现。
+
+
+### QLIE / FVP / AST native archives
+
+Import presets include `qlie::scene`, `fvp::hcb`, and `ast::adv`. Choose the family, set this game's `config.game.id` (for example `qlie::mygame`) and optional title, then run `gal-layout`. These are three independent families; `ast::adv` is not `artemis::ast`. Original archives stay in place, normalized scripts go to `arc/script`, and decoded images/audio/video use the existing on-demand cache. The configured title takes priority. Per-game text encoding uses `config.encoding`.
+
+Native replay lists feed the special-scene catalog, and normal thumbnail/scene-marker settings remain available. QLIE 3.0/3.1, FVP BIN/HCB/NVSG, AST ARC1/ARC2 and ANM codecs run in Node with existing Sharp/ffmpeg only. No runtime installation or network decoder fetch. AST numbered archive mounts can be overridden in this game's `adapterOptions["ast::adv"].mounts`. Unsupported native instructions are reported with source locations; compound QLIE ABMP object timelines and some engine-specific effects still require additional rendering support. See `scripts/dev/gal-omega-20261206.md` for captured game coverage and verification.

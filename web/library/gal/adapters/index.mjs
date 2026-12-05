@@ -1,3 +1,6 @@
+import {qlieSceneAdapter} from './qlie-scene.mjs'
+import {fvpHcbAdapter} from './fvp-hcb.mjs'
+import {astAdvAdapter} from './ast-adv.mjs'
 import {noncolorScriptAdapter} from './noncolor-script.mjs'
 import {kagKsAdapter} from './kag-ks.mjs'
 import {catsystemCstxAdapter} from './catsystem-cstx.mjs'
@@ -142,3 +145,7 @@ export function sniffGalAdapter(text, allowed = null, adapterOptions = null) {
   }
   return ''
 }
+
+registerGalAdapter(qlieSceneAdapter)
+registerGalAdapter(fvpHcbAdapter)
+registerGalAdapter(astAdvAdapter)

@@ -59,6 +59,10 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 //   · 只能写数据：数组 / 对象 / 字符串（正则写成源码字符串）/ 数字 / 布尔 / null。
 // ======================================================================
 export const ADAPTER_RULES = {
+  "qlie::scene": {"dir":"arc","stage":[1280,720],"maxCommands":300000,"maxWait":5,"initialVariables":{}},
+  "fvp::hcb": {"dir":"arc","stage":[800,600],"maxCommands":20000000,"bodyTextSlot":0,"speakerTextSlot":5},
+  "ast::adv": {"dir":"arc","stage":[800,600],"maxCommands":300000,"frameRate":60,"initialVariables":{"本編":0}},
+
   "noncolor::script": {"dir": "arc", "archiveTitle": "", "stage": [1920, 1080], "maxWait": 5},
   "kag::ks": {"dir": "arc", "encryption": "neko-hash", "stage": [1280, 720], "maxWait": 5, "characterZoom": 0.5, "thoughtVoices": true},
 "bishop::bsx":{
@@ -1780,6 +1784,364 @@ export const RULE_DEVIATIONS = {}
 // 所有「列表」字段都是数组；探测函数里没有任何写死的目录名（数据依赖的判断除外）。
 // ======================================================================
 export const LAYOUTS = {
+  "qlie": {
+  "title": "QLIE / FilePack",
+  "kind": "qlie",
+  "detector": "classicNative",
+  "family": "qlie::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "GameData/data0.pack"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "qlie::scene"
+  ],
+  "adapterOptions": {
+    "qlie::scene": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "qlie::scene"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "qlie",
+      "mode": "hybrid",
+      "format": "qlie",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "qlie-scene"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "qlie"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "场景切换",
+        "kind": "cmd",
+        "op": "overlay",
+        "match": "qlie:",
+        "pick": "each",
+        "max": 24
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".qlie",
+      "depth": 8
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "仅展开剧情索引；原始图片和音频按请求读取。未支持指令保留源脚本/行号诊断。"
+  ]
+},
+  "fvp": {
+  "title": "FAVORITE / FVP",
+  "kind": "fvp",
+  "detector": "classicNative",
+  "family": "fvp::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "*.hcb"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "fvp::hcb"
+  ],
+  "adapterOptions": {
+    "fvp::hcb": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "fvp::hcb"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "fvp",
+      "mode": "hybrid",
+      "format": "fvp",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "fvp-hcb"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "fvp"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "场景切换",
+        "kind": "cmd",
+        "op": "overlay",
+        "match": "fvp:",
+        "pick": "each",
+        "max": 24
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".fvp",
+      "depth": 8
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "仅展开剧情索引；原始图片和音频按请求读取。未支持指令保留源脚本/行号诊断。"
+  ]
+},
+  "ast": {
+  "title": "AST / ARC1-2",
+  "kind": "ast",
+  "detector": "classicNative",
+  "family": "ast::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "system"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "ast::adv"
+  ],
+  "adapterOptions": {
+    "ast::adv": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "ast::adv"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "ast",
+      "mode": "hybrid",
+      "format": "ast",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "ast-adv"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "ast"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "场景切换",
+        "kind": "cmd",
+        "op": "overlay",
+        "match": "ast:",
+        "pick": "each",
+        "max": 24
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".ast",
+      "depth": 8
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "仅展开剧情索引；原始图片和音频按请求读取。未支持指令保留源脚本/行号诊断。"
+  ]
+},
+
   "noncolor": {
   "title": "NonColor ACV1 / Honey",
   "kind": "noncolor",
@@ -4786,8 +5148,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致

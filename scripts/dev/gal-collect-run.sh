@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.93"
+VERSION="4.03"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:omega-probe$'
+ROUND_RULES='^publisher:omega-followup$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -229,7 +229,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -3644,6 +3644,122 @@ def collect_ddd_directory():
             split.close();gl.write('%s\t%s\tfull-directory\t%d\t%d\t%d\n'%(gid,os.path.relpath(game,root),len(entries),len(entries),stored))
     with open(os.path.join(out,'info.json'),'w',encoding='utf-8')as info:json.dump({'version':VERSION,'ts':ts,'host':host,'root_name':os.path.basename(root),'games':len(games),'mode':'full-ddd-directory','complete':True,'sourceReadOnly':True,'totalBytes':total},info,ensure_ascii=False,indent=2)
 
+def omega_padd(a,b,bits):
+    mask=(1<<bits)-1
+    return sum(((((a>>i)&mask)+((b>>i)&mask))&mask)<<i for i in range(0,64,bits))
+
+def omega_qlie_key(data,version):
+    h=k=0
+    for p in range(0,len(data)//8*8,8):
+        h=omega_padd(h,0xA35793A7A35793A7 if version=='3.1'else 0x0307030703070307,16)
+        k=omega_padd(k,int.from_bytes(data[p:p+8],'little')^h,16)
+        if version=='3.1':k=(((k&0xffffffff)<<3|((k&0xffffffff)>>29))&0xffffffff)|(((((k>>32)<<3)|((k>>32)>>29))&0xffffffff)<<32)
+    if version=='3.1':
+        w=[(k>>i)&65535 for i in range(0,64,16)];w=[v-65536 if v>=32768 else v for v in w]
+        return(w[0]*w[2]+w[1]*w[3])&0xfffffff
+    return(k^(k>>32))&0xfffffff
+
+def omega_detail_files(items):
+    lookup={e.rel:e for e in items};payload=[];used=0;ranges=[];archives=[];done=set();followup=RULES_RE.pattern=='^publisher:omega-followup$';qlie=any(e.rel.lower().endswith('.pack')for e in items)
+    def part(e,off,n,why):
+        nonlocal used
+        if off<0 or n<0 or off+n>e.size:raise RuntimeError('Omega range outside source: '+e.rel)
+        if (e.rel,off,n)in done:return
+        if n>16*MB or used+n>96*MB:raise RuntimeError('Omega per-game evidence limit: '+e.rel)
+        with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
+        if len(data)!=n:raise RuntimeError('Omega source changed: '+e.rel)
+        name='__omega/ranges/'+e.rel+'/'+str(off)+'-'+str(n)+'.bin';payload.append((name,data,e.mtime));used+=n;done.add((e.rel,off,n))
+        ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'sha256':hashlib.sha256(data).hexdigest(),'why':why})
+        return data
+    def peek(e,off,n):
+        if off<0 or off+n>e.size:raise RuntimeError('Omega index bounds: '+e.rel)
+        with open(e.path,'rb')as f:f.seek(off);b=f.read(n)
+        if len(b)!=n:raise RuntimeError('Omega truncated index: '+e.rel)
+        return b
+    def sample(e,entries,family):
+        requested=set(n.lower()for n in ['bgm/08織節家のテーマ.ogg', 'effect/白もや縁.png', 'tobasicg/ミンミン蝉と火山01.png', 'tobasicg/ミンミン蝉と火山02.png', 'bg/32織節家前昼.png', 'voice/akn/akn0000.ogg', 'obj/秋奈/普段着01/02微笑み1.png', 'obj/秋奈/普段着01/01通常2.png', 'voice/akn/akn0001.ogg', 'voice/akn/akn0002.ogg', 'se/アイキャッチ03.ogg', 'ev/open-01-01-001.png', 'ev/open-01-02-001.png', 'bgm/19エロシーン03.ogg', 'ev/aki-01-01-003.png', 'voice/akn/akn0257.ogg', 'ev/aki-01-01-001.png', 'voice/akn/akn0258.ogg', 'ev/aki-01-01-004.png', 'voice/akn/akn0259.ogg', 'effect/白.png', 'bg/30織節家洗面所昼.png', 'obj/秋奈/普段着01/13a照れ1.png', 'bgm/20明るい曲.ogg', 'bg/01電車内昼.png', 'voice/etc/anu/anu0000.ogg', 'voice/etc/krs/krs0000.ogg', 'voice/etc/krs/krs0001.ogg', 'effect/外側line.anm/0.png', 'effect/外line1.png', 'effect/外line2.png', 'effect/外line3.png', 'effect/外line4.png', 'obj/夏実/普段着02/01通常1.png', 'bgm/11ドタバタ.ogg', 'ev/OP0627-02101.png', 'bgm/16コミカル.ogg', 'ev/OP0628-01106.png', 'voice/akn/akn0132.ogg', 'ev/OP0628-01105.png', 'voice/akn/akn0133.ogg', 'ev/OP0628-01104.png', 'voice/akn/akn0134.ogg', 'image/cut/c_冒頭イメージ.b.png', 'music/wbgm01.ogg', 'image/cut/c_青空1.png', 'image/cut/eyecatch01.b.png', 'music/wbgm13.ogg', 'chara/仲居/仲居_小_旅館制服_1_微笑01.png', 'voice/naka0001.ogg', 'chara/仲居/仲居_小_旅館制服_1_微笑02.png', 'voice/naka0002.ogg', 'chara/仲居/仲居_小_旅館制服_1_喜び01.png', 'voice/naka0003.ogg', 'music/wbgm09.ogg', 'voice/sizu1023.ogg', 'face/雫/雫_小_私服_1_70キス02.png', 'image/ev/w＠03_02_1_006.png', 'voice/sizu1024.ogg', 'voice/sizu1025.ogg', 'image/ev/w＠03_02_1_001.png', 'image/effect/フラッシュh.b.png', 'image/cut/c_black.png', '画像/cutin/c_青空1.png', '音楽/25孤独の曲.ogg', '画像/cutin/c_緑01.png', '画像/ev/c_t01_01_1_01.png', '画像/ev/c_t01_01_2_01.png', '画像/ev/c_t01_01_1_02.png', '画像/bg/color_白.png', '音楽/24苦しみの曲.ogg', '音楽/04ヒロインの曲.ogg', '画像/ev/y01_02_004.png', '音楽/23.心温まるh.ogg', '画像/ev/y01_02_003.png', '画像/ev/y01_02_007.png', 'graph/main_window', 'graph/icon_skip', 'graph/icon_autoskip', 'graph_bs/CHR_世枝瑠_悲_私服L', 'voice/0300196', 'bgm/16', 'graph_bs/CHR_世枝瑠_基_私服L_表情', 'graph_bs/CHR_世枝瑠_基_私服L', 'voice/0300197', 'voice/0300198', 'bgm/17', 'bgm/03', 'graph/BGS002', 'graph_bs/CHR_紫子_基_私服L', 'graph_vis1/OP_08a_01', 'graph_vis1/OP_08a_04', 'graph_vis1/OP_08a_02', 'adv/anime/anime/ak0703-01-2/p1/0000.png', 'adv/anime/anime/ak0703-01-2/p1/0001.png', 'adv/anime/anime/ak0703-01-2/p1/0002.png', 'adv/anime/anime/ak0703-01-2/p1/0003.png', 'adv/anime/anime/ak0703-01-2/p1/0004.png', 'adv/anime/anime/ak0703-01-2/p1/0005.png', 'adv/anime/anime/ak0703-01-2/p1/0006.png', 'adv/anime/anime/ak0703-01-2/p1/0007.png', 'adv/anime/anime/ak0703-01-2/p1/0008.png', 'adv/anime/anime/ak0703-01-2/p1/0009.png', 'adv/anime/anime/ak0703-01-2/p1/0010.png', 'adv/anime/anime/ak0703-01-2/p1/0011.png', 'adv/anime/anime/ak0703-01-2/p1/0012.png', 'adv/anime/anime/ak0703-01-2/p1/0013.png', 'adv/anime/anime/ak0703-01-2/p1/0014.png', 'adv/anime/anime/ak0703-01-2/p1/0015.png', 'adv/anime/anime/ak0703-01-2/p1/0016.png', 'adv/anime/anime/ak0703-01-2/p1/0017.png', 'adv/anime/anime/ak0703-01-2/p1/0018.png', 'adv/anime/anime/ak0703-01-2/p1/0019.png', 'adv/anime/anime/ak0703-01-2/p1/0020.png', 'adv/anime/anime/ak0703-01-2/p1/0021.png', 'adv/anime/anime/ak0703-01-2/p1/0022.png', 'adv/anime/anime/ak0703-01-2/p1/0023.png', 'adv/anime/anime/ak0703-01-2/p1/0024.png', 'adv/anime/anime/ak0703-01-2/p1/0025.png', 'adv/anime/anime/ak0703-01-2/p1/0026.png', 'adv/anime/anime/ak0703-01-2/p1/0027.png', 'adv/anime/anime/ak0703-01-2/p1/0028.png', 'adv/anime/anime/ak0703-01-2/p1/0029.png', 'adv/anime/anime/ak0703-01-2/p1/0030.png', 'adv/anime/anime/ak0703-01-2/p1/0031.png', 'adv/anime/anime/ak0703-01-2/p1/0032.png', 'adv/anime/anime/ak0703-01-2/p1/0033.png', 'adv/anime/anime/ak0703-01-2/p1/0034.png', 'adv/anime/anime/ak0703-01-2/p1/0035.png', 'adv/anime/anime/ak0703-01-2/p1/0036.png', 'adv/anime/anime/ak0703-01-2/p1/0037.png', 'adv/anime/anime/ak0703-01-2/p1/0038.png', 'adv/anime/anime/ak0703-01-2/p1/0039.png', 'adv/anime/anime/ak0703-01-2/p1/0040.png', 'adv/anime/anime/ak0703-01-2/p1/0041.png', 'adv/anime/anime/ak0703-01-2/p1/0042.png', 'adv/anime/anime/ak0703-01-2/p1/0043.png', 'adv/anime/anime/ak0703-01-2/p1/0044.png', 'adv/anime/anime/ak0703-01-2/p1/0045.png', 'adv/anime/anime/ak0703-01-2/p1/0046.png', 'adv/anime/anime/ak0703-01-2/p1/0047.png', 'adv/anime/anime/ak0703-01-2/p1/0048.png', 'adv/anime/anime/ak0703-01-2/p1/0049.png', 'adv/anime/anime/ak0703-01-2/p1/0050.png', 'adv/anime/anime/ak0703-01-2/p1/0051.png', 'adv/anime/anime/ak0703-01-2/p1/0052.png', 'adv/anime/anime/ak0703-01-2/p1/0053.png', 'adv/anime/anime/ak0703-01-2/p1/0054.png', 'adv/anime/anime/ak0703-01-2/p1/0055.png', '画像/movie/光の扉(demo1).ogv', '画像/movie/雪(木なし).ogv', '画像/effect_m/剣効果_縦斬り.ogv', '画像/movie/kot05/sp1.6/メガネなし/kot4cow目2口5_1.6.ogv', '画像/movie/t17@/speedup/t17-16sumb.ogv', '画像/movie/y04_02_2/1.8倍速/yuki07_noon_cow眉2目2口5_speed1.8mb.ogv'])
+        selected=[]
+        for row in entries:
+            name=row['name'].lower()
+            normalized=name.replace('\\','/');stem=os.path.splitext(os.path.basename(e.rel))[0].lower()
+            if normalized in requested or stem+'/'+normalized in requested or family.startswith('ast')and any(w.endswith('/'+normalized)for w in requested):
+                if row['size']<=16*MB:part(e,row['offset'],row['size'],'scene-referenced-real-media')
+            if family=='fvp':part(e,row['offset'],min(64,row['size']),'native-image-audio-header')
+            if re.search(r'\.(s|ks|scn|adv|anm|txt|csv|ini|cfg|tbl|xml|lua|json)$',name)or'pack_keyfile'in name:
+                part(e,row['offset'],row['size'],'script-or-definition');selected.append(row['name'])
+        media=[r for r in entries if r['name']not in selected and r['size']<=3*MB]
+        # Initial visual/audio examples; later samples are selected from script references.
+        wanted=[]
+        for pat in (r'(ev|event|cg|vis)',r'(bg|back)',r'(chara|stand|fg|face)',r'(voice|vo_|sound|bgm)',r'.'):
+            matches=[r for r in media if re.search(pat,r['name'],re.I)]
+            for row in sorted(matches,key=lambda r:r['size'])[:2]:
+                if row['name']not in wanted:part(e,row['offset'],row['size'],'bounded-media-sample');wanted.append(row['name'])
+        archives.append({'source':e.rel,'family':family,'entries':entries,'selected':selected,'samples':wanted})
+    for e in items:
+        low=e.rel.lower();base=os.path.basename(low)
+        if '/汉化补丁备份/'in'/'+e.rel or '/全cg存档/'in'/'+low:continue
+        if followup and qlie:
+            if low.endswith('.exe')and e.rel.count('/')==0 and e.size<=40*MB or base in ('mai@kf.dll','main.bin'):
+                for off in range(0,e.size,8*MB):part(e,off,min(8*MB,e.size-off),'complete-native-key-source')
+            # Continue with archive ranges so media requests are also collected.
+        if low.endswith('.hcb')or base=='key.fkey' or low.endswith('.exe')and e.rel.count('/')==0 and not re.search(r'config|setting|launch|patch|filecheck|エンジン',low):
+            if e.size<=8*MB:part(e,0,e.size,'bytecode-or-native-key-source')
+        if low.endswith('.pack')and e.rel.count('/')<=1:
+            footer=peek(e,e.size-28,28)
+            if not footer.startswith(b'FilePackVer3.'):continue
+            version=footer[11:14].decode();count,at=struct.unpack_from('<IQ',footer,16)
+            if count>200000 or at>=e.size-28 or e.size-28-at>16*MB:raise RuntimeError('QLIE index limit')
+            data=part(e,at,e.size-at,'complete-archive-index');keydata=part(e,e.size-0x41c,0x100,'archive-key-hash-source');key=omega_qlie_key(keydata,version)
+            rows=[];p=0
+            for i in range(count):
+                chars=struct.unpack_from('<H',data,p)[0];p+=2;n=chars*(2 if version=='3.1'else 1)
+                if n>512:raise RuntimeError('QLIE name bounds')
+                raw=bytearray(data[p:p+n]);p+=n
+                if version=='3.1':
+                    h=((chars*chars)^chars^0x3e13^(key>>16)^key)&65535;k=h
+                    for j in range(chars):k=(h+j+8*k)&65535;raw[j*2]^=k&255;raw[j*2+1]^=k>>8
+                    name=raw.decode('utf-16le')
+                else:
+                    k=n+(key^0x3e)
+                    for j in range(n):raw[j]^=(((j+1)^k)+j+1)&255
+                    name=raw.decode('cp932')
+                off,size,unpacked,packed,enc,hashv=struct.unpack_from('<QIIIII',data,p);p+=28
+                if off+size>e.size:raise RuntimeError('QLIE entry bounds')
+                rows.append({'name':name,'offset':off,'size':size,'unpackedSize':unpacked,'packed':packed,'encryption':enc,'hash':hashv})
+            sample(e,rows,'qlie-'+version)
+        elif low.endswith('.bin')and e.rel.count('/')==0:
+            header=peek(e,0,8);count,names=struct.unpack('<II',header)
+            if not 0<count<=200000 or names>8*MB or 8+count*12+names>e.size:continue
+            data=part(e,0,8+count*12+names,'complete-fvp-index');nb=8+12*count;rows=[]
+            for i in range(count):
+                nameAt,off,size=struct.unpack_from('<III',data,8+i*12);end=data.find(b'\0',nb+nameAt)
+                if nameAt>=names or end<0 or off+size>e.size:raise RuntimeError('FVP entry bounds')
+                name=data[nb+nameAt:end].decode('cp932');rows.append({'name':name,'offset':off,'size':size})
+            sample(e,rows,'fvp')
+        elif e.rel.count('/')==0 and (base=='system'or re.match(r'^(kano3|k3fd)_\d+$',base)):
+            header=peek(e,0,12)
+            if header[:4]not in(b'ARC1',b'ARC2'):raise RuntimeError('AST magic unknown: '+e.rel)
+            count=struct.unpack_from('<I',header,4)[0];p=8;temp=[]
+            if count>200000:raise RuntimeError('AST count bounds')
+            # Read only the bounded index prefix, never the whole archive.
+            prefix=peek(e,0,min(e.size,8*MB))
+            for i in range(count):
+                off,size,n=struct.unpack_from('<IIB',prefix,p);raw=prefix[p+9:p+9+n];p+=9+n
+                if len(raw)!=n:raise RuntimeError('AST truncated index')
+                if header[3]==50:raw=bytes(x^255 for x in raw)
+                temp.append({'name':raw.decode('cp932'),'offset':off,'unpackedSize':size})
+            part(e,0,p,'complete-ast-index');rows=[]
+            for i,row in enumerate(temp):
+                off=row['offset'];nxt=temp[i+1]['offset']if i+1<len(temp)else e.size
+                if off==0 or off==e.size:continue
+                row['size']=nxt-off if nxt else row['unpackedSize']
+                if row['size']<0 or off+row['size']>e.size:raise RuntimeError('AST entry placement')
+                rows.append(row)
+            sample(e,rows,'ast-'+chr(header[3]))
+    report={'sourceReadOnly':True,'bytes':used,'ranges':ranges,'archives':archives}
+    payload.append(('__omega/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
+    return payload
+
 def collect_omega_probe():
     import unicodedata
     publishers=[];visited=0
@@ -3670,16 +3786,17 @@ def collect_omega_probe():
             if any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)for n in fs):games.append(d);ds[:]=[]
             else:ds[:]=sorted(n for n in ds if depth<4 and not EXCL.search(n+'/') and n.lower()not in('node_modules','arc'))
     games=list(dict.fromkeys(games))
+
     if not games or len(games)>32:raise RuntimeError('ωstar game count outside 1..32: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,64*MB):raise RuntimeError('Publisher probe exceeds 64MiB')
+        if total>min(TOTAL_MAX,(512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher probe exceeds 64MiB')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
@@ -3693,7 +3810,7 @@ def collect_omega_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern=='^publisher:omega-probe$':
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_omega_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return

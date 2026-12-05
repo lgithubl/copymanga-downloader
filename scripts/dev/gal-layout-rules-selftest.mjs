@@ -24,6 +24,9 @@ const isPlain = (v) => v && typeof v === 'object' && !Array.isArray(v)
 
 // 适配器 id → 导出 DEFAULT_OPTIONS 的模块文件（girlscreation-line / -tag 共用同一份）
 const MODULES = {
+ "qlie::scene":"qlie-scene",
+ "fvp::hcb":"fvp-hcb",
+ "ast::adv":"ast-adv",
  'noncolor::script':'noncolor-script',
  'kag::ks':'kag-ks',
  'catsystem::cstx':'catsystem-cstx',

@@ -24,3 +24,8 @@ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
 OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
+
+
+QLIE / FVP / AST additions (2026-12-06): GARbro `ArcFormats/Qlie/{ArcQLIE,Encryption,QlieMersenneTwister,ImageDPNG,ImageARGB,ArcABMP,ImageABMP}.cs`, `Favorite/{ArcBIN,ImageHZC}.cs` and `ArcAST.cs` are MIT format/decoding references. Copyright (C) 2015-2017 by morkt; the MIT permission and disclaimer above apply to these adaptations as well.
+
+The independent bounded HCB VM and scene translation were checked against the opcode/syscall facts documented in akerou/fvp, PaperBoat258/jfvp and xmoezzz/rfvp. These tools are development references and are not fetched, bundled as runtimes, or executed by the application.
