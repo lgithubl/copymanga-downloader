@@ -1,5 +1,45 @@
 # H×3 / ナデレボ！采集分析（2026-12-05）
 
+## 当前实现（gal-layout 2.96.0）
+
+已接入现有 `artemis::ast`，没有新增重复适配器。新增配置只影响当前 G：`compatibility.artemis: "imel-lua-v1"`（H×3）或 `"imel-text-v1"`（ナデレボ！）。原 AST、二代 sequential-table-v1 默认行为保持不变。更新镜像和统一 tag 脚本包后执行 layout。
+
+导入配置示例：
+
+```json
+{
+  "rootDir": "/data/library/gal/自宅すたじお/リアルエロゲシチュエーション！ H×3",
+  "adapters": ["artemis::ast"],
+  "defaultMetadataActions": ["gal-layout"],
+  "dryRun": false,
+  "config": {
+    "game": {"id": "artemis::reaeroh3", "title": "リアルエロゲシチュエーション！ H×3"},
+    "compatibility": {"artemis": "imel-lua-v1"}
+  }
+}
+```
+
+ナデレボ！改 rootDir/title、id（例如 artemis::naderevo）以及 profile 为 imel-text-v1。也支持 layout overrides 按路径设置：
+
+```json
+[
+  {"path":"*リアルエロゲシチュエーション！ H×3*","config":{"compatibility":{"artemis":"imel-lua-v1"}}},
+  {"path":"*ナデレボ！*","config":{"compatibility":{"artemis":"imel-text-v1"}}}
+]
+```
+
+### 验证与范围
+
+- 原始完整文本库：ナデレボ！203 个脚本、23 个回想；H×3 正式/辅助共 302 个脚本（排除 label.lua 和测试表）、59 个回想。全部解析及全部回想入口检查通过。
+- 原生回想按角色分组，使用原生标题与缩略图映射；中途开始由 CG 图层指令生成。游戏标题优先使用用户配置。
+- 已接背景、CG 底图/差分、服装/表情合成、位置、对白语音、BGM/SE/BGV、选择/标签/跨脚本跳转、相机位置/缩放和循环动态 CG 清理。后台仅原子写出小剧本，资源按请求读取/转换缓存。
+- 浏览器实际导入→layout→列表→特殊场景→reader→资源通过；原始 CG、从真实剧本抽取的身体/表情组件、两作语音元数据、H×3 视频像素随时间变化及暂停/销毁通过。
+- 截图 `.cache` 不提交；实际验证输出 `/var/folders/lj/wtydf09515xcgcgn6xkdtjjc0000gn/T/jitaku-browser-Ed1pjj`。立绘组件测试用中性底色隔离未采集的周边素材，不把它宣称为整段原生演出逐帧验证。
+- 没有引入新运行时或包：使用原有 sharp/ffmpeg；Lua 配置只读数据、闭包保留不执行，不启动 EXE/Lua 程序。
+- 尚未完整复现的原生装饰特效/自定义宏及原素材中缺失的差分仍逐句保留 raw/unresolved 诊断（脚本、源行、渲染步）。例如射精/白转等自定义组合效果、部分作者差分名、ナデレボ！特定小组件，不宣称全游戏原生效果完全一致。
+
+以下为接入前的证据和分析记录，原先“尚未实现”描述只代表当时阶段。
+
 ## 结论
 
 两作都是 Artemis / iMel 系 pf6，资源读取、PNG/音频/视频转换和场景播放器可以复用。当前 `artemis::ast` 只分类 `.ast`，这两作实际是原生 Lua 场景表或 TXT 命令脚本，不能直接选现有选项就宣称支持。也不属于上一轮 KAG/XP3 或 NonColor/ACV。

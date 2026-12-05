@@ -9,7 +9,7 @@ const MAX_INDEX = 64 * 1024 * 1024
 const MAX_ENTRIES = 2_000_000
 
 // → { size, key（pf8 为 Buffer 20 字节，pf6 为 null）, entries: [{ name, offset, size }] }；格式不对抛 Error
-export async function readPf8Index(file) {
+export async function readPf8Index(file, {encoding = 'utf-8'} = {}) {
   const handle = await open(file, 'r')
   try {
     const { size } = await handle.stat()
@@ -36,7 +36,7 @@ export async function readPf8Index(file) {
       if (p + 4 > block.length) throw new Error(`${version} 第 ${i} 条越过索引末尾`)
       const len = block.readUInt32LE(p)
       if (len <= 0 || len > 1024 || p + 4 + len + 12 > block.length) throw new Error(`${version} 第 ${i} 条的名字长度 ${len} 不合理`)
-      const name = block.subarray(p + 4, p + 4 + len).toString('utf8')
+      const name = (encoding === 'utf-8' ? block.subarray(p + 4, p + 4 + len).toString('utf8') : new TextDecoder(encoding, {fatal:true}).decode(block.subarray(p + 4, p + 4 + len)))
       p += 4 + len
       const offset = block.readUInt32LE(p + 4)
       const entrySize = block.readUInt32LE(p + 8)

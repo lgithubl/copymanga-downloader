@@ -1,3 +1,4 @@
+import {indexImel} from './imel-native.mjs'
 import {indexKag,indexNoncolor} from './jitaku-native.mjs'
 import { indexCatSystem } from './catsystem-native.mjs'
 import { exhibitReplayState } from './exhibit-control.mjs'
@@ -58,12 +59,12 @@ async function buildClassicNativeIndex(root, cfg) {
       dir: path.relative(sourceRoot, path.join(root, cfg.dir)).replaceAll('\\', '/'),
     }),
     source = []
-  for (const name of names.filter((n) => /\.(?:fpk|rld|grp|exe|ini|dll|rnf|gyu|dlt|ogg|wav|wmv|mp4)$/i.test(n) || (['catsystem','noncolor','kag'].includes(cfg.format) && /\.(?:dat|xp3)$/i.test(n)))) {
+  for (const name of names.filter((n) => /\.(?:fpk|rld|grp|exe|ini|dll|rnf|gyu|dlt|ogg|wav|wmv|mp4)$/i.test(n) || (['catsystem','noncolor','kag','imel'].includes(cfg.format) && /\.(?:dat|xp3|pfs(?:\.\d+)?)$/i.test(n)))) {
     const s = await stat(path.join(sourceRoot, name))
     source.push([name, s.size, s.mtimeMs])
   }
   const sig = createHash('sha256')
-      .update(JSON.stringify([['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
+      .update(JSON.stringify([cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
       .digest('hex'),
     key = root + '|' + cfg.dir + '|' + sig
   if (pending.has(key)) return pending.get(key)
@@ -77,7 +78,7 @@ async function buildClassicNativeIndex(root, cfg) {
         if (!safe(name)) throw Error('Native resource path invalid')
         const rel = cfg.dir + '/res/' + name,
           k = rel.toLowerCase(),
-          hit = { rel, file, offset, size, version: ['catsystem','noncolor','kag'].includes(cfg.format) ? sig + '|' + rel : sig, transform: 'unity-native', readNative: read }
+          hit = { rel, file, offset, size, version: ['catsystem','noncolor','kag','imel'].includes(cfg.format) ? sig + '|' + rel : sig, transform: 'unity-native', readNative: read }
         map.set(k, hit)
         if (!fileSet.has(rel)) {
           fileSet.add(rel)
@@ -91,6 +92,7 @@ async function buildClassicNativeIndex(root, cfg) {
     else if (cfg.format === 'exhibit') context = await exhibit(api)
     else if (cfg.format === 'catsystem') context = await indexCatSystem(api)
     else if (cfg.format === 'kag') context = await indexKag(api)
+    else if (cfg.format === 'imel') context = await indexImel(api)
     else if (cfg.format === 'noncolor') context = await indexNoncolor(api)
     else throw Error('Unknown classic native format')
     if (!scripts.length) throw Error('Native scene index empty')

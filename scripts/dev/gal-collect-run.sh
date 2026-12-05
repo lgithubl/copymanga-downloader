@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.87"
+VERSION="3.90"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^new-games:jitaku-next$'
+ROUND_RULES='^new-games:jitaku-motion$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -221,6 +221,8 @@ BINARIES = env.get('GAL_COLLECT_BINARIES') == '1'
 VERSION = env.get('GAL_COLLECT_VERSION', 'unknown')
 _rules = env.get('GAL_COLLECT_RULES') or env.get('GAL_COLLECT_RULES_DEFAULT') or ''
 RULES_RE = None if _rules in ('', 'all') else re.compile(_rules)
+JITAKU_MOTION = bool(RULES_RE and RULES_RE.pattern=='^new-games:jitaku-motion$')
+if JITAKU_MOTION:RULES_RE=re.compile('^new-games:jitaku-next$')
 BGI_NAMES_RE = re.compile(env.get('GAL_BGI_NAMES') or env.get('GAL_BGI_NAMES_DEFAULT') or '^$', re.I)
 BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT') or '').lower()
 
@@ -1526,6 +1528,9 @@ if RULES_RE is not None and RULES_RE.pattern=='^new-games:jitaku-two$':
 if RULES_RE is not None and RULES_RE.pattern=='^new-games:jitaku-next$':
     DEC02_PROBE_PATTERNS=[('リアルエロゲシチュエーション！ H×3',r'リアルエロゲシチュエーション!?[ _-]*H[×xX*]3(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?'),('ナデレボ！',r'ナデレボ!?(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?')]
 
+if JITAKU_MOTION:
+    DEC02_PROBE_PATTERNS=[(name,re.escape(__import__('unicodedata').normalize('NFKC',name))) for name in ['リアルエロゲシチュエーション！2','リアルエロゲシチュエーション！DT','ギャルズフィクション']]
+
 ARTEMIS_AUDIT_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['amanatu','amakano3']]
 
 YURIS_AUDIT_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['karakoiinvitation','secretdrawing','amanee','futagonokoihaminukenai']]
@@ -2702,10 +2707,12 @@ def dec02_detail_files(items,label):
     report['sampleBytes']=used
     yield '__dec02/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
+IMEL_PLAYBACK_NAMES={'image/fg/01彩愛/a/前/face/基本_a.png', 'image/ev/etc/01/驚き顔＆泣き顔.jpg', 'image/thumbnail/ev_rus_06.png', 'image/ev/aya/09/ev_aya_09a1.png', 'image/fg/01彩愛/a/前/制服.png', 'image/ev/aya/01/ev_aya_01a2.png', 'image/ev/aya/09/ev_aya_09a2.png', 'voice/01瑠紫亜/fem_rus_0001.ogg', 'image/fg/01彩愛/a/前/face/基本.png', 'image/ev/etc/01/up/驚き顔＆泣き顔.jpg', 'image/ev/aya/01/ev_aya_01a1.png', 'image/fg/01瑠紫亜/正面/前/制服.png', 'image/mv/aya/09/ev_aya_09a2.ogv', 'image/bg/01_主人公部屋.jpg', 'image/mv/aya/09/ev_aya_09a1.ogv', 'voice/02萌黄/fem_moe_0001.ogg', 'image/fg/01彩愛/a/前/face/基本_b.png', 'image/fg/01瑠紫亜/正面/前/face/通常.png', 'image/fg/01瑠紫亜/正面/前/face/02通常.png', 'image/bg/02_主人公リビング.jpg', 'voice/01_aya/fem_aya_0001.ogg', 'image/bg/学園外観.jpg'}
+
 def jitaku_two_audit_files(items):
     """Bounded original engine evidence; no media bodies, saves or execution."""
     yield from new_game_probe_files(items,max_bytes=2*MB,binary_limit=8,text_limit=8)
-    if any(e.rel.lower().endswith('.xp3')for e in items):yield from new_game_detail_files(items,'jitaku-next-xp3' if RULES_RE.pattern=='^new-games:jitaku-next$' else 'jitaku-xp3')
+    if not JITAKU_MOTION and any(e.rel.lower().endswith('.xp3')for e in items):yield from new_game_detail_files(items,'jitaku-next-xp3' if RULES_RE.pattern=='^new-games:jitaku-next$' else 'jitaku-xp3')
     elif any(e.rel.lower()=='script.dat'for e in items) and RULES_RE.pattern!='^new-games:jitaku-next$':yield from new_game_detail_files(items,'jitaku-acv')
     if RULES_RE.pattern=='^new-games:jitaku-next$':
         for e in items:
@@ -2725,7 +2732,7 @@ def jitaku_two_audit_files(items):
     report={'sourceReadOnly':True,'archives':[],'files':[],'omitted':[]};used=0;text_bytes=0
     def part(e,offset,length,kind,member=None):
         nonlocal used
-        if offset<0 or offset+length>e.size or length>4*MB or used+length>12*MB:raise RuntimeError('Jitaku evidence range/budget '+e.rel)
+        if offset<0 or offset+length>e.size or length>(12 if RULES_RE.pattern=='^new-games:jitaku-next$'else 4)*MB or used+length>(96 if RULES_RE.pattern=='^new-games:jitaku-next$'else 12)*MB:raise RuntimeError('Jitaku evidence range/budget '+e.rel)
         with open(e.path,'rb')as f:f.seek(offset);raw=f.read(length)
         if len(raw)!=length:raise RuntimeError('Source changed '+e.rel)
         name='__jitaku/files/'+str(len(report['files']))+'.bin';used+=length
@@ -2753,15 +2760,17 @@ def jitaku_two_audit_files(items):
             if h:selected.add(h)
             if RULES_RE.pattern=='^new-games:jitaku-next$':
                 selected.update(n for n,o,z in scripts if re.search(r'(?:h[0-9]*|scene[0-9]+)\.(?:lua|txt)$',n,re.I) and z<=256*1024 and n in [r[0] for r in scripts[:20]])
+        if RULES_RE.pattern=='^new-games:jitaku-next$':selected.update(n for n,o,z in scripts if not JITAKU_MOTION or n.lower().endswith('.ast'))
         for member,offset,size in entries:
             normalized=member.replace('\\','/').lower()
             config=normalized in ('system/table/list_windows.tbl','system/msg/message.lua','system/image/image.lua','system/image/image_fg.lua','system/image/image_bg.lua','system/adv/system.lua','system/adv/mainloop.lua','system/extra/scene.lua')
             if RULES_RE.pattern=='^new-games:jitaku-next$':
                 config=config or normalized.startswith('system/') and normalized.endswith(('.lua','.lub','.csv','.tbl','.ini','.iet','.asb')) or normalized.startswith('scenario/') and normalized.count('/')==1 and normalized.endswith(('.lua','.txt'))
-            if member not in selected and not config:continue
-            if size>512*1024 or text_bytes+size>4*MB or offset+size>e.size:
+            media_sample=RULES_RE.pattern=='^new-games:jitaku-next$' and not JITAKU_MOTION and normalized in IMEL_PLAYBACK_NAMES
+            if member not in selected and not config and not media_sample:continue
+            if size>(12*MB if media_sample else 2*MB) or text_bytes+size>(88*MB if RULES_RE.pattern=='^new-games:jitaku-next$'else 4*MB) or offset+size>e.size:
                 report['omitted'].append(dict(source=e.rel,member=member,bytes=size,reason='text sample bounds'));continue
-            text_bytes+=size;yield part(e,offset,size,'original-text',member)
+            text_bytes+=size;yield part(e,offset,size,'original-media' if media_sample else 'original-text',member)
     report.update(sampleBytes=used,textBytes=text_bytes)
     yield '__jitaku/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 

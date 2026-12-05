@@ -4607,6 +4607,16 @@ export async function generateTags(ctx) {
   })
   if (applied.length) logs.push(`命中覆盖项：第 ${applied.join('、')} 条`)
   if (found.kind === 'artemis') {
+    const compatibilityOverridden=applied.some(i=>Object.prototype.hasOwnProperty.call(options.overrides?.[i-1]?.config||{},'compatibility'))
+    const profile=compatibilityOverridden?config.compatibility?.artemis:(config.compatibility?.artemis ?? ctx.item?.config?.compatibility?.artemis)
+    if (['imel-lua-v1','imel-text-v1'].includes(profile)) {
+      config.compatibility={...config.compatibility,artemis:profile}
+      config.containers={...config.containers,format:'imel',emote:{enabled:false},video:{enabled:true,crf:23}}
+      config.resourceRoots=['']
+      config.sceneMarkers=[{label:'CG 开始',kind:'cmd',op:'overlay',match:'imel:ev',pick:'each',max:12}]
+      found.finish=async()=>({count:await countImelScripts(media,config.containers,profile),cover:''})
+      logs.push('按本 G 路径配置启用 '+profile+'：原生剧本/回想/服装表；PNG 差分与视频按需加载')
+    }
     if (config.compatibility?.artemis === 'sequential-table-v1') {
       if (config.sceneMarkers === undefined) config.sceneMarkers = [{ label: 'CG 开始', kind: 'bg', match: '(?:^|/)image/ev/', pick: 'run', max: 5 }]
       logs.push('路径配置已开启 Artemis sequential-table-v1：顺序 AST / 独立文本表、编号分卷优先、原生回想目录；运行时按配置启用，不按游戏 ID')
@@ -4776,8 +4786,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致
@@ -5359,7 +5369,7 @@ async function detectArtemis(scope) {
   if (pfs.length) {
     try { const h = await open(path.join(media, ...splitRel(join(base, pfs[0]))), 'r'); try { const b = Buffer.alloc(3); await h.read(b, 0, 3, 0); magic = b.toString('latin1') } finally { await h.close() } } catch { /* 读不了 = 不是 */ }
   }
-  if (magic !== 'pf8') { if (declared) logs.push(`Artemis：${pfs[0] || '.pfs'} 的魔数不是 pf8（${JSON.stringify(magic)}），这个版本只支持 pf8`); return null }
+  if (magic !== 'pf8' && !(declared && magic === 'pf6')) { if (declared) logs.push(`Artemis：${pfs[0] || '.pfs'} 的魔数不是 pf8（${JSON.stringify(magic)}），这个版本只支持 pf8`); return null }
   announce(logs, scope.gameId || scope.id, loc)
   const config = await buildConfig(media, entry, base)
   const markers = pfs.map(name => entry.sceneMarkersByArchive?.[name.toLowerCase()]).find(Array.isArray)
@@ -6081,4 +6091,8 @@ async function detectDjibril(scope){
  const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)})
  found.id=scope.gameId||scope.id
  return found
+}
+
+async function countImelScripts(media,cfg,profile){
+ const ids=new Set();for(const dir of cfg.scan||['.'])for(const name of(await listNames(path.join(media,dir))).filter(n=>/\.pfs(?:\.\d+)?$/i.test(n))){const f=await open(path.join(media,dir,name),'r');try{const h=Buffer.alloc(11);await f.read(h,0,11,0);const n=h.readUInt32LE(3),count=h.readUInt32LE(7);if(n>64*1024*1024||count>200000)throw Error('PFS count bounds');const b=Buffer.alloc(n+7);await f.read(b,0,b.length,0);let p=11;for(let i=0;i<count;i++){const len=b.readUInt32LE(p);const raw=b.subarray(p+4,p+4+len);p+=4+len+12;const rel=new TextDecoder(profile==='imel-text-v1'?'shift_jis':'utf-8').decode(raw).replaceAll('\\','/');if(/^scenario\//.test(rel)&&rel.endsWith(profile==='imel-text-v1'?'.txt':'.lua')&&!/\/(?:label|_test[^/]*)\.lua$/.test(rel))ids.add(rel)}}finally{await f.close()}}return ids.size
 }

@@ -1,3 +1,4 @@
+import {prepareImel,parseImel,imelContextFile} from './imel-scene.mjs'
 import { LuaTable, parseLua } from '../artemis-lua.mjs'
 import { reaani2Assignment, reaani2Condition, reaani2Catalog } from '../artemis-reaani2.mjs'
 import { artemisStripAnimation } from '../artemis-animation.mjs'
@@ -48,16 +49,17 @@ export const DEFAULT_OPTIONS = {
 const readOptions = createOptionsReader(DEFAULT_OPTIONS)
 
 const HEAD = /^\s*astver\s*=/
-export const sniff = (text) => HEAD.test(String(text || '').replace(/^﻿/, '').slice(0, 256))
+export const sniff = (text) => /^\s*\{\s*"format"\s*:\s*"imel-scene\/1"/.test(String(text||'')) || HEAD.test(String(text || '').replace(/^﻿/, '').slice(0, 256))
 export const explainSniff = () => '开头不是 astver = …（这个适配器吃 containers 从 pf8 里解密出来的 Artemis .ast 脚本）'
 
-export const contextFiles = () => []
+export const contextFiles = (options) => options?._imel ? [imelContextFile(options)] : []
 export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, opt.scriptDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
-export const contextTextFilter = (options) => rel => Boolean(options?._reaani2 && /(?:^|\/)system\/table\/list_windows\.tbl$/i.test(rel)) || /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel)
+export const contextTextFilter = (options) => rel => !options?._imel && ( Boolean(options?._reaani2 && /(?:^|\/)system\/table\/list_windows\.tbl$/i.test(rel)) || /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel))
 export const contextWalkLimit = 800000
 export const contextSampleLimit = 20000
 
 export function prepare({ options, files, texts, toResourcePath, resourceResolve, truncated }) {
+  if(options?._imel)return prepareImel({options,texts})
   const opt = readOptions(options)
   const toRes = toResourcePath || ((rel) => rel)
   const resources = new Set()
@@ -133,6 +135,7 @@ function compiled(opt) {
 }
 
 export function parse(text, ctx = null, meta = {}) {
+  if(ctx?._imel)return parseImel(text,ctx,meta)
   const opt = ctx?.opts || readOptions(meta?.options)
   const rx = compiled(opt)
   let root
