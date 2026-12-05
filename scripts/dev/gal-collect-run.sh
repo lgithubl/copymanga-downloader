@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.73"
+VERSION="3.74"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:reaani2-audit$'
@@ -2249,12 +2249,34 @@ def reaani2_audit_files(items,game):
     report={'sourceReadOnly':True,'files':[],'archives':[],'omitted':[],'importConfigs':[]};used=0;code=0
     def part(e,offset,length,kind,member=None):
         nonlocal used
-        if offset<0 or length<0 or offset+length>e.size or length>4*MB or used+length>64*MB:raise RuntimeError('Reaani2 evidence range/budget '+e.rel)
+        if offset<0 or length<0 or offset+length>e.size or length>8*MB or used+length>96*MB:raise RuntimeError('Reaani2 evidence range/budget '+e.rel)
         with open(e.path,'rb')as f:f.seek(offset);raw=f.read(length)
         if len(raw)!=length:raise RuntimeError('Reaani2 source changed '+e.rel)
         name='__reaani2/files/'+str(len(report['files']))+'.bin';used+=length
         report['files'].append(dict(source=e.rel,sourceBytes=e.size,offset=offset,bytes=length,kind=kind,name=name,sha256=hashlib.sha256(raw).hexdigest(),**({'member':member}if member else{})))
         return name,raw,e.mtime
+    scene_resources=set()
+    for e in items:
+        if os.path.basename(e.rel).lower()not in('reaani2.pfs','reaani2.pfs.011'):continue
+        with open(e.path,'rb')as f:
+            head=f.read(3);got=pf8_entries(f,e.size,allowed=(b'pf6',b'pf8'))
+            if not got:continue
+            index,entries=got;key=hashlib.sha1(index[7:]).digest()
+            for member,offset,size in entries:
+                wanted=('script/共通02.ast'if head==b'pf8'else'script/りの02.ast')
+                if member.replace('\\','/')!=wanted:continue
+                f.seek(offset);raw=f.read(size)
+                if head==b'pf8':raw=bytes(v^key[i%20]for i,v in enumerate(raw))
+                text=raw.decode('utf8')
+                for kind,body in re.findall(r'\{"(bg|fg|vo|bgm|se)"([^{}]*)\}',text):
+                    params=dict(re.findall(r'(\w+)="([^"]*)"',body));file=params.get('file')
+                    if not file:continue
+                    if kind in('bg','fg'):
+                        folder=params.get('path','').replace(':','image/',1)
+                        for field in('file','face','hoho','ex01','ex02','ex03','ex04','eye','mouth','brow','tear'):
+                            if params.get(field):scene_resources.add((folder+params[field]).lower())
+                    elif kind=='vo':scene_resources.add(('sound/vo/'+params.get('ch','')+'/'+file).lower())
+                    else:scene_resources.add(('sound/'+kind+'/'+file).lower())
     for e in sorted(items,key=lambda e:e.rel.casefold()):
         rel=e.rel.replace('\\','/')
         if re.search(r'\.pfs(?:\.\d+)?$',rel,re.I):
@@ -2269,9 +2291,9 @@ def reaani2_audit_files(items,game):
             for member,offset,size in entries:
                 arc['entries'].append(dict(name=member,offset=offset,bytes=size))
                 name=member.replace('\\','/').lower()
-                media=bool(re.search(r'^image/bg/(?:z?bg0[126][ab]|zbg01b)\.(?:jpg|png)$',name)or name.startswith('image/fg/nao/no/')or re.fullmatch(r'image/fg/rin/z1/(?:rin_z1a0200|a0024)\.png',name)or re.fullmatch(r'image/ev/ev_rin_h07/(?:z?ev_rin_h07a01)\.(?:jpg|png)',name)or re.fullmatch(r'sound/vo/nao/fem_nao_0000[12]\.ogg',name))
+                media=bool(re.sub(r'\.[^.]+$','',name)in scene_resources or re.search(r'^image/bg/(?:z?bg0[126][ab]|zbg01b)\.(?:jpg|png)$',name)or name.startswith('image/fg/nao/no/')or re.fullmatch(r'image/fg/rin/z1/(?:rin_z1a0200|a0024)\.png',name)or re.fullmatch(r'image/ev/ev_rin_h07/(?:z?ev_rin_h07a01)\.(?:jpg|png)',name)or re.fullmatch(r'sound/vo/nao/fem_nao_0000[12]\.ogg',name))
                 if media:
-                    if size<=4*MB and used+size<=60*MB:yield part(e,offset,size,'original-media',member)
+                    if size<=8*MB and used+size<=88*MB:yield part(e,offset,size,'original-media',member)
                     else:report['omitted'].append(dict(source=rel,member=member,bytes=size,reason='selected media budget'))
                     continue
                 if not name.endswith(('.ast','.lua','.json','.ini','.tbl','.csv','.xml','.ipt')):continue
