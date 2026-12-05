@@ -154,6 +154,8 @@ export const DEFAULT_GAL_CONFIG = Object.freeze({
   groups: [],
   // 谁：{ id, title }。id 是游戏/资源包的标识（用户在 config 里写，脚本按它分发，不同游戏即使用同一个 adapter 也能区分）
   game: null,
+  // Explicit engine compatibility presets, usually written by gal-layout path overrides.
+  compatibility: {},
   // 适配器参数：{ <adapter id>: {…} }，原样交给适配器（适配器自己校验；路径类参数相对媒体目录）
   adapterOptions: {},
   // 脚本索引（给脚本配缩略图 + 来源角标）：[{ dir, pattern, key, badge }]。dir（相对媒体目录）里的文件名匹配 pattern 时，按 key 模板（{1}{2}… = 捕获组）
@@ -747,6 +749,17 @@ export function normalizeGalConfigWithWarnings(raw) {
     : null
   if (v.game !== undefined && v.game !== null && !game) warn('game', 'id 必须是 1-40 位字母 / 数字 / _ / -，引擎家族可以用 :: 分段（如 advhd::lpsl），当作没配', v.game)
 
+  const compatibility = {}
+  if (v.compatibility !== undefined && v.compatibility !== null) {
+    if (!isPlainObject(v.compatibility)) warn('compatibility', '必须是对象，已关闭兼容模式', v.compatibility)
+    else {
+      for (const key of Object.keys(v.compatibility)) if (key !== 'artemis') warn(`compatibility.${key}`, '不认识的兼容项，已丢掉', v.compatibility[key])
+      const profile = v.compatibility.artemis
+      if (profile === 'sequential-table-v1') compatibility.artemis = profile
+      else if (profile !== undefined && profile !== null && profile !== '') warn('compatibility.artemis', '仅支持 sequential-table-v1；已关闭兼容模式', profile)
+    }
+  }
+
   // adapterOptions：每个适配器 ≤ 16 KB，合计 ≤ 64 KB（规则表会放在这里）；id 不合格 / 不是对象 / 太大 / 超出合计 = 丢掉并报告
   const adapterOptions = {}
   if (isPlainObject(v.adapterOptions)) {
@@ -1029,6 +1042,7 @@ export function normalizeGalConfigWithWarnings(raw) {
     groups: v.groups === undefined ? [] : groups,
     scriptIndex: v.scriptIndex === undefined ? [] : scriptIndex,
     game,
+    compatibility,
     adapterOptions,
     rawIgnore: v.rawIgnore === undefined ? [] : rawIgnore,
     voiceInclude: voiceRegexField('voiceInclude'),
@@ -1047,11 +1061,11 @@ export function normalizeGalConfigWithWarnings(raw) {
   if (Array.isArray(v.scriptExtensions)) dropped('scriptExtensions', v.scriptExtensions, config.scriptExtensions.length)
   if (Array.isArray(v.hiddenDirs)) dropped('hiddenDirs', v.hiddenDirs, config.hiddenDirs.length)
   if (Array.isArray(v.stripPrefixes)) dropped('stripPrefixes', v.stripPrefixes, config.stripPrefixes.length)
-  // Reserved runtime profile: derive from the exact game ID, never from a
-  // user-supplied adapter flag. Reaani2's sequential AST is not the family ABI.
+  // One public configuration source for extraction, catalog and playback.
+  // Private implementation flags cannot opt a game in; its ID is irrelevant.
   delete config.containers._reaani2
   if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._reaani2
-  if (config.game?.id === 'artemis::Reaani2') {
+  if (config.compatibility.artemis === 'sequential-table-v1') {
     config.containers._reaani2 = true
     config.adapterOptions['artemis::ast'] = { ...config.adapterOptions['artemis::ast'], _reaani2: true }
   }

@@ -34,9 +34,9 @@ for (const archive of report.archives) {
 }
 const dataDir = out + '/data'
 const handler = createGalHandler({ dataDir, safeSegment:v=>String(v).replace(/[^\w.-]/g,'_'), pathExists:async p=>fs.stat(p).then(()=>true,()=>false),getConfig:()=>({mediaImportProfiles:{'gal-import':{rootDir:media,adapters:['artemis::ast']}}}) })
-const imported = await handler.importFromSource({options:{adapters:['artemis::ast'],config:{game:{id:'artemis::Reaani2',title:'Original Reaani2 sample'}}}})
+const imported = await handler.importFromSource({options:{adapters:['artemis::ast'],config:{game:{id:'artemis::pathconfigured',title:'Original Reaani2 sample'}}}})
 const item=imported.items[0],id=item.itemId
-const layout=await generateTags({item,script:{id:'gal-layout',version:'2.94.1',options:{}}})
+const layout=await generateTags({item,script:{id:'gal-layout',version:'2.94.2',options:{overrides:[{path:'*'+media,config:{compatibility:{artemis:'sequential-table-v1'}}}]} }})
 await handler.internals.updateItem(id,it=>({...it,config:{...it.config,...layout.itemPatch.gal.config}}))
 const reader = sectionId => handler.getReaderContent(id,'main',{sectionId})
 const home=await reader('')

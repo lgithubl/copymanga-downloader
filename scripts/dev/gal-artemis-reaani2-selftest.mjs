@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { normalizeGalConfig } from '../../web/library/gal/config.mjs'
+import { normalizeGalConfig, cleanGalConfigRaw, applyGalConfigPatch } from '../../web/library/gal/config.mjs'
 import { SCRIPT_DECODERS, ensureContainers, virtualEntry } from '../../web/library/gal/containers.mjs'
 import { convertReaani2Ast } from '../../web/library/gal/artemis-reaani2.mjs'
 import { parseLua } from '../../web/library/gal/artemis-lua.mjs'
@@ -23,12 +23,17 @@ newline]]}},en={{[=[English "quote"]=]}}},
   [3]={ja={{"after label"}}}
  },label={first={block=3,label=2},second={block=3,label=4},join={block=3,label=6}}
 }`
-const target = id => normalizeGalConfig({ game:{id}, adapterOptions:{'artemis::ast':{_reaani2:true}}, scriptRoots:[{id:'story',dir:'arc/script'}],resourceRoots:['arc/res'],scriptExtensions:['ast'],containers:{enabled:true,format:'pf8',dir:'arc',scan:['.'],scriptDecoder:'artemis-ast',scriptExt:'ast',flat:true,rules:[{match:'\\.pfs(?:\\.\\d+)?$'}]}})
-const cfg=target('artemis::Reaani2'), other=target('artemis::another')
+const target = (id, compatibility = {}) => normalizeGalConfig({ game:{id}, compatibility, adapterOptions:{'artemis::ast':{_reaani2:true}}, scriptRoots:[{id:'story',dir:'arc/script'}],resourceRoots:['arc/res'],scriptExtensions:['ast'],containers:{enabled:true,format:'pf8',dir:'arc',scan:['.'],scriptDecoder:'artemis-ast',scriptExt:'ast',flat:true,rules:[{match:'\\.pfs(?:\\.\\d+)?$'}]}})
+const profile={artemis:'sequential-table-v1'}
+const cfg=target('artemis::renamed',profile), other=target('artemis::Reaani2')
 assert.equal(cfg.containers._reaani2,true)
 assert.equal(other.containers._reaani2,undefined)
 assert.equal(other.adapterOptions['artemis::ast']._reaani2,undefined)
-assert.equal(target('artemis::reaani2').containers._reaani2,undefined)
+assert.equal(target('artemis::another',profile).containers._reaani2,true,'game ID does not control compatibility')
+assert.equal(target('artemis::renamed',{artemis:'unknown-profile'}).containers._reaani2,undefined)
+assert.ok(target('artemis::renamed',{artemis:'unknown-profile'}).warnings.some(w=>w.field==='compatibility.artemis'))
+assert.deepEqual(cleanGalConfigRaw({compatibility:profile}),{compatibility:profile})
+assert.deepEqual(normalizeGalConfig(applyGalConfigPatch({compatibility:profile},{compatibility:null})).compatibility,{})
 assert.throws(()=>SCRIPT_DECODERS['artemis-ast'].decode(Buffer.from(src)),/不是 Artemis/)
 assert.throws(()=>parseLua('x=[[long]]'),/缺|看不懂/)
 const converted=convertReaani2Ast(Buffer.from(src),{name:'opening'})
@@ -59,10 +64,22 @@ await fs.writeFile(work+'/Reaani2.pfs',buildPf8([{name:'script/opening.ast',data
 const patch=buildPf8([{name:'script/opening.ast',data:Buffer.from(src.replace('奈央','complete volume'))},{name:'script/extra_H1.ast',data:Buffer.from(src)},{name:'image/bg/bg02a.jpg',data:Buffer.from('original resource')}],{encrypt:false});patch[2]=0x36
 await fs.writeFile(work+'/Reaani2.pfs.011',patch)
 const item={itemId:'fixture',source:{path:work},adapters:['artemis::ast'],config:{game:{id:'artemis::Reaani2',title:'Configured title'}}}
-const layout=await generateTags({item,script:{id:'gal-layout',version:'2.94.1',options:{}}})
+const layoutOptions={overrides:[{path:'*'+work,config:{compatibility:profile}},{path:'*'+work,config:{pageSize:30}}]}
+const layout=await generateTags({item,script:{id:'gal-layout',version:'2.94.2',options:layoutOptions}})
 const lc=normalizeGalConfig(layout.itemPatch.gal.config)
 assert.equal(lc.containers._reaani2,true)
-assert.equal(lc.views[0].match,'_H[0-9]*$')
+assert.deepEqual(cleanGalConfigRaw(layout.itemPatch.gal.config).compatibility,profile)
+assert.equal(lc.pageSize,30,'another matching rule without compatibility preserves it')
+assert.ok(layout.details.changes.added.some(field=>field.field==='compatibility'))
+const noMatch=await generateTags({item,script:{id:'gal-layout',version:'2.94.2',options:{overrides:[{path:'*'+work+'/other',config:{compatibility:profile}}]}}})
+assert.deepEqual(noMatch.itemPatch.gal.config.compatibility,{})
+assert.equal(normalizeGalConfig(noMatch.itemPatch.gal.config).containers._reaani2,undefined)
+const rerun=await generateTags({item:{...item,config:applyGalConfigPatch(item.config,layout.itemPatch.gal.config)},script:{id:'gal-layout',version:'2.94.2',options:{}}})
+assert.deepEqual(applyGalConfigPatch(layout.itemPatch.gal.config,rerun.itemPatch.gal.config).compatibility,{},'removing path rule and rerunning clears the old activation')
+const disabled=await generateTags({item,script:{id:'gal-layout',version:'2.94.2',options:{overrides:[...layoutOptions.overrides,{path:'*'+work,config:{compatibility:{}}}]}}})
+assert.equal(normalizeGalConfig(disabled.itemPatch.gal.config).containers._reaani2,undefined)
+const renamed=await generateTags({item:{...item,config:{game:{id:'artemis::pathconfigured'}}},script:{id:'gal-layout',version:'2.94.2',options:layoutOptions}})
+assert.equal(normalizeGalConfig(renamed.itemPatch.gal.config).containers._reaani2,true)
 await fs.mkdir(work+'/arc',{recursive:true})
 await fs.writeFile(work+'/arc/.stamp.json',JSON.stringify({version:22,arcs:{'./Reaani2.pfs':{sig:'old-failed',result:{scripts:0,notScript:1}}}}))
 let report=await ensureContainers({mediaDir:work,config:cfg})
@@ -79,9 +96,14 @@ report=await ensureContainers({mediaDir:work,config:cfg})
 assert.ok(report.arcs['./Reaani2.pfs.012'].bad[0].includes('broken.ast'))
 assert.equal(report.arcs['./Reaani2.pfs.012'].notScript,1)
 assert.equal(report.arcs['./Reaani2.pfs'].scripts,0,'one malformed script does not discard valid scripts')
+const offReport=await ensureContainers({mediaDir:work,config:normalizeGalConfig(disabled.itemPatch.gal.config)})
+assert.equal(offReport.arcs['./Reaani2.pfs.011'].scripts,0,'disabling profile invalidates the converted-script cache')
+await assert.rejects(fs.stat(work+'/arc/script/Reaani2_011/opening.ast'))
+const restored=await ensureContainers({mediaDir:work,config:cfg})
+assert.equal(restored.arcs['./Reaani2.pfs.011'].scripts,2,'reenabling restores conversion from unchanged source archives')
 // Ordinary family scripts and resource loading retain the existing path.
 const old=await fs.mkdtemp(path.join(os.tmpdir(),'artemis-other-'))
 await fs.writeFile(old+'/old.pfs',buildPf8([{name:'script/old.ast',data:Buffer.from(astOf([{text:{lines:['legacy']}}]))}]))
 const oldReport=await ensureContainers({mediaDir:old,config:other})
 assert.equal(oldReport.arcs['./old.pfs'].scripts,1)
-console.log('PASS exact-ID gate, opt-in long strings/comments, independent text/voice tables, choice label offsets and joins, layout, failed-cache rebuild, archive shadowing, successful-cache reuse and old-family isolation. '+work)
+console.log('PASS path override activation, persistence, no-match/removal/explicit-off, ID independence, opt-in long strings/comments, independent text/voice tables, choice label offsets and joins, layout, failed-cache rebuild, archive shadowing, successful-cache reuse and old-family isolation. '+work)

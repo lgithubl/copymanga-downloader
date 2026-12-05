@@ -298,7 +298,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
     let everywhere = null
     const nodeOf = async (name) => {
       let label = ''
-      if (config.game?.id === 'artemis::Reaani2') {
+      if (config.compatibility.artemis === 'sequential-table-v1') {
         const at = String(name).indexOf('::')
         if (at >= 0) { label = String(name).slice(at); name = String(name).slice(0, at) }
       }
@@ -1138,7 +1138,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
       try { listing = await listDir(set, rel) } catch (error) {
         if (rel || error.statusCode !== 404) throw error
         const failures = config.containers.enabled ? [containerFailure, ...Object.entries(containerReport(mediaDir)?.arcs || {}).filter(([, r]) => r.error).map(([name, r]) => `${name}: ${r.error}`)].filter(Boolean) : []
-        if (config.game?.id === 'artemis::Reaani2') for (const [name, result] of Object.entries(containerReport(mediaDir)?.arcs || {})) {
+        if (config.compatibility.artemis === 'sequential-table-v1') for (const [name, result] of Object.entries(containerReport(mediaDir)?.arcs || {})) {
           for (const error of result.bad?.slice(0, 3) || []) failures.push(`${name}: ${error}`)
         }
         const notice = failures.length ? `脚本根「${set.dir || '.'}」尚未生成，容器展开失败：${failures.slice(0, 3).join('；')}` : `脚本根「${set.dir || '.'}」读不到：这个目录没有按标准结构放，请运行元数据脚本 gal-layout 探测并调整配置（或手动改 config）。`
