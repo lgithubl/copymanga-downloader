@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 // Existing image ffmpeg only. Original local video -> browser-compatible MP4;
 // no shell, network inputs, package installation or decoder downloads.
 export function nativeVideoMp4(file) {
+  const buffered = Buffer.isBuffer(file)
   return new Promise((resolve, reject) => {
     const child = spawn(
       'ffmpeg',
@@ -12,7 +13,7 @@ export function nativeVideoMp4(file) {
         '-protocol_whitelist',
         'file,pipe',
         '-i',
-        file,
+        buffered ? 'pipe:0' : file,
         '-map',
         '0:v:0',
         '-map',
@@ -37,7 +38,7 @@ export function nativeVideoMp4(file) {
         'mp4',
         'pipe:1',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: [buffered ? 'pipe' : 'ignore', 'pipe', 'pipe'] },
     )
     const chunks = []
     let bytes = 0,
@@ -60,6 +61,7 @@ export function nativeVideoMp4(file) {
       if (error.length < 16384) error += b.toString()
     })
     child.on('error', (e) => fail(Error('Existing ffmpeg unavailable: ' + e.message)))
+    if (buffered) { child.stdin.on('error', e => { if (e.code !== 'EPIPE') fail(e) }); child.stdin.end(file) }
     child.on('close', (code) => {
       clearTimeout(timer)
       if (failed) return

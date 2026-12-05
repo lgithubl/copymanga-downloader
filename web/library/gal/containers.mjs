@@ -163,6 +163,8 @@ export const SCRIPT_DECODERS = Object.freeze({
   'yuris-ystb':{ext:'yuris',decode(){throw Error('YU-RIS requires YSCM and YSTL metadata')}},
   'bishop-bsx':{ext:'bishop',decode(){throw Error('BSX requires its native pipeline')}},
   'age-sys4': { ext: 'age', decode: encodeAgeScriptPackage },
+  'noncolor-script': {ext:'noncolor',decode(){throw Error('ACV requires its native archive pipeline')}},
+  'kag-ks': {ext:'kag',decode(){throw Error('KAG requires its named XP3 pipeline')}},
   'bgi-bs': BGI_BS_DECODER,
   'artemis-ast': ARTEMIS_AST_DECODER,
   'arcfam-scre': ARCFAM_SCRE_DECODER,
@@ -439,7 +441,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._reaani2 ? ['reaani2-sequential-v2'] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-forwarders-v1'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['noncolor','kag'].includes(cfg.format)?['jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._reaani2 ? ['reaani2-sequential-v2'] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-forwarders-v1'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -1648,9 +1650,9 @@ async function readSilkyAkb(hit,seen=new Set()){
 
 // 当前的虚拟索引（不是 hybrid / 没启用 = null）。.arc 没变就沿用；并发调用共用一次重建
 export async function virtualIndex({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = ['noncolor','kag'].includes(config?.containers?.format) ? {...config.containers,nativeOptions:config.adapterOptions?.[config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
-  if(['systemc','catsystem','exhibit'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
+  if(['systemc','catsystem','exhibit','noncolor','kag'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
   if(cfg.format==='unity-native')return unityNativeIndex(mediaDir,cfg)
   const arcs = await listArcs(mediaDir, cfg)
   const sig = arcs.map((a) => a.sig).join('|') + (cfg.format === 'krkr' ? await krkrRefsSig(mediaDir, cfg) : cfg.format === 'imys' ? `|acb:${(await listImysAcb(mediaDir, cfg)).sig}|b:${(await listImysBundles(mediaDir, cfg)).sig}` : '')
@@ -1740,7 +1742,7 @@ export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDi
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = ['noncolor','kag'].includes(config?.containers?.format) ? {...config.containers,nativeOptions:config.adapterOptions?.[config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!cfg?.enabled || !mediaDir) return Promise.resolve(null)
   const key = `${mediaDir}|${cfg.dir}|${fingerprint(cfg)}`
   let promise = inflight.get(key)
@@ -1808,7 +1810,8 @@ async function runImys(mediaDir, cfg) {
 }
 
 async function run(mediaDir, cfg) {
-  if(['systemc','catsystem','exhibit'].includes(cfg.format))return expandClassicNative(mediaDir,cfg)
+  if(['noncolor','kag'].includes(cfg.format)){try{const report=await expandClassicNative(mediaDir,cfg);lastReport.set(mediaDir,report);return report}catch(error){const report={at:Date.now(),arcs:{native:{error:String(error.message||error)}}};lastReport.set(mediaDir,report);return report}}
+  if(['systemc','catsystem','exhibit','noncolor','kag'].includes(cfg.format))return expandClassicNative(mediaDir,cfg)
   if(cfg.format==='unity-native')return expandUnityNative(mediaDir,cfg)
   if (cfg.format === 'age') {
     try { const report = await expandAgeScripts(mediaDir, cfg); lastReport.set(mediaDir, report); return report }

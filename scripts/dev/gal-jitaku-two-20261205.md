@@ -1,13 +1,41 @@
 # 自宅すたじお两款游戏解密分析（2026-12-05）
 
-## 当前结论
+## 当前接入状态
 
-两款的剧本解密均已成功。这里只完成采集、解密和格式分析，未接入生产适配器，也未验证网页完整场景播放。两款均不能套用二代 Artemis sequential-table-v1 配置。
+已接入独立适配器、家族布局和“导入方案 → 刷新 JSON”下拉。不能套用二代 Artemis 配置，旧 krkr::scn 的 PSB 路径保持原行为。
 
-| 游戏 | 解密结果 | 接入方向 |
-| --- | --- | --- |
-| Honey＊Honey＊Honey！ | script.dat 全部 47 条记录成功解密，zlib 流与内置校验全部通过 | 新增 ACV 资源读取及 NonColor 类脚本解析，图片可复用 TLG |
-| リアルエロゲシチュエーション！一代 | 405 个剧本/配置和 12 个媒体样本，417/417 长度及 XP3 Adler32 校验通过 | 复用 XP3/TLG/声音底层，补 KAG 宏、角色组合及原生回想目录解析 |
+| 游戏 | adapter | 正式剧情脚本 | 原生特殊场景 |
+| --- | --- | ---: | ---: |
+| Honey＊Honey＊Honey！ | `noncolor::script` | 37 | 18 |
+| リアルエロゲシチュエーション！一代 | `kag::ks` | 229 | 52（按角色分组） |
+
+需要更新镜像及 gal-layout 2.95.0，重新执行 layout。仅使用现有 Node/TLG/PNG/ffmpeg，无新增运行时依赖或联网下载。原始归档只读，脚本生成到 arc/script，媒体按请求解密缓存；旧生成脚本移动到 arc/cache/script-backups。
+
+```json
+{
+  "rootDir": "/data/library/gal/自宅すたじお/Honey＊Honey＊Honey！",
+  "adapters": ["noncolor::script"],
+  "defaultMetadataActions": ["gal-layout"],
+  "dryRun": false,
+  "config": {"game": {"id": "noncolor::honey", "title": "Honey＊Honey＊Honey！"}}
+}
+```
+
+一代对应 `adapters: ["kag::ks"]`、`game.id: "kag::reaero"`，rootDir/title 换为一代。展示标题由用户配置优先；Honey 归档密钥取原 EXE 名，若 EXE 被改名，可用 adapterOptions["noncolor::script"].archiveTitle 指定原始标题。
+
+## 实现和验证
+
+- Honey：标签/分支、对白语音、背景/CG、TLG 底图差分、服装与表情合成立绘、BGM/音效、CG 大小与清理、独立回想入口。
+- 一代：安全读取声明式 TJS（不执行原生代码）、角色/姿势/服装/表情组件、原生场景定义、CG 分层、对白语音、BGM/循环音效、20 处选择分支、原生 MPEG 动态 CG 视频叠加层与播放清理。
+- 接入场景目录、缩略图、中途开始标记。实际导入后可从“特殊场景 → 角色 → 场景”进入。
+- 全文本解析：Honey 12808 条文本、5073 次语音引用、4538 次图片指令、资源引用未解析 0；一代 27916 条文本、12194 次语音引用、6427 次图片指令，仍有 14 类资源/表情别名诊断。
+- 浏览器实际显示：Honey Bh1_01 CG、A1_01 组合立绘；一代 a01_03h_a CG 底图/表情、a01_14 组合立绘/背景。两作真实对白音频时长有效。动态视频像素随时间变化、暂停停止、退出卸载均验证。
+- 截图发现并修复 Honey 省略 ST 横坐标被当成 0 导致人物偏左；一代重复应用旧环境 yoffset 导致头部裁切。回归覆盖这两种问题。
+- **不等同完整原生播放器**：Honey 高级 ST 摇动/路径变换、CG.AN 特效、消息窗头像仍有 raw 诊断；一代部分装饰/摄像机效果、口眼自动动画及作者别名仍未完整复现。诊断包含脚本、源行和渲染步号。
+
+测试：gal-jitaku-native-selftest.mjs、fe-gal-jitaku-native-selftest.mjs、gal-layout-rules-selftest.mjs、fe-gal-import-presets-selftest.mjs、gal-collect-jitaku-two-selftest.py 均通过；旧 Krkr 布局/Hxv4、叠加动画回归通过。真实浏览器截图保留于本地 `/var/folders/lj/wtydf09515xcgcgn6xkdtjjc0000gn/T/jitaku-browser-HmtpX7`。
+
+以下保留前期解密证据；其中采样数目和“尚未接入”描述均为当时阶段记录，当前范围以上文为准。原始媒体只在本地缓存，不提交仓库。
 
 ## 本地证据及复现
 
@@ -81,13 +109,6 @@ CG 差分 `EV_003_24_1B.tlg` 的 TLG0 标签明确指向底图 `EV_003_24_1A.tlg
 12 个媒体样本均通过 XP3 校验：2 张 TLG 用现有项目 decodeTlg 成功解码；4 张 PNG、4 个 OGG、2 段 MPG 用本地已安装 ffmpeg 实际解码到空输出，10/10 无错误。ffprobe 确认视频为 MPEG-1、声音为 Vorbis。TLG 样本是 32×32 的表情组件，不能拿小组件的解码成功当作整张立绘组合验证。
 
 这证明样本已正确解密且现有部分底层可复用，不代表网页完整剧情已经支持。
-
-## 实现前剩余工作
-
-Honey：补齐实际剧情需要的资源名展开和补丁优先级；补齐底图依赖和坐标组合；实现标签/宏、立绘组合、CG 差分和语音同步。未知资源必须可诊断，不能默默丢弃。
-一代：基于已取得的完整宏/角色/场景定义实现 KAG 解析，再接 52 个原生回想入口、组合立绘和 MPEG 演出。保留旧 krkr::scn 的 PSB 路径，不能将其强行改为此游戏的 KS 方言。
-
-两款均不需要为了“解密研究”更新用户镜像。真正接入网页适配器后才需要构建发布；本轮不宣称已经可导入播放。
 
 ## 参考源码
 

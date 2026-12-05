@@ -59,6 +59,8 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 //   · 只能写数据：数组 / 对象 / 字符串（正则写成源码字符串）/ 数字 / 布尔 / null。
 // ======================================================================
 export const ADAPTER_RULES = {
+  "noncolor::script": {"dir": "arc", "archiveTitle": "", "stage": [1920, 1080], "maxWait": 5},
+  "kag::ks": {"dir": "arc", "encryption": "neko-hash", "stage": [1280, 720], "maxWait": 5, "characterZoom": 0.5, "thoughtVoices": true},
 "bishop::bsx":{
   "resDir": "arc/res",
   "scriptDir": "arc/script",
@@ -1778,6 +1780,246 @@ export const RULE_DEVIATIONS = {}
 // 所有「列表」字段都是数组；探测函数里没有任何写死的目录名（数据依赖的判断除外）。
 // ======================================================================
 export const LAYOUTS = {
+  "noncolor": {
+  "title": "NonColor ACV1 / Honey",
+  "kind": "noncolor",
+  "detector": "classicNative",
+  "family": "noncolor::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "script.dat",
+    "arc0.dat"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "noncolor::script"
+  ],
+  "adapterOptions": {
+    "noncolor::script": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "noncolor::script"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "noncolor",
+      "mode": "hybrid",
+      "format": "noncolor",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "noncolor-script"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "noncolor"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "场景切换",
+        "kind": "cmd",
+        "op": "bg",
+        "match": "ev/|EV_|evbase|evface|hani",
+        "pick": "each",
+        "max": 8
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".noncolor",
+      "depth": 2
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "资源按请求解密；已支持的剧情/组合图/语音之外，未支持指令记录脚本和源行诊断。"
+  ]
+},
+  "kag": {
+  "title": "KiriKiri KAG / named XP3",
+  "kind": "kag",
+  "detector": "classicNative",
+  "family": "kag::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "data.xp3",
+    "voice.xp3"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "kag::ks"
+  ],
+  "adapterOptions": {
+    "kag::ks": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "kag::ks"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "kag",
+      "mode": "hybrid",
+      "format": "kag",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "kag-ks"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "kag"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "场景切换",
+        "kind": "cmd",
+        "op": "overlay",
+        "match": "ev/|EV_|evbase|evface|hani",
+        "pick": "each",
+        "max": 8
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".kag",
+      "depth": 2
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "资源按请求解密；已支持的剧情/组合图/语音之外，未支持指令记录脚本和源行诊断。"
+  ]
+},
   djibril:{
     title:'電脳天使ジブリール',kind:'djibril',detector:'djibril',family:'djibril::',autoOrder:133.5,
     bases:['','dennou-djibril'],searchDepth:5,anchors:['res/json/adv/common/Character.json','res/json/adv/script','list.json'],siblings:[],markers:[],
@@ -4534,8 +4776,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致

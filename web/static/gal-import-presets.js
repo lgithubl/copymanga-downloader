@@ -1,6 +1,8 @@
 // Shared source for the import dropdown and its JSON presets.
 // Only registered playback adapters belong here; format probes are not importable adapters.
 export const GAL_PRESETS = {
+  noncolor:{label:'NonColor ACV1（Honey；演出支持开发中；改 id / title）',adapters:['noncolor::script'],game:{id:'noncolor::game',title:''}},
+  kag:{label:'KiriKiri KAG / named XP3（neko-hash；演出支持开发中；改 id / title）',adapters:['kag::ks'],game:{id:'kag::game',title:''}},
   catsystem:{label:'CatSystem Unity CSTX / ATX / E-mote（改 id / title）',adapters:['catsystem::cstx'],game:{id:'catsystem::game',title:''}},
   exhibit:{label:'ExHIBIT RLD v3 / GYU（静态剧情；未还原指令有诊断；改 id / title）',adapters:['exhibit::rld'],game:{id:'exhibit::game',title:''}},
   systemc:{label:'SystemC ACT / FPK（保留作者源码的版本；改 id / title）',adapters:['systemc::act'],game:{id:'systemc::game',title:''}},

@@ -282,6 +282,23 @@ export function createStandLayer({ parent, url, onMissing = () => {}, media = nu
 //   tint：[R,G,B]（各0~255），乘原图RGB、保留原透明度；不改变无tint的绘制。
 //   alpha：0~1（默认 1）；alpha / scaleX / scaleY <= 0 = 隐藏；z：越大越靠上（同 z 按出现顺序）；fade：第一次出现淡入（秒，实时播放时）。图缺了报 onMissing。
 export function createOverlayLayer({ parent, url, onMissing = () => {}, media = null, under = false, animated = true, onEvent = () => null }) {
+  // Explicit video overlays use the same canvas geometry as static parts.
+  // They are muted; dialogue/BGM keep their existing independent channels.
+  const videos = new Map()
+  const disposeVideo = (record) => { record.resolve(null); record.element.pause(); record.element.removeAttribute('src'); record.element.load() }
+  const videoImage = (spec) => {
+    let record = videos.get(spec.src)
+    if (!record) {
+      const element = document.createElement('video')
+      element.muted = true; element.playsInline = true; element.preload = 'auto'
+      Object.defineProperties(element, { naturalWidth: { get: () => element.videoWidth }, naturalHeight: { get: () => element.videoHeight } })
+      let settle
+      const promise = new Promise(resolve => { settle=resolve; element.onloadeddata = () => resolve(element); element.onerror = () => { onMissing(spec.src); resolve(null) }; element.src = url(spec.src); element.load() })
+      record = { element, promise, resolve:settle }; videos.set(spec.src, record)
+    }
+    record.element.loop = spec.loop !== false
+    return record.promise
+  }
   const canvas = document.createElement('canvas')
   canvas.className = under ? 'gal-overlay gal-overlay-under' : 'gal-overlay'   // under：画在立绘 / 骨骼之下（背景的前景部件）
   canvas.width = DESIGN_W
@@ -380,6 +397,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
         if (!paused && animated && (c&&!pose.finished||a&&!frame?.finished)) moving = true
       }
       if (drawOne(paintItem, fades.alpha(String(item.spec.slot), now))) count += 1
+      if (item.spec.video && item.img && !paused && animated && !item.img.ended) moving = true
     }
     canvas.dataset.parts = String(count)
     if (moving || fades.active(now)) frameRaf = requestAnimationFrame(paint)
@@ -396,12 +414,16 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
         (num(o.scaleX, 1) > 0 || Number(m?.fromScale?.[0]) > 0) &&
         (num(o.scaleY, 1) > 0 || Number(m?.fromScale?.[1]) > 0)
     }) // Hidden final poses still need their source image while fading/scaling out.
-    const images = await Promise.all(specs.map((spec) => (spec.src ? shared.image(String(spec.src)) : null)))
+    const images = await Promise.all(specs.map((spec) => (spec.src ? spec.video ? videoImage(spec) : shared.image(String(spec.src)) : null)))
     const animationImages = await Promise.all(specs.map(async spec => {
       const names = [...new Set((spec.animation?.frames || []).slice(0,10000).map(f => f.src).filter(Boolean))]
       return new Map(await Promise.all(names.map(async src => [src, await shared.image(String(src))])))
     }))
     if (mine !== seq) {for(const frames of animationImages)for(const src of frames.keys())if(!heldAnimationImages.has(src))shared.release?.(src);return}
+    for (const [src, record] of videos) {
+      if (!specs.some(spec => spec.video && spec.src === src)) { disposeVideo(record); videos.delete(src) }
+      else if (!paused && animated) record.element.play().catch(() => {})
+    }
     const nextAnimationImages=new Set(animationImages.flatMap(frames=>[...frames.keys()]));for(const src of heldAnimationImages)if(!nextAnimationImages.has(src)&&!specs.some(spec=>spec.src===src))shared.release?.(src);heldAnimationImages=nextAnimationImages
     const now = performance.now(), previous = new Map(drawn.map(item => [String(item.spec.slot), item]))
     if (reset) { motions.clear(); clocks.clear(); seenFrames.clear() }
@@ -436,7 +458,8 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     if(value) pausedAt=now
     else {for(const [key,at]of clocks) clocks.set(key,at+now-pausedAt); for(const m of motions.values())m.at+=now-pausedAt}
     paused=value; for(const audio of effectAudio) { if(value)audio.pause();else audio.play().catch(()=>{}) }
+    for (const { element } of videos.values()) { if (value) element.pause(); else element.play().catch(() => {}) }
     cancelAnimationFrame(frameRaf);paint(now)
   }
-  return { set, canvas, setPaused, destroy: () => { seq += 1; cancelAnimationFrame(frameRaf); motions.clear(); clocks.clear(); seenFrames.clear(); for(const src of heldAnimationImages)shared.release?.(src);heldAnimationImages.clear();drawn=[]; for(const audio of effectAudio)audio.pause();effectAudio.clear(); canvas.remove() } }
+  return { set, canvas, setPaused, destroy: () => { seq += 1; cancelAnimationFrame(frameRaf); motions.clear(); clocks.clear(); seenFrames.clear(); for(const src of heldAnimationImages)shared.release?.(src);heldAnimationImages.clear();drawn=[]; for(const audio of effectAudio)audio.pause();effectAudio.clear(); for(const record of videos.values())disposeVideo(record);videos.clear(); canvas.remove() } }
 }

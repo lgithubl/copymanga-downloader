@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.81"
+VERSION="3.85"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-two$'
@@ -2772,7 +2772,8 @@ def new_game_detail_files(items, label):
     """Focused second pass. Bytes stay raw; no game/EXE/DLL is executed."""
     lookup={e.rel.replace('\\','/').casefold():e for e in items}
     payload=[]; used=0
-    report={'game':label,'sourceReadOnly':True,'files':[],'omitted':[],'notes':[],'maxBytes':16*MB}
+    cap=(40 if label=='jitaku-xp3'else 16)*MB
+    report={'game':label,'sourceReadOnly':True,'files':[],'omitted':[],'notes':[],'maxBytes':cap}
     def part(rel,offset,length,target=None):
         nonlocal used
         e=lookup.get(rel.casefold())
@@ -2780,7 +2781,7 @@ def new_game_detail_files(items, label):
             report['omitted'].append({'path':rel,'reason':'not found'});return None
         if offset<0 or offset>e.size: raise RuntimeError('Invalid evidence offset '+rel)
         length=min(length,e.size-offset)
-        if length>12*MB or used+length>16*MB:
+        if length>(16 if label=='jitaku-xp3'else 12)*MB or used+length>cap:
             report['omitted'].append({'path':rel,'reason':'explicit byte limit','requestedBytes':length});return None
         with open(e.path,'rb') as f:f.seek(offset);data=f.read(length)
         if len(data)!=length:raise RuntimeError('Source changed or truncated '+rel)
@@ -2852,7 +2853,9 @@ def new_game_detail_files(items, label):
             selected=selected[:6]+selected[6:][::max(1,len(selected[6:])//10)][:10]
             if label=='jitaku-xp3':
                 # Complete bounded script/config set, now that local sample decryption is verified.
-                selected=[(i,x)for i,x in enumerate(entries)if re.search(r'\.(ks|tjs|stand|stage|func|ini|csv)$',x['name'],re.I)and x.get('size',0)<=512*1024]
+                selected=[(i,x)for i,x in enumerate(entries)if re.search(r'\.(ks|tjs|stand|stage|func|ini|csv|txt)$',x['name'],re.I)and x.get('size',0)<=512*1024 and not x['name'].startswith('$$$')]
+                playback_names=['ev46a.png', 'ev46a_0c.png', 'bgimage/02_主人公リビング_昼.png', 'fgimage/なずな/なずな_107.tlg', 'fgimage/なずな/なずな_605.tlg', 'fgimage/なずな/なずな_592.tlg', 'fgimage/なずな/なずな_579.tlg', 'fgimage/なずな/なずな_564.tlg', 'fgimage/なずな/なずな_483.tlg', 'なずな/nazuna02_0257.ogg', 'image/hmov/ayame_02_待機_快感こらえ.mpg', '彩愛/ayame02_1046.ogg']
+                selected += [(i,x)for i,x in enumerate(entries)if x['name']in playback_names and x.get('size',0)<=16*MB]
                 # Two small original media samples per format; no bulk asset download.
                 for ext in ('.png','.tlg','.ogg','.mpg'):
                     candidates=[(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and 1024<x.get('size',0)<=512*1024]
@@ -2861,9 +2864,9 @@ def new_game_detail_files(items, label):
             if not selected:selected=[(i,x) for i,x in enumerate(entries) if x.get('flags') and 32<x.get('size',0)<=64*1024][:6]
             for i,x in selected:
                 for k,(_flag,off,original,stored) in enumerate(x['segments']):
-                    if stored<=(512*1024 if label=='jitaku-xp3'else 256*1024):part(rel,off,stored,prefix+'/entries/%06d-%d.bin'%(i,k))
+                    if stored<=(16*MB if label=='jitaku-xp3'else 256*1024):part(rel,off,stored,prefix+'/entries/%06d-%d.bin'%(i,k))
         data=json.dumps({'archive':rel,'entries':entries,'note':'Raw stored bytes only; protected flag retained; no decryption or game execution.'},ensure_ascii=False,indent=2).encode('utf-8')
-        if len(data)<=2*MB and used+len(data)<=16*MB:payload.append((prefix+'/entries.json',data,int(time.time())));used+=len(data)
+        if len(data)<=2*MB and used+len(data)<=cap:payload.append((prefix+'/entries.json',data,int(time.time())));used+=len(data)
         else:report['omitted'].append({'path':rel,'reason':'entry summary exceeds metadata limit; raw index retained'})
     if label=='jitaku-xp3':
         for e in items:
@@ -2873,8 +2876,8 @@ def new_game_detail_files(items, label):
         for e in items:
             if '/'not in e.rel and e.rel.lower().endswith('.exe')and'honey'in e.rel.lower():whole(e.rel,4*MB)
         # Names verified against this game's collected ACV index; collect raw bytes only.
-        wanted={'arc0.dat':['bg/BG_121_00_0.tlg','bgm/BGM_14.ogg','ev/EV_003_24_1B.tlg','st/001S/1_001.tlg'],
-                'arc1.dat':['vo/001/S001_B2_0127.ogg','vo/002/S002_C1_0046.ogg']}
+        wanted={'arc0.dat':['bg/BG_121_00_0.tlg','bg/BG_001_00_0.tlg','st/001M/S001_1AA1AA_000A_M.tlg','st/001M/1_010.tlg','ev/EV_001_21_0A.tlg','bgm/BGM_14.ogg','ev/EV_003_24_1A.tlg','ev/EV_003_24_1B.tlg','st/001S/1_001.tlg'],
+                'arc1.dat':['vo/001/S001_Bh1_0001.ogg','vo/001/S001_B2_0127.ogg','vo/002/S002_C1_0046.ogg']}
         def nc_crc(raw):
             value=(1<<64)-1
             for byte in raw:
@@ -2898,7 +2901,7 @@ def new_game_detail_files(items, label):
                 key=hashed&0xffffffff;flags^=key&255;offset^=key^0x8B6A4E5F;size^=key
                 if not flags&2:
                     rawname=name.encode('cp932');offset^=rawname[len(rawname)//2];size^=rawname[len(rawname)//4]
-                if size>2*MB or offset+size>e.size:raise RuntimeError('ACV sample outside explicit bounds')
+                if size>12*MB or offset+size>e.size:raise RuntimeError('ACV sample outside explicit bounds')
                 part(archive,offset,size,'__followup/acv/'+name+'.bin')
     elif label=='AI':
         for e in items:
@@ -2938,7 +2941,7 @@ def new_game_detail_files(items, label):
         for rel in ['image.arc','voice.arc','music.arc','effect.arc']:arcfam_table(rel)
     else:raise RuntimeError('Unrequested detail target '+label)
     report['sampleBytes']=sum(len(data) for _name,data,_mtime in payload)
-    if report['sampleBytes']>16*MB:raise RuntimeError('Followup evidence exceeds16MB')
+    if report['sampleBytes']>cap:raise RuntimeError('Followup evidence exceeds explicit per-game limit')
     for row in payload:yield row
     yield '__followup/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode('utf-8'),int(time.time())
 

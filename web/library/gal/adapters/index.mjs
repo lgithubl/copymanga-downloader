@@ -1,3 +1,5 @@
+import {noncolorScriptAdapter} from './noncolor-script.mjs'
+import {kagKsAdapter} from './kag-ks.mjs'
 import {catsystemCstxAdapter} from './catsystem-cstx.mjs'
 import {exhibitRldAdapter} from './exhibit-rld.mjs'
 import {systemcActAdapter} from './systemc-act.mjs'
@@ -77,6 +79,8 @@ registerGalAdapter(edoLuaAdapter)
 registerGalAdapter(silkyMesAdapter)
 registerGalAdapter(edoIkunyuAdapter)
 registerGalAdapter(ageSys4Adapter)
+registerGalAdapter(noncolorScriptAdapter)
+registerGalAdapter(kagKsAdapter)
 registerGalAdapter(catsystemCstxAdapter)
 registerGalAdapter(exhibitRldAdapter)
 registerGalAdapter(systemcActAdapter)

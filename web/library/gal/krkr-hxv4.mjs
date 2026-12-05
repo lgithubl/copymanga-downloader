@@ -419,7 +419,7 @@ function parseFileChunk(body) {
 }
 
 // 打开 Hxv4 档案 → { size, kind, entries, special, find(目录, 名字), readEntry(条目), close() }
-export async function openHxv4Archive(file, bundle, { filter = null, allowPlain = false } = {}) {
+export async function openHxv4Archive(file, bundle, { filter = null, allowPlain = false, plainFilter = null } = {}) {
   const handle = await open(file, 'r')
   try {
     const { size } = await handle.stat()
@@ -463,8 +463,8 @@ export async function openHxv4Archive(file, bundle, { filter = null, allowPlain 
         if(!e.name||e.name.split(/[\\/]/).some(x=>x==='..')||e.originalSize>256*1024*1024||e.segments.some(s=>!Number.isSafeInteger(s.offset)||!Number.isSafeInteger(s.archiveSize)||s.offset<19||s.offset+s.archiveSize>size))throw Error('XP3 明文条目范围无效')
         e.hxv4Id=id+1;e.meta={plain:true,entryKey:0n,filterFlag:0,archiveSlot:0,id:id+1,nameHash:nameHash(e.name.split('/').at(-1)).toString('hex').toUpperCase()}
       }
-      const readEntry=async e=>{const parts=[];for(const s of e.segments){const raw=await readAt(handle,s.offset,s.archiveSize);if((s.flags&7)===0)parts.push(raw);else if((s.flags&7)===1)parts.push(inflateSync(raw,{maxOutputLength:256*1024*1024}));else throw Error('XP3 明文段编码不支持')}const data=Buffer.concat(parts);if(data.length!==e.originalSize||e.adler!==null&&adler32(data)!==e.adler)throw Error('XP3 明文条目长度/校验不符');return data}
-      return{size,kind:'plain',entries,special:entries.map(e=>e.meta),find:(_dir,name)=>entries.find(e=>e.name===name),readEntry,readEntryRange:async(e,start,length)=>{if(start<0||length<0||start+length>e.originalSize)throw Error('XP3 范围无效');if(e.segments.length===1&&!(e.segments[0].flags&7))return readAt(handle,e.segments[0].offset+start,length);return(await readEntry(e)).subarray(start,start+length)},close:()=>handle.close()}
+      const readEntry=async e=>{const parts=[];for(const s of e.segments){const raw=await readAt(handle,s.offset,s.archiveSize);if((s.flags&7)===0)parts.push(raw);else if((s.flags&7)===1)parts.push(inflateSync(raw,{maxOutputLength:256*1024*1024}));else throw Error('XP3 明文段编码不支持')}let data=Buffer.concat(parts);if(plainFilter)data=plainFilter(data,e);if(data.length!==e.originalSize||e.adler!==null&&adler32(data)!==e.adler)throw Error('XP3 明文条目长度/校验不符');return data}
+      return{size,kind:'plain',entries,special:entries.map(e=>e.meta),find:(_dir,name)=>entries.find(e=>e.name===name),readEntry,readEntryRange:async(e,start,length)=>{if(start<0||length<0||start+length>e.originalSize)throw Error('XP3 范围无效');if(!plainFilter&&e.segments.length===1&&!(e.segments[0].flags&7))return readAt(handle,e.segments[0].offset+start,length);return(await readEntry(e)).subarray(start,start+length)},close:()=>handle.close()}
     }
     if (!hxv4) throw new Error('这个 XP3 没有 Hxv4 描述符（不是 Hxv4 加密档案）')
     const key = Buffer.from(bundle.key, 'hex')
