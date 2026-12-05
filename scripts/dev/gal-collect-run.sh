@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.89"
+VERSION="3.90"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-motion$'
@@ -1529,7 +1529,7 @@ if RULES_RE is not None and RULES_RE.pattern=='^new-games:jitaku-next$':
     DEC02_PROBE_PATTERNS=[('リアルエロゲシチュエーション！ H×3',r'リアルエロゲシチュエーション!?[ _-]*H[×xX*]3(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?'),('ナデレボ！',r'ナデレボ!?(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?')]
 
 if JITAKU_MOTION:
-    DEC02_PROBE_PATTERNS=[(name,re.escape(name)) for name in ['リアルエロゲシチュエーション！2','リアルエロゲシチュエーション！DT','ギャルズフィクション']]
+    DEC02_PROBE_PATTERNS=[(name,re.escape(__import__('unicodedata').normalize('NFKC',name))) for name in ['リアルエロゲシチュエーション！2','リアルエロゲシチュエーション！DT','ギャルズフィクション']]
 
 ARTEMIS_AUDIT_PATTERNS = [(name,re.escape(name)+r'(?:[ _-]+(?:ver\.?|v)?[0-9][0-9A-Za-z._-]*)?') for name in ['amanatu','amakano3']]
 
