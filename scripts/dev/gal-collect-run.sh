@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.96"
+VERSION="3.97"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:omega-followup$'
@@ -3680,6 +3680,7 @@ def omega_detail_files(items):
         selected=[]
         for row in entries:
             name=row['name'].lower()
+            if family=='fvp':part(e,row['offset'],min(64,row['size']),'native-image-audio-header')
             if re.search(r'\.(s|ks|scn|adv|anm|txt|csv|ini|cfg|tbl|xml|lua|json)$',name)or'pack_keyfile'in name:
                 part(e,row['offset'],row['size'],'script-or-definition');selected.append(row['name'])
         media=[r for r in entries if r['name']not in selected and r['size']<=3*MB]
@@ -3781,7 +3782,7 @@ def collect_omega_probe():
             if any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)for n in fs):games.append(d);ds[:]=[]
             else:ds[:]=sorted(n for n in ds if depth<4 and not EXCL.search(n+'/') and n.lower()not in('node_modules','arc'))
     games=list(dict.fromkeys(games))
-    if RULES_RE.pattern=='^publisher:omega-followup$':games=[g for g in games if any(n in os.path.basename(g)for n in('彼女×','理与','かつて','雪おんな'))]
+    if RULES_RE.pattern=='^publisher:omega-followup$':games=[g for g in games if any(n in os.path.basename(g)for n in('クラ☆','彼女×','理与','かつて','雪おんな'))]
     if not games or len(games)>32:raise RuntimeError('ωstar game count outside 1..32: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
