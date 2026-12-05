@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.77"
+VERSION="3.78"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-two$'
@@ -2697,6 +2697,8 @@ def dec02_detail_files(items,label):
 def jitaku_two_audit_files(items):
     """Bounded original engine evidence; no media bodies, saves or execution."""
     yield from new_game_probe_files(items,max_bytes=2*MB,binary_limit=8,text_limit=8)
+    if any(e.rel.lower().endswith('.xp3')for e in items):yield from new_game_detail_files(items,'jitaku-xp3')
+    elif any(e.rel.lower()=='script.dat'for e in items):yield from new_game_detail_files(items,'jitaku-acv')
     report={'sourceReadOnly':True,'archives':[],'files':[],'omitted':[]};used=0;text_bytes=0
     def part(e,offset,length,kind,member=None):
         nonlocal used
@@ -2855,7 +2857,14 @@ def new_game_detail_files(items, label):
         data=json.dumps({'archive':rel,'entries':entries,'note':'Raw stored bytes only; protected flag retained; no decryption or game execution.'},ensure_ascii=False,indent=2).encode('utf-8')
         if len(data)<=2*MB and used+len(data)<=16*MB:payload.append((prefix+'/entries.json',data,int(time.time())));used+=len(data)
         else:report['omitted'].append({'path':rel,'reason':'entry summary exceeds metadata limit; raw index retained'})
-    if label=='AI':
+    if label=='jitaku-xp3':
+        for e in items:
+            if e.rel.lower().endswith('.xp3'):xp3(e.rel,samples=e.rel.lower()=='data.xp3')
+    elif label=='jitaku-acv':
+        whole('script.dat',MB);whole('readme.txt',64*1024)
+        for e in items:
+            if '/'not in e.rel and e.rel.lower().endswith('.exe')and'honey'in e.rel.lower():whole(e.rel,4*MB)
+    elif label=='AI':
         for e in items:
             if e.rel.lower().endswith('.sx'):whole(e.rel,128*1024)
             elif e.rel.lower().endswith('.sxstorage'):ends(e.rel)
