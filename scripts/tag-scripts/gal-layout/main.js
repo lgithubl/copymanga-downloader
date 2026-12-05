@@ -4606,6 +4606,11 @@ export async function generateTags(ctx) {
     appliedFields.push({ rule: i + 1, fields })
   })
   if (applied.length) logs.push(`命中覆盖项：第 ${applied.join('、')} 条`)
+  if (found.kind !== 'artemis' && config.compatibility?.artemis) {
+    logs.push(`忽略无关配置 compatibility.artemis=${config.compatibility.artemis}：本 G 使用 ${found.kind}，不是 Artemis`)
+    config.compatibility={...config.compatibility}
+    delete config.compatibility.artemis
+  }
   if (found.kind === 'artemis') {
     const compatibilityOverridden=applied.some(i=>Object.prototype.hasOwnProperty.call(options.overrides?.[i-1]?.config||{},'compatibility'))
     const profile=compatibilityOverridden?config.compatibility?.artemis:(config.compatibility?.artemis ?? ctx.item?.config?.compatibility?.artemis)
@@ -4615,13 +4620,13 @@ export async function generateTags(ctx) {
       config.resourceRoots=['']
       config.sceneMarkers=[{label:'CG 开始',kind:'cmd',op:'overlay',match:'imel:ev',pick:'each',max:12}]
       found.finish=async()=>({count:await countImelScripts(media,config.containers,profile),cover:''})
-      logs.push('按本 G 路径配置启用 '+profile+'：原生剧本/回想/服装表；PNG 差分与视频按需加载')
+      logs.push('按本 G 路径配置启用 '+profile+'：定义表 '+(profile==='imel-text-v1'?'system/adv/csv.lub':'system/csv.lua')+'；原生剧本/回想/服装表；PNG 差分与视频按需加载')
     }
     if (config.compatibility?.artemis === 'sequential-table-v1') {
       if (config.sceneMarkers === undefined) config.sceneMarkers = [{ label: 'CG 开始', kind: 'bg', match: '(?:^|/)image/ev/', pick: 'run', max: 5 }]
       logs.push('路径配置已开启 Artemis sequential-table-v1：顺序 AST / 独立文本表、编号分卷优先、原生回想目录；运行时按配置启用，不按游戏 ID')
       logs.push('PNG 立绘按原始位置叠加身体和表情；不支持的镜头/动作保留逐句诊断')
-    } else for (const line of found.entry?.notes || []) logs.push(line)
+    } else if (!['imel-lua-v1','imel-text-v1'].includes(profile)) for (const line of found.entry?.notes || []) logs.push(line)
   }
 
   if (options.rawIgnore.length && config.rawIgnore === undefined) config.rawIgnore = options.rawIgnore.slice()

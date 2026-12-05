@@ -1066,6 +1066,12 @@ export function normalizeGalConfigWithWarnings(raw) {
   delete config.containers._reaani2
   if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._reaani2
   if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._imel
+  const nativeFamily = { 'noncolor-script': 'noncolor', 'kag-ks': 'kag' }[config.containers.scriptDecoder]
+  if (nativeFamily && config.containers.format === 'imel') config.containers.format = nativeFamily
+  if (nativeFamily && config.compatibility.artemis) {
+    warn('compatibility.artemis', `当前容器解码器 ${config.containers.scriptDecoder} 不使用 Artemis 兼容模式，已忽略`, config.compatibility.artemis)
+    delete config.compatibility.artemis
+  }
   if (['imel-lua-v1','imel-text-v1'].includes(config.compatibility.artemis)) {
     config.containers.format='imel'
     config.adapterOptions['artemis::ast']={...config.adapterOptions['artemis::ast'],_imel:config.compatibility.artemis}
@@ -1111,6 +1117,8 @@ export function cleanGalConfigRawWithWarnings(raw) {
   const { config, warnings } = normalizeGalConfigWithWarnings(out)
   const clean = {}
   for (const key of Object.keys(out)) clean[key] = config[key]
+  // Runtime-only profile; derive from the public per-game compatibility on read.
+  if (clean.adapterOptions?.['artemis::ast']) delete clean.adapterOptions['artemis::ast']._imel
   return { clean, warnings }
 }
 export const cleanGalConfigRaw = (raw) => cleanGalConfigRawWithWarnings(raw).clean

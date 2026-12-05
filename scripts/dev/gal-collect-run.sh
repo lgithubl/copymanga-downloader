@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.90"
+VERSION="3.91"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^new-games:jitaku-motion$'
+ROUND_RULES='^gal-config:jitaku$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -3540,6 +3540,48 @@ def scene_audit_files(items,label):
     report['sampleBytes']=used
     yield '__scene-audit/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
 
+def collect_jitaku_config():
+    game_root=os.path.realpath(root)
+    for _ in range(8):
+        if os.path.basename(game_root)=='gal':break
+        game_root=os.path.dirname(game_root)
+    candidates=[os.path.join(os.path.dirname(os.path.dirname(game_root)),'library-meta','gal'),os.path.join(os.path.dirname(game_root),'library-meta','gal')]
+    report={'version':VERSION,'sourceReadOnly':True,'scanned':0,'bytesRead':0,'items':[],'metadataRoots':[]}
+    for meta in candidates:
+        if not os.path.isdir(meta):continue
+        report['metadataRoots'].append(meta)
+        for d,ds,fs in os.walk(meta):
+            ds[:]=sorted(x for x in ds if not x.startswith('.') and os.path.relpath(d,meta).count(os.sep)<4)
+            for name in fs:
+                if not name.endswith('.json'):continue
+                report['scanned']+=1
+                if report['scanned']>100000:raise RuntimeError('Config scan count limit')
+                file=os.path.join(d,name);size=os.path.getsize(file)
+                if size>MB:continue
+                if report['bytesRead']+size>128*MB:raise RuntimeError('Config scan byte limit')
+                report['bytesRead']+=size
+                try:
+                    with open(file,encoding='utf8')as f:doc=json.load(f)
+                except (ValueError,UnicodeError):continue
+                cfg=doc.get('config')or{};gid=str((cfg.get('game')or{}).get('id',''));source=str((doc.get('source')or{}).get('path',''))
+                if not any(x in source for x in ('Honey','ナデレボ','H×3')) and not any(x in gid.lower()for x in ('honey','naderevo','reaeroh3')):continue
+                container=cfg.get('containers')or{};row={'itemId':doc.get('itemId'),'source':source,'game':cfg.get('game'),'compatibility':cfg.get('compatibility'),'containers':{k:container[k]for k in('enabled','format','scriptDecoder','dir','scan')if k in container},'adapterModes':{k:{n:v.get(n)for n in('_imel','_reaani2')if n in v}for k,v in(cfg.get('adapterOptions')or{}).items()},'adapters':doc.get('adapters')}
+                if '/library/gal/'in source:
+                    local=os.path.join(game_root,source.split('/library/gal/',1)[1],container.get('dir')or'arc','native.json')
+                    if os.path.isfile(local)and os.path.getsize(local)<8*MB:
+                        with open(local,encoding='utf8')as f:cached=json.load(f)
+                        row['generatedContext']={k:cached.get(k)for k in('format','family','profile')}
+                report['items'].append(row)
+    payload=json.dumps(report,ensure_ascii=False,indent=2).encode()
+    split=Split(os.path.join(out,'gal-collect-%s-%s-g01.tar.gz'%(ts,host)),lambda p:print('PART\t%s'%p,flush=True))
+    with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
+        with tarfile.open(fileobj=gz,mode='w|')as archive:
+            info=tarfile.TarInfo('g01/config-audit.json');info.size=len(payload);archive.addfile(info,io.BytesIO(payload))
+    split.close()
+    for name,data in {'games.tsv':'gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\ng01\tconfig-audit\tmetadata\t0\t1\t%d\n'%len(payload),'manifest.tsv':'gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n','info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'items':len(report['items'])})}.items():
+        with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
+    say('仅采三款 G 的兼容模式与容器字段：%d 个条目'%len(report['items']))
+
 def collect_ddd_access():
     """Small unauthenticated network comparison; never run bundled code or read tokens."""
     import urllib.request,urllib.error,socket
@@ -3647,6 +3689,8 @@ def collect_ddd_directory():
 def main():
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
+    if RULES_RE is not None and RULES_RE.pattern=='^gal-config:jitaku$':
+        collect_jitaku_config();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd$':
         collect_ddd_directory();return
     new_games = RULES_RE is not None and RULES_RE.pattern in ('^new-games:compat-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:wadv-audit$','^new-games:systemc-audit$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:dec02-probe$','^new-games:dec02-detail$','^new-games:dec02-media$','^new-games:dec02-proof$','^new-games:neko-scene$','^new-games:exhibit-scene$','^new-games:artemis-audit$','^new-games:yuris-audit$','^new-games:nov29-probe$','^new-games:nov29-detail$','^new-games:nov29-defs$','^new-games:playback$','^new-games:twi-model$','^new-games:scene-audit$','^new-games:mz-templates$','^new-games:followup$','^new-games:bug-cases$','^new-games:probe$','^new-games:detail$','^new-games:media$','^new-games:remaining$','^new-games:next$','^new-games:next-detail$','^new-games:next-verify$','^new-games:age-link$','^new-games:age-code$','^new-games:age-scene$','^new-games:age-display$','^new-games:fuyu-edo$')
