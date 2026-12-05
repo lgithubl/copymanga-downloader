@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.86"
+VERSION="3.87"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-next$'
@@ -532,7 +532,12 @@ def pf8_entries(f, size, allowed=(b'pf8',)):
         for _ in range(cnt):
             ln = struct.unpack('<I', idx[p:p + 4])[0]
             if ln <= 0 or ln > 1024: return None
-            name = idx[p + 4:p + 4 + ln].decode('utf-8', 'replace'); p += 4 + ln
+            rawname = idx[p + 4:p + 4 + ln]
+            if RULES_RE is not None and RULES_RE.pattern=='^new-games:jitaku-next$':
+                try:name=rawname.decode('utf-8')
+                except UnicodeDecodeError:name=rawname.decode('cp932')
+            else:name=rawname.decode('utf-8','replace')
+            p += 4 + ln
             _z, off, sz = struct.unpack('<III', idx[p:p + 12]); p += 12
             ents.append((name, off, sz))
     except struct.error:
@@ -2740,15 +2745,19 @@ def jitaku_two_audit_files(items):
         if not got:raise RuntimeError('Invalid PFS index '+e.rel)
         index,entries=got;arc['indexSha1']=hashlib.sha1(index[7:]).hexdigest();yield part(e,0,len(index),'archive-index')
         arc['entries']=[dict(name=n,offset=o,bytes=z)for n,o,z in entries]
-        scripts=[row for row in entries if row[0].lower().endswith('.ast')];selected=set()
+        scripts=[row for row in entries if row[0].lower().endswith('.ast') or RULES_RE.pattern=='^new-games:jitaku-next$' and row[0].lower().replace('\\','/').startswith('scenario/') and row[0].lower().endswith(('.txt','.lua'))];selected=set()
         if scripts:
             for i in sorted(set([0,1,len(scripts)//3,len(scripts)//2,2*len(scripts)//3,len(scripts)-1])):
                 if i<len(scripts):selected.add(scripts[i][0])
             h=next((n for n,o,z in scripts if re.search(r'(?:_h[0-9]*|[0-9]h)\.ast$',n,re.I)),None)
             if h:selected.add(h)
+            if RULES_RE.pattern=='^new-games:jitaku-next$':
+                selected.update(n for n,o,z in scripts if re.search(r'(?:h[0-9]*|scene[0-9]+)\.(?:lua|txt)$',n,re.I) and z<=256*1024 and n in [r[0] for r in scripts[:20]])
         for member,offset,size in entries:
             normalized=member.replace('\\','/').lower()
             config=normalized in ('system/table/list_windows.tbl','system/msg/message.lua','system/image/image.lua','system/image/image_fg.lua','system/image/image_bg.lua','system/adv/system.lua','system/adv/mainloop.lua','system/extra/scene.lua')
+            if RULES_RE.pattern=='^new-games:jitaku-next$':
+                config=config or normalized.startswith('system/') and normalized.endswith(('.lua','.lub','.csv','.tbl','.ini','.iet','.asb')) or normalized.startswith('scenario/') and normalized.count('/')==1 and normalized.endswith(('.lua','.txt'))
             if member not in selected and not config:continue
             if size>512*1024 or text_bytes+size>4*MB or offset+size>e.size:
                 report['omitted'].append(dict(source=e.rel,member=member,bytes=size,reason='text sample bounds'));continue
