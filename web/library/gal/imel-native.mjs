@@ -8,7 +8,7 @@ import { nativeVideoMp4 } from './native-video.mjs'
 const safe = (n) => n && !n.startsWith('/') && !n.split(/[\\/]/).some((x) => x === '..')
 export async function indexImel(api) {
   const { root, cfg, names, scripts, media, add } = api,
-    profile = cfg.imelProfile ?? cfg.nativeOptions?._imel
+    profile = cfg.nativeOptions?._imel
   if (!['imel-text-v1', 'imel-lua-v1'].includes(profile)) throw Error('iMel profile missing')
   const encoding = profile === 'imel-text-v1' ? 'shift_jis' : 'utf-8',
     entries = new Map()
@@ -34,7 +34,7 @@ export async function indexImel(api) {
   }
   const get = async (n) => {
     const e = entries.get(n.toLowerCase())
-    if (!e) throw Error(`iMel definition absent: ${n} (profile=${profile}; root=${root})`)
+    if (!e) throw Error('iMel definition absent: ' + n)
     return read(e)
   }
   const data =
