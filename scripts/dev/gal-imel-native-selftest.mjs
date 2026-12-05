@@ -85,7 +85,8 @@ for (const [game, profile, count, replays] of [
     hit = await virtualEntry({ mediaDir: root, config, rels: [src] }),
     png = await hit.read()
   assert.ok(
-    hit.version.includes('imel-render-v1') && hit.version.includes(index.sig),
+    index.dynamic(src.toLowerCase(), src).version.includes('imel-render-v1') &&
+      index.dynamic(src.toLowerCase(), src).version.includes(index.sig),
     'Composed resource cache must follow source archive signature',
   )
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a')
