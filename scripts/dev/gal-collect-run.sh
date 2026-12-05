@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.79"
+VERSION="3.81"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-two$'
@@ -2851,23 +2851,55 @@ def new_game_detail_files(items, label):
             selected=[(i,x) for i,x in enumerate(entries) if re.search(r'\.(tjs|ini|txt\.scn|ks|scn)$',x['name'],re.I) and x.get('size',0)<=256*1024]
             selected=selected[:6]+selected[6:][::max(1,len(selected[6:])//10)][:10]
             if label=='jitaku-xp3':
-                for ext in ('.stand','.stage','.func'):
-                    selected += [(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and x.get('size',0)<=256*1024][:2]
+                # Complete bounded script/config set, now that local sample decryption is verified.
+                selected=[(i,x)for i,x in enumerate(entries)if re.search(r'\.(ks|tjs|stand|stage|func|ini|csv)$',x['name'],re.I)and x.get('size',0)<=512*1024]
+                # Two small original media samples per format; no bulk asset download.
+                for ext in ('.png','.tlg','.ogg','.mpg'):
+                    candidates=[(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and 1024<x.get('size',0)<=512*1024]
+                    selected+=sorted(candidates,key=lambda row:row[1]['size'])[:2]
                 selected=list({i:(i,x)for i,x in selected}.values())
             if not selected:selected=[(i,x) for i,x in enumerate(entries) if x.get('flags') and 32<x.get('size',0)<=64*1024][:6]
             for i,x in selected:
                 for k,(_flag,off,original,stored) in enumerate(x['segments']):
-                    if stored<=256*1024:part(rel,off,stored,prefix+'/entries/%06d-%d.bin'%(i,k))
+                    if stored<=(512*1024 if label=='jitaku-xp3'else 256*1024):part(rel,off,stored,prefix+'/entries/%06d-%d.bin'%(i,k))
         data=json.dumps({'archive':rel,'entries':entries,'note':'Raw stored bytes only; protected flag retained; no decryption or game execution.'},ensure_ascii=False,indent=2).encode('utf-8')
         if len(data)<=2*MB and used+len(data)<=16*MB:payload.append((prefix+'/entries.json',data,int(time.time())));used+=len(data)
         else:report['omitted'].append({'path':rel,'reason':'entry summary exceeds metadata limit; raw index retained'})
     if label=='jitaku-xp3':
         for e in items:
-            if e.rel.lower().endswith('.xp3'):xp3(e.rel,samples=e.rel.lower()=='data.xp3')
+            if e.rel.lower().endswith('.xp3'):xp3(e.rel,samples=True)
     elif label=='jitaku-acv':
         whole('script.dat',MB);whole('readme.txt',64*1024)
         for e in items:
             if '/'not in e.rel and e.rel.lower().endswith('.exe')and'honey'in e.rel.lower():whole(e.rel,4*MB)
+        # Names verified against this game's collected ACV index; collect raw bytes only.
+        wanted={'arc0.dat':['bg/BG_121_00_0.tlg','bgm/BGM_14.ogg','ev/EV_003_24_1B.tlg','st/001S/1_001.tlg'],
+                'arc1.dat':['vo/001/S001_B2_0127.ogg','vo/002/S002_C1_0046.ogg']}
+        def nc_crc(raw):
+            value=(1<<64)-1
+            for byte in raw:
+                value^=byte<<56
+                for _ in range(8):value=((value<<1)^(0x42F0E1EBA9EA3693 if value>>63 else 0))&((1<<64)-1)
+            return value^((1<<64)-1)
+        for archive,names in wanted.items():
+            e=lookup.get(archive)
+            if not e:continue
+            with open(e.path,'rb')as f:
+                head=f.read(8)
+                if len(head)!=8 or head[:4]!=b'ACV1':raise RuntimeError('Unexpected ACV sample archive')
+                count=struct.unpack_from('<I',head,4)[0]^0x8B6A4E5F
+                if not 0<count<100000:raise RuntimeError('ACV index count outside bounds')
+                index=f.read(count*21)
+            targets={nc_crc(n.encode('cp932')):n for n in names}
+            for at in range(0,len(index),21):
+                hashed,flags,offset,size,_original=struct.unpack_from('<QBIII',index,at)
+                name=targets.get(hashed)
+                if name is None:continue
+                key=hashed&0xffffffff;flags^=key&255;offset^=key^0x8B6A4E5F;size^=key
+                if not flags&2:
+                    rawname=name.encode('cp932');offset^=rawname[len(rawname)//2];size^=rawname[len(rawname)//4]
+                if size>2*MB or offset+size>e.size:raise RuntimeError('ACV sample outside explicit bounds')
+                part(archive,offset,size,'__followup/acv/'+name+'.bin')
     elif label=='AI':
         for e in items:
             if e.rel.lower().endswith('.sx'):whole(e.rel,128*1024)
