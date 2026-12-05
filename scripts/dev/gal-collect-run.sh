@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.79"
+VERSION="3.80"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:jitaku-two$'
@@ -2851,19 +2851,23 @@ def new_game_detail_files(items, label):
             selected=[(i,x) for i,x in enumerate(entries) if re.search(r'\.(tjs|ini|txt\.scn|ks|scn)$',x['name'],re.I) and x.get('size',0)<=256*1024]
             selected=selected[:6]+selected[6:][::max(1,len(selected[6:])//10)][:10]
             if label=='jitaku-xp3':
-                for ext in ('.stand','.stage','.func'):
-                    selected += [(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and x.get('size',0)<=256*1024][:2]
+                # Complete bounded script/config set, now that local sample decryption is verified.
+                selected=[(i,x)for i,x in enumerate(entries)if re.search(r'\.(ks|tjs|stand|stage|func|ini|csv)$',x['name'],re.I)and x.get('size',0)<=512*1024]
+                # Two small original media samples per format; no bulk asset download.
+                for ext in ('.png','.tlg','.ogg','.mpg'):
+                    candidates=[(i,x)for i,x in enumerate(entries)if x['name'].lower().endswith(ext)and 1024<x.get('size',0)<=512*1024]
+                    selected+=sorted(candidates,key=lambda row:row[1]['size'])[:2]
                 selected=list({i:(i,x)for i,x in selected}.values())
             if not selected:selected=[(i,x) for i,x in enumerate(entries) if x.get('flags') and 32<x.get('size',0)<=64*1024][:6]
             for i,x in selected:
                 for k,(_flag,off,original,stored) in enumerate(x['segments']):
-                    if stored<=256*1024:part(rel,off,stored,prefix+'/entries/%06d-%d.bin'%(i,k))
+                    if stored<=(512*1024 if label=='jitaku-xp3'else 256*1024):part(rel,off,stored,prefix+'/entries/%06d-%d.bin'%(i,k))
         data=json.dumps({'archive':rel,'entries':entries,'note':'Raw stored bytes only; protected flag retained; no decryption or game execution.'},ensure_ascii=False,indent=2).encode('utf-8')
         if len(data)<=2*MB and used+len(data)<=16*MB:payload.append((prefix+'/entries.json',data,int(time.time())));used+=len(data)
         else:report['omitted'].append({'path':rel,'reason':'entry summary exceeds metadata limit; raw index retained'})
     if label=='jitaku-xp3':
         for e in items:
-            if e.rel.lower().endswith('.xp3'):xp3(e.rel,samples=e.rel.lower()=='data.xp3')
+            if e.rel.lower().endswith('.xp3'):xp3(e.rel,samples=True)
     elif label=='jitaku-acv':
         whole('script.dat',MB);whole('readme.txt',64*1024)
         for e in items:
