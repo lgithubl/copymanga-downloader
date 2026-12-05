@@ -159,7 +159,8 @@ export function parseImel(text, ctx, meta = {}) {
       under: true,
       cg: !isBg,
       kind: isBg ? 'background' : 'still',
-      fade: 0.15,
+      fade: 0.25,
+      crossfade: true,
       z: isBg ? 0 : 1,
     })
     if (!isBg) emit({ op: 'overlayOff', slot: 'imel:bg' })
@@ -171,6 +172,8 @@ export function parseImel(text, ctx, meta = {}) {
         slot: 'imel:movie',
         src: movie,
         video: true,
+        fade: 0.25,
+        crossfade: true,
         loop: p.loop !== '0',
         fit: 'none',
         stage,

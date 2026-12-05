@@ -280,6 +280,30 @@ try {
   })
   await page.waitForTimeout(200)
   assert.equal(await page.evaluate(() => videoElements[0].currentTime), time)
+  const cg = cases.find(c=>c.game==='h3'&&c.wanted?.length)
+  const blend = await page.evaluate(async src => {
+    const raf=window.requestAnimationFrame,cancel=window.cancelAnimationFrame
+    let now=performance.now(),next=0;const jobs=new Map()
+    Object.defineProperty(performance,'now',{configurable:true,value:()=>now})
+    window.requestAnimationFrame=cb=>{jobs.set(++next,cb);return next};window.cancelAnimationFrame=id=>jobs.delete(id)
+    const pixels=()=>clip.canvas.getContext('2d').getImageData(0,0,1920,1080).data
+    const tick=ms=>{now+=ms;const callbacks=[...jobs.values()];jobs.clear();callbacks.forEach(cb=>cb(now))}
+    clip.setPaused(false)
+    await clip.set([{slot:'native',src,fit:'contain',stage:[1280,720],crossfade:true,fade:.25}],{live:true})
+    const start=pixels();tick(125);const middle=pixels();tick(200);const after=pixels()
+    let changed=0,blended=0
+    // Browser video/canvas color conversion can change the exact RGB midpoint.
+    // Require visibly intermediate pixels rather than codec-specific RGB equality.
+    for(let i=0;i<start.length;i+=4096)for(let c=0;c<3;c++){
+      const a=start[i+c]*start[i+3]/255,b=after[i+c]*after[i+3]/255,m=middle[i+c]*middle[i+3]/255
+      if(Math.abs(a-b)>20){changed++;const ratio=(m-a)/(b-a);if(ratio>.2&&ratio<.8)blended++}
+    }
+    window.requestAnimationFrame=raf;window.cancelAnimationFrame=cancel;delete performance.now
+    return {changed,blended,pending:jobs.size}
+  },cg.wanted[0])
+  assert.ok(blend.changed>100,'Captured video and captured CG must visibly differ')
+  assert.ok(blend.blended>=blend.changed*.95,'Actual CG midpoint must visibly blend captured video and CG: '+JSON.stringify(blend))
+  assert.equal(blend.pending,0)
   await page.evaluate(() => clip.destroy())
   assert.ok(await page.evaluate(() => videoElements[0].paused))
   assert.deepEqual(errors, [])

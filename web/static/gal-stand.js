@@ -280,7 +280,7 @@ export function createStandLayer({ parent, url, onMissing = () => {}, media = nu
 //   src：图（资源路径），以「舞台中心 + (x, y)」为中心画（y 向下为正），大小 = 原图 × fit 系数 × (scaleX, scaleY)；fit：none（默认）| contain | cover（先把图缩放到舞台大小再乘 scale）
 //   rect：舞台像素里的矩形（左上角 + 宽高，y 向下；再加上 x / y 偏移、宽高乘 scaleX / scaleY）。没有 src 时用 color 填它（color 缺省黑色；rect 缺省整个舞台）；有 src 时 rect 是裁剪窗口（图只在它里面可见）
 //   tint：[R,G,B]（各0~255），乘原图RGB、保留原透明度；不改变无tint的绘制。
-//   alpha：0~1（默认 1）；alpha / scaleX / scaleY <= 0 = 隐藏；z：越大越靠上（同 z 按出现顺序）；fade：第一次出现淡入（秒，实时播放时）。图缺了报 onMissing。
+//   alpha：0~1（默认 1）；alpha / scaleX / scaleY <= 0 = 隐藏；z：越大越靠上（同 z 按出现顺序）；fade：第一次出现淡入（秒，实时播放时）。crossfade:true 还对换图/视频及清除执行交叉渐变。图缺了报 onMissing。
 export function createOverlayLayer({ parent, url, onMissing = () => {}, media = null, under = false, animated = true, onEvent = () => null }) {
   // Explicit video overlays use the same canvas geometry as static parts.
   // They are muted; dialogue/BGM keep their existing independent channels.
@@ -310,6 +310,8 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
   let seq = 0
   let frameRaf = 0
   let drawn = []   // [{ spec, geo, img }]
+  let crossfade = null // One bounded snapshot of the displayed layer, including an interrupted blend.
+  const cgSources = specs => JSON.stringify(specs.filter(s => s.crossfade).map(s => [s.slot, s.src, Boolean(s.video)]))
   const motions = new Map()
   const clocks = new Map()
   const seenFrames = new Map(), effectAudio = new Set();let heldAnimationImages=new Set()
@@ -399,14 +401,32 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       if (drawOne(paintItem, fades.alpha(String(item.spec.slot), now))) count += 1
       if (item.spec.video && item.img && !paused && animated && !item.img.ended) moving = true
     }
+    if (crossfade) {
+      const t = Math.max(0, Math.min(1, ((paused ? pausedAt : now) - crossfade.at) / crossfade.ms))
+      if (t < 1) {
+        // Interpolate premultiplied pixels, retaining transparency without a dark dip.
+        ctx.save()
+        ctx.globalCompositeOperation = 'destination-in'
+        ctx.globalAlpha = t
+        ctx.fillStyle = '#000'
+        ctx.fillRect(0, 0, DESIGN_W, DESIGN_H)
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.globalAlpha = 1 - t
+        ctx.drawImage(crossfade.frame, 0, 0)
+        ctx.restore()
+        if (!paused) moving = true
+      } else crossfade = null
+    }
     canvas.dataset.parts = String(count)
     if (moving || fades.active(now)) frameRaf = requestAnimationFrame(paint)
   }
 
   async function set(overlays, { live = false, reset = false } = {}) {
     const mine = ++seq
-    cancelAnimationFrame(frameRaf)
-    frameRaf = 0
+    // Opted-in CG keeps painting until its replacement is ready.
+    const pendingCg = drawn.some(item => item.spec.crossfade) || (Array.isArray(overlays) && overlays.some(spec => spec?.crossfade))
+    if (!live || reset || !pendingCg) { cancelAnimationFrame(frameRaf); frameRaf = 0 }
+    if (!live || reset) crossfade = null
     const specs = (Array.isArray(overlays) ? overlays : []).filter((o) => {
       if (!o || typeof o !== 'object' || !(o.src || o.rect || o.color)) return false
       const m = live && animated ? o.motion : null
@@ -420,6 +440,19 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       return new Map(await Promise.all(names.map(async src => [src, await shared.image(String(src))])))
     }))
     if (mine !== seq) {for(const frames of animationImages)for(const src of frames.keys())if(!heldAnimationImages.has(src))shared.release?.(src);return}
+    cancelAnimationFrame(frameRaf)
+    frameRaf = 0
+    const oldSpecs = drawn.map(item => item.spec)
+    if (live && !reset && animated && !paused && cgSources(oldSpecs) !== cgSources(specs)) {
+      const seconds = Math.min(10, Math.max(0, ...[...oldSpecs, ...specs].filter(s => s.crossfade).map(s => num(s.fade))))
+      if (seconds > 0) {
+        const frame = document.createElement('canvas')
+        frame.width = DESIGN_W; frame.height = DESIGN_H
+        frame.getContext('2d').drawImage(canvas, 0, 0)
+        crossfade = { frame, at: performance.now(), ms: seconds * 1000 }
+        fades.clear()
+      } else crossfade = null
+    }
     for (const [src, record] of videos) {
       if (!specs.some(spec => spec.video && spec.src === src)) { disposeVideo(record); videos.delete(src) }
       else if (!paused && animated) record.element.play().catch(() => {})
@@ -446,7 +479,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     for (const key of motions.keys()) if (!keep.has(key)) motions.delete(key)
     drawn = specs.map((spec, i) => ({ spec, geo: geometry(spec.stage), img: images[i], frames: animationImages[i] })).filter((item) => !item.spec.src || item.img)
       .map((item, i) => ({ ...item, order: i })).sort((a, b) => num(a.spec.z) - num(b.spec.z) || a.order - b.order)
-    fades.sync(drawn.map((d) => String(d.spec.slot)), live, (key) => num(drawn.find((d) => String(d.spec.slot) === key)?.spec.fade), now)
+    fades.sync(drawn.map((d) => String(d.spec.slot)), live && !crossfade, (key) => num(drawn.find((d) => String(d.spec.slot) === key)?.spec.fade), now)
     canvas.dataset.slots = JSON.stringify(specs.map((o) => String(o.slot)))
     paint(now)
   }
@@ -456,10 +489,10 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     if (value===paused) return
     const now=performance.now()
     if(value) pausedAt=now
-    else {for(const [key,at]of clocks) clocks.set(key,at+now-pausedAt); for(const m of motions.values())m.at+=now-pausedAt}
+    else {for(const [key,at]of clocks) clocks.set(key,at+now-pausedAt); for(const m of motions.values())m.at+=now-pausedAt; if(crossfade)crossfade.at+=now-pausedAt}
     paused=value; for(const audio of effectAudio) { if(value)audio.pause();else audio.play().catch(()=>{}) }
     for (const { element } of videos.values()) { if (value) element.pause(); else element.play().catch(() => {}) }
     cancelAnimationFrame(frameRaf);paint(now)
   }
-  return { set, canvas, setPaused, destroy: () => { seq += 1; cancelAnimationFrame(frameRaf); motions.clear(); clocks.clear(); seenFrames.clear(); for(const src of heldAnimationImages)shared.release?.(src);heldAnimationImages.clear();drawn=[]; for(const audio of effectAudio)audio.pause();effectAudio.clear(); for(const record of videos.values())disposeVideo(record);videos.clear(); canvas.remove() } }
+  return { set, canvas, setPaused, destroy: () => { seq += 1; crossfade = null; cancelAnimationFrame(frameRaf); motions.clear(); clocks.clear(); seenFrames.clear(); for(const src of heldAnimationImages)shared.release?.(src);heldAnimationImages.clear();drawn=[]; for(const audio of effectAudio)audio.pause();effectAudio.clear(); for(const record of videos.values())disposeVideo(record);videos.clear(); canvas.remove() } }
 }

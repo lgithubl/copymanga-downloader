@@ -34,7 +34,7 @@ export function parse(text, ctx, meta = {}) {
       return
     }
     emit({ op: 'movieOff' })
-    emit(bg ? { op: 'bg', src, fade: 0.25 } : { op: 'overlay', slot: 'noncolor:cg', src, fit: 'contain', stage })
+    emit(bg ? { op: 'bg', src, fade: 0.25 } : { op: 'overlay', slot: 'noncolor:cg', src, fit: 'contain', stage, fade: 0.25, crossfade: true })
     emit({ op: 'fade', to: 'clear', seconds: 0.2 })
     b.stats.images++
   }
@@ -143,7 +143,7 @@ export function parse(text, ctx, meta = {}) {
         x = xy[0] !== undefined && xy[0] !== '' ? Number(xy[0]) - stage[0] / 2 : 0,
         y = xy[1] !== undefined && xy[1] !== '' ? Number(xy[1]) - stage[1] / 2 : 0
       if (src) {
-        emit({ op: 'overlay', slot: 'noncolor:cg:' + name, src, stage, fit: cmd === 'CGS' ? 'contain' : 'none', x, y })
+        emit({ op: 'overlay', slot: 'noncolor:cg:' + name, src, stage, fit: cmd === 'CGS' ? 'contain' : 'none', x, y, fade: 0.25, crossfade: true })
         b.stats.images++
       } else missing('CG:' + args[1], line)
     } else if (cmd === 'CG.WH')

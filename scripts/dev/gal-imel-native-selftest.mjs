@@ -60,6 +60,10 @@ for (const [game, profile, count, replays] of [
     messages += scene.stats.messages
     choices += scene.stats.choices || 0
     videos += scene.stats.videos || 0
+    for(const command of scene.steps.flatMap(step=>step.commands).filter(c=>c.op==='overlay'&&(c.video||c.slot==='imel:ev'||c.slot==='imel:bg'))) {
+      assert.equal(command.crossfade,true,'Native CG must opt into replacement crossfades')
+      assert.ok(command.fade>0)
+    }
     for (const [k, v] of Object.entries(scene.stats.raw)) raw[k] = (raw[k] || 0) + v
     for (const [k, v] of Object.entries(scene.stats.unresolved)) missing[k] = (missing[k] || 0) + v
     if (scene.stats.videos)
