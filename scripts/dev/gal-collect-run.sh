@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="3.93"
+VERSION="3.94"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:omega-probe$'
+ROUND_RULES='^publisher:omega-detail$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -229,7 +229,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -3644,6 +3644,113 @@ def collect_ddd_directory():
             split.close();gl.write('%s\t%s\tfull-directory\t%d\t%d\t%d\n'%(gid,os.path.relpath(game,root),len(entries),len(entries),stored))
     with open(os.path.join(out,'info.json'),'w',encoding='utf-8')as info:json.dump({'version':VERSION,'ts':ts,'host':host,'root_name':os.path.basename(root),'games':len(games),'mode':'full-ddd-directory','complete':True,'sourceReadOnly':True,'totalBytes':total},info,ensure_ascii=False,indent=2)
 
+def omega_padd(a,b,bits):
+    mask=(1<<bits)-1
+    return sum(((((a>>i)&mask)+((b>>i)&mask))&mask)<<i for i in range(0,64,bits))
+
+def omega_qlie_key(data,version):
+    h=k=0
+    for p in range(0,len(data)//8*8,8):
+        h=omega_padd(h,0xA35793A7A35793A7 if version=='3.1'else 0x0307030703070307,16)
+        k=omega_padd(k,int.from_bytes(data[p:p+8],'little')^h,16)
+        if version=='3.1':k=(((k&0xffffffff)<<3|((k&0xffffffff)>>29))&0xffffffff)|(((((k>>32)<<3)|((k>>32)>>29))&0xffffffff)<<32)
+    if version=='3.1':
+        w=[(k>>i)&65535 for i in range(0,64,16)];w=[v-65536 if v>=32768 else v for v in w]
+        return(w[0]*w[2]+w[1]*w[3])&0xfffffff
+    return(k^(k>>32))&0xfffffff
+
+def omega_detail_files(items):
+    lookup={e.rel:e for e in items};payload=[];used=0;ranges=[];archives=[];done=set()
+    def part(e,off,n,why):
+        nonlocal used
+        if off<0 or n<0 or off+n>e.size:raise RuntimeError('Omega range outside source: '+e.rel)
+        if (e.rel,off,n)in done:return
+        if n>16*MB or used+n>96*MB:raise RuntimeError('Omega per-game evidence limit: '+e.rel)
+        with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
+        if len(data)!=n:raise RuntimeError('Omega source changed: '+e.rel)
+        name='__omega/ranges/'+e.rel+'/'+str(off)+'.bin';payload.append((name,data,e.mtime));used+=n;done.add((e.rel,off,n))
+        ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'sha256':hashlib.sha256(data).hexdigest(),'why':why})
+        return data
+    def peek(e,off,n):
+        if off<0 or off+n>e.size:raise RuntimeError('Omega index bounds: '+e.rel)
+        with open(e.path,'rb')as f:f.seek(off);b=f.read(n)
+        if len(b)!=n:raise RuntimeError('Omega truncated index: '+e.rel)
+        return b
+    def sample(e,entries,family):
+        selected=[]
+        for row in entries:
+            name=row['name'].lower()
+            if re.search(r'\.(s|ks|scn|txt|csv|ini|cfg|tbl|xml|lua|json)$',name)or'pack_keyfile'in name:
+                part(e,row['offset'],row['size'],'script-or-definition');selected.append(row['name'])
+        media=[r for r in entries if r['name']not in selected and r['size']<=3*MB]
+        # Initial visual/audio examples; later samples are selected from script references.
+        wanted=[]
+        for pat in (r'(ev|event|cg|vis)',r'(bg|back)',r'(chara|stand|fg|face)',r'(voice|vo_|sound|bgm)',r'.'):
+            matches=[r for r in media if re.search(pat,r['name'],re.I)]
+            for row in sorted(matches,key=lambda r:r['size'])[:2]:
+                if row['name']not in wanted:part(e,row['offset'],row['size'],'bounded-media-sample');wanted.append(row['name'])
+        archives.append({'source':e.rel,'family':family,'entries':entries,'selected':selected,'samples':wanted})
+    for e in items:
+        low=e.rel.lower();base=os.path.basename(low)
+        if '/汉化补丁备份/'in'/'+e.rel or '/全cg存档/'in'/'+low:continue
+        if low.endswith('.hcb')or base=='key.fkey' or low.endswith('.exe')and e.rel.count('/')==0 and not re.search(r'config|setting|launch|patch|filecheck|エンジン',low):
+            if e.size<=8*MB:part(e,0,e.size,'bytecode-or-native-key-source')
+        if low.endswith('.pack')and e.rel.count('/')<=1:
+            footer=peek(e,e.size-28,28)
+            if not footer.startswith(b'FilePackVer3.'):continue
+            version=footer[11:14].decode();count,at=struct.unpack_from('<IQ',footer,16)
+            if count>200000 or at>=e.size-28 or e.size-28-at>16*MB:raise RuntimeError('QLIE index limit')
+            data=part(e,at,e.size-at,'complete-archive-index');keydata=part(e,e.size-0x41c,0x100,'archive-key-hash-source');key=omega_qlie_key(keydata,version)
+            rows=[];p=0
+            for i in range(count):
+                chars=struct.unpack_from('<H',data,p)[0];p+=2;n=chars*(2 if version=='3.1'else 1)
+                if n>512:raise RuntimeError('QLIE name bounds')
+                raw=bytearray(data[p:p+n]);p+=n
+                if version=='3.1':
+                    h=((chars*chars)^chars^0x3e13^(key>>16)^key)&65535;k=h
+                    for j in range(chars):k=(h+j+8*k)&65535;raw[j*2]^=k&255;raw[j*2+1]^=k>>8
+                    name=raw.decode('utf-16le')
+                else:
+                    k=n+(key^0x3e)
+                    for j in range(n):raw[j]^=(((j+1)^k)+j+1)&255
+                    name=raw.decode('cp932')
+                off,size,unpacked,packed,enc,hashv=struct.unpack_from('<QIIIII',data,p);p+=28
+                if off+size>e.size:raise RuntimeError('QLIE entry bounds')
+                rows.append({'name':name,'offset':off,'size':size,'unpackedSize':unpacked,'packed':packed,'encryption':enc,'hash':hashv})
+            sample(e,rows,'qlie-'+version)
+        elif low.endswith('.bin')and e.rel.count('/')==0:
+            header=peek(e,0,8);count,names=struct.unpack('<II',header)
+            if not 0<count<=200000 or names>8*MB or 8+count*12+names>e.size:continue
+            data=part(e,0,8+count*12+names,'complete-fvp-index');nb=8+12*count;rows=[]
+            for i in range(count):
+                nameAt,off,size=struct.unpack_from('<III',data,8+i*12);end=data.find(b'\0',nb+nameAt)
+                if nameAt>=names or end<0 or off+size>e.size:raise RuntimeError('FVP entry bounds')
+                name=data[nb+nameAt:end].decode('cp932');rows.append({'name':name,'offset':off,'size':size})
+            sample(e,rows,'fvp')
+        elif e.rel.count('/')==0 and (base=='system'or re.match(r'^(kano3|k3fd)_\d+$',base)):
+            header=peek(e,0,12)
+            if header[:4]not in(b'ARC1',b'ARC2'):raise RuntimeError('AST magic unknown: '+e.rel)
+            count=struct.unpack_from('<I',header,4)[0];p=8;temp=[]
+            if count>200000:raise RuntimeError('AST count bounds')
+            # Read only the bounded index prefix, never the whole archive.
+            prefix=peek(e,0,min(e.size,8*MB))
+            for i in range(count):
+                off,size,n=struct.unpack_from('<IIB',prefix,p);raw=prefix[p+9:p+9+n];p+=9+n
+                if len(raw)!=n:raise RuntimeError('AST truncated index')
+                if header[3]==50:raw=bytes(x^255 for x in raw)
+                temp.append({'name':raw.decode('cp932'),'offset':off,'unpackedSize':size})
+            part(e,0,p,'complete-ast-index');rows=[]
+            for i,row in enumerate(temp):
+                off=row['offset'];nxt=temp[i+1]['offset']if i+1<len(temp)else e.size
+                if off==0 or off==e.size:continue
+                row['size']=nxt-off if nxt else row['unpackedSize']
+                if row['size']<0 or off+row['size']>e.size:raise RuntimeError('AST entry placement')
+                rows.append(row)
+            sample(e,rows,'ast-'+chr(header[3]))
+    report={'sourceReadOnly':True,'bytes':used,'ranges':ranges,'archives':archives}
+    payload.append(('__omega/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
+    return payload
+
 def collect_omega_probe():
     import unicodedata
     publishers=[];visited=0
@@ -3675,11 +3782,11 @@ def collect_omega_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=omega_detail_files(items)if RULES_RE.pattern=='^publisher:omega-detail$'else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,64*MB):raise RuntimeError('Publisher probe exceeds 64MiB')
+        if total>min(TOTAL_MAX,(512 if RULES_RE.pattern=='^publisher:omega-detail$'else 64)*MB):raise RuntimeError('Publisher probe exceeds 64MiB')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
@@ -3693,7 +3800,7 @@ def collect_omega_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern=='^publisher:omega-probe$':
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:omega-probe$','^publisher:omega-detail$'):
         collect_omega_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
