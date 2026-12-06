@@ -1,0 +1,338 @@
+{
+  "erondo01.sec5": [
+    {
+      "name": "bg02a",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01_basic.iar",
+        "arc-index": 3
+      },
+      "resourceID": 3
+    },
+    {
+      "name": "bg27a",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01_basic.iar",
+        "arc-index": 58
+      },
+      "resourceID": 58
+    },
+    {
+      "name": "tm_eri_1a39",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01_basic.iar",
+        "arc-index": 1726
+      },
+      "resourceID": 1726
+    },
+    {
+      "name": "tm_mai_5a47",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01_basic.iar",
+        "arc-index": 399
+      },
+      "resourceID": 399
+    },
+    {
+      "name": "bgm23",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01_basic.war",
+        "arc-index": 23
+      },
+      "resourceID": 10780
+    },
+    {
+      "name": "bgm02",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01_basic.war",
+        "arc-index": 2
+      },
+      "resourceID": 10759
+    },
+    {
+      "name": "vo_eri_KM01_00s_0001",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01_voice.war",
+        "arc-index": 19663
+      },
+      "resourceID": 30590
+    },
+    {
+      "name": "vo_eri_KM01_00s_0002",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01_voice.war",
+        "arc-index": 19664
+      },
+      "resourceID": 30591
+    },
+    {
+      "name": "vo_eri_KM01_00s_0003",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01_voice.war",
+        "arc-index": 19665
+      },
+      "resourceID": 30592
+    },
+    {
+      "name": "SE035",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01_basic.war",
+        "arc-index": 93
+      },
+      "resourceID": 10850
+    }
+  ],
+  "erondo01fd.sec5": [
+    {
+      "name": "bg14a",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01fd_basic.iar",
+        "arc-index": 11632
+      },
+      "resourceID": 11632
+    },
+    {
+      "name": "bg27b",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01fd_basic.iar",
+        "arc-index": 11651
+      },
+      "resourceID": 11651
+    },
+    {
+      "name": "tm_hib_9a02",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01fd_basic.iar",
+        "arc-index": 10808
+      },
+      "resourceID": 10808
+    },
+    {
+      "name": "tl_hib_9a01",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01fd_basic.iar",
+        "arc-index": 10411
+      },
+      "resourceID": 10411
+    },
+    {
+      "name": "bgm24",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01fd_basic.war",
+        "arc-index": 24
+      },
+      "resourceID": 17730
+    },
+    {
+      "name": "vo_hib_h01_01_0001",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01fd_voice.war",
+        "arc-index": 12429
+      },
+      "resourceID": 30338
+    },
+    {
+      "name": "vo_hib_h01_01_0002",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01fd_voice.war",
+        "arc-index": 12430
+      },
+      "resourceID": 30339
+    },
+    {
+      "name": "vo_hib_h01_01_0003",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01fd_voice.war",
+        "arc-index": 12431
+      },
+      "resourceID": 30340
+    },
+    {
+      "name": "SE_fd201",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo01fd_basic.war",
+        "arc-index": 162
+      },
+      "resourceID": 17868
+    },
+    {
+      "name": "knl_sd07a",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo01fd_basic.iar",
+        "arc-index": 13100
+      },
+      "resourceID": 13100
+    }
+  ],
+  "erondo02.sec5": [
+    {
+      "name": "bg99a1",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 149683
+      },
+      "resourceID": 149683
+    },
+    {
+      "name": "bg26a1",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 149668
+      },
+      "resourceID": 149668
+    },
+    {
+      "name": "tl_nat_8d004",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 111322
+      },
+      "resourceID": 111322
+    },
+    {
+      "name": "tx_nat_8d003",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 108754
+      },
+      "resourceID": 108754
+    },
+    {
+      "name": "ev_nat12b03",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 150030
+      },
+      "resourceID": 150030
+    },
+    {
+      "name": "ev_nat12a01",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 150024
+      },
+      "resourceID": 150024
+    },
+    {
+      "name": "bgm13",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo02_basic.war",
+        "arc-index": 14
+      },
+      "resourceID": 157312
+    },
+    {
+      "name": "bgm06",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo02_basic.war",
+        "arc-index": 7
+      },
+      "resourceID": 157305
+    },
+    {
+      "name": "vo_nat_ne01_0001",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo02_voice.war",
+        "arc-index": 5097
+      },
+      "resourceID": 162526
+    },
+    {
+      "name": "vo_nat_ne01_0002",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo02_voice.war",
+        "arc-index": 5098
+      },
+      "resourceID": 162527
+    },
+    {
+      "name": "vo_nat_ne01_0003",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo02_voice.war",
+        "arc-index": 5099
+      },
+      "resourceID": 162528
+    },
+    {
+      "name": "se750",
+      "type": "audio",
+      "kind": "file-war",
+      "props": {
+        "path": "erondo02_basic.war",
+        "arc-index": 103
+      },
+      "resourceID": 157401
+    },
+    {
+      "name": "sdev_nat01a",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 152064
+      },
+      "resourceID": 152064
+    }
+  ]
+}
