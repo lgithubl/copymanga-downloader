@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.31"
+VERSION="4.32"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:monako-media$'
@@ -3877,7 +3877,7 @@ def fault_detail_files(items):
     return payload
 
 def monako_media_files(items,label):
-    plans={'ご主人様、メイド服を脱がさないで。': [{'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 3025, 'bytes': 39945, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 274564, 'bytes': 4720, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 279284, 'bytes': 382, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 17705218, 'bytes': 64, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 17705282, 'bytes': 47006, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 17752288, 'bytes': 5452, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 17757740, 'bytes': 66283, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 20330696, 'bytes': 1159, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 21104693, 'bytes': 94545, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 29468687, 'bytes': 4408, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 29648423, 'bytes': 38908, 'kind': 'native-system-table'}, {'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 35597043, 'bytes': 360, 'kind': 'native-system-table'}, {'source': 'image.dat', 'sourceBytes': 528640277, 'offset': 336145009, 'bytes': 1827748, 'kind': 'CG-KOKH07'}, {'source': 'image.dat', 'sourceBytes': 528640277, 'offset': 144265797, 'bytes': 1755840, 'kind': 'background-minatoheya_hiru.png'}, {'source': 'voice.dat', 'sourceBytes': 1318350520, 'offset': 1042522757, 'bytes': 89574, 'kind': 'voice-M01_C_10_CHI_000'}, {'source': 'voice.dat', 'sourceBytes': 1318350520, 'offset': 593365696, 'bytes': 104153, 'kind': 'voice-M01_C_10_CHI_001'}], 'キミに迫るオトメのレッスン': [], 'ゴッドシスターズ': [], '下々の生活を嗜むための集い ～無知で高貴なお嬢様は庶民の性活に興味津々～': []}
+    plans={'ご主人様、メイド服を脱がさないで。': [{'source': 'system.dat', 'sourceBytes': 35597403, 'offset': 21555797, 'bytes': 7912890, 'kind': 'thumbnail.mng'}, {'source': 'voice.dat', 'sourceBytes': 1318350520, 'offset': 410736415, 'bytes': 159285, 'kind': 'M01_K_01H_KOK_044.ogg'}, {'source': 'voice.dat', 'sourceBytes': 1318350520, 'offset': 266154880, 'bytes': 239268, 'kind': 'M01_K_01H_KOK_045.ogg'}], 'キミに迫るオトメのレッスン': [], 'ゴッドシスターズ': [], '下々の生活を嗜むための集い ～無知で高貴なお嬢様は庶民の性活に興味津々～': []}
     if label not in plans:raise RuntimeError('MONAKO media target not in explicit range plan: '+label)
     lookup={e.rel:e for e in items};payload=[];report={'game':label,'sourceReadOnly':True,'files':[]};used=0
     for r in plans[label]:
