@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.22"
+VERSION="4.23"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:amuse-compat$'
@@ -3763,7 +3763,10 @@ def omega_detail_files(items):
 def amuse_detail_files(items):
     requested={'g01': ['ev/ev003a01.pgd', 'ev/ev003a03.pgd', 'ev/ev003a02.pgd', 'ev/ev003a06.pgd', 'voice/vo01_0088.ogg', 'voice/vo01_0089.ogg', 'ev/ev011a01.pgd', 'ev/ev011a02.pgd', 'ev/ev011a03.pgd', 'ev/ev011a08.pgd', 'ev/ev011a05.pgd', 'voice/vo02_0087.ogg', 'voice/vo02_0088.ogg', 'bgm/bgm10.ogg', 'se/se99_m045b.ogg'], 'g02': ['ev/ev118b07.pgd', 'etc/etc_ev118b07_x2.pgd', 'bk/bkl009a.jpg', 'etc/etc_effect03.pgd', 'etc/gion_kutyu00.pgd', 'etc/gion_toiki01.pgd', 'etc/gion_toiki00.pgd', 'ev/ev118b08.pgd', 'etc/etc_title.pgd', 'voice/vo02_0001.ogg', 'voice/vo02_0002.ogg', 'bk/bk003b.jpg', 'bk/bk000b.jpg', 'st/st02a_c130.pgd', 'st/st02a_a030.pgd', 'st/st02a_a020.pgd', 'st/st02a_c040.pgd', 'st/st02a_c070.pgd', 'st/st02a_a050.pgd', 'st/st02a_a080.pgd', 'voice/vo02_0075.ogg', 'voice/vo02_0080.ogg', 'se/se99_t010b.ogg', 'bgm/bgm005.ogg', 'se/se05_a017a.ogg', 'se/se02_h004e.ogg']}
     compat=RULES_RE.pattern=='^publisher:amuse-compat$'
+    compat_requested={'ギャル子ちゃんとしっぽり温泉旅行 ～Hしまくり三泊四日の旅～': ['ev/ev003a.pgd', 'bgm/bgm13.ogg', 'se/se31_a013a.ogg', 'voice/vo01_0067.ogg', 'system/c_select_base.pgd', 'system/c_select01_01.pgd', 'system/c_select01_02.pgd', 'bgm/bgm01.ogg'], '幼なじみお嬢様とHでヒミツな同棲生活': ['ev/ev101a01.pgd', 'se/se07_a115b.ogg', 'bgm/bgm07.ogg', 'voice/vo01_0091.ogg'], '幼なじみのお姉ちゃん先生とＨでナイショな関係！？': ['ev/ev001aa.pgd', 'bgm/bgm10.ogg', 'voice/vo01_0152.ogg'], '緊縛性奴会長 ～カレに知られたワタシの秘密～': ['ev/ev_cell.pgd', 'bgm/bgm10.ogg', 'etc/toiki01.pgd', 'etc/toiki00.pgd', 'bgv/vo01_bgv0001.ogg', 'voice/vo01_0116.ogg']}
+    compat_title=os.path.basename(os.path.commonpath([e.path for e in items]))
     game_key="g02"if any(e.rel.lower()=="youkashi.exe"for e in items)else"g01"
+    wanted=compat_requested.get(compat_title,[])if compat else requested[game_key]
     payload=[];ranges=[];archives=[];used=0;seen=set()
     def part(e,off,n,why):
         nonlocal used
@@ -3800,10 +3803,10 @@ def amuse_detail_files(items):
                     if re.search(r'\.(pgd|jpg|jpeg|png|bmp|tga)$',row['name'],re.I):part(e,row['offset'],min(row['size'],128),'complete-native-image-header-coverage')
             picks=entries[:2]+entries[-2:]
             for row in picks:part(e,row['offset'],min(row['size'],128),'native-resource-header')
-            if e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')or any(n.startswith(e.rel.lower()[:-4]+'/')for n in ([]if compat else requested[game_key])):
+            if e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')or any(n.startswith(e.rel.lower()[:-4]+'/')for n in wanted):
                 # Complete representative resources; never treat header-only evidence as a playable image/audio.
                 selected=entries[:2]if not compat and e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')else[]
-                selected += [row for row in entries if e.rel.lower()[:-4]+'/'+row['name'].lower()in ([]if compat else requested[game_key])]
+                selected += [row for row in entries if e.rel.lower()[:-4]+'/'+row['name'].lower()in wanted]
                 for row in list(selected):
                     with open(e.path,'rb')as f:f.seek(row['offset']);h=f.read(min(64,row['size']))
                     if h[:4]in(b'PGD2',b'PGD3'):
