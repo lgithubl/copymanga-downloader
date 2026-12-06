@@ -1,3 +1,4 @@
+import { readArtemisNativeTables } from './artemis-native-tables.mjs'
 import {classicNativeIndex,expandClassicNative,invalidateClassicNative} from './classic-native.mjs'
 import { NATIVE_FORMATS, expandNative, buildNativeVirtual, readNativeVirtual } from './native-vn-containers.mjs'
 import{SILKY_RESOURCE_VERSION,silkyPayload,decodeMes,akbInfo,decodeAkb,akbPng}from './silky.mjs'
@@ -229,7 +230,7 @@ const arcRegex = (cfg) => (cfg.format === 'nekopack1' ? /^(?!unins).*\.dat$/i : 
 const readIndexFor = (file, cfg) => (cfg?.format === 'edo' ? readEdoIndex(file) : cfg?.format === 'pac' ? readPacIndex(file) : cfg?.format === 'buriko' ? readBurikoArcIndex(file) : cfg?.format === 'pf8' ? readPf8Index(file) : ['arcfam','silky'].includes(cfg?.format) ? readArcfamIndex(file) : cfg?.format === 'xfl' ? readXflIndex(file) : readArcIndex(file))
 // pf8（Artemis）：按扩展名分——.ast = 脚本（解密后交给解码器），图 / 声音 = 资源（取出来时解密），别的（lua / csv / psb …）跳过
 function classifyPf8(name, cfg = {}) {
-  if (cfg._reaani2 && /^system\/table\/list_windows\.tbl$/i.test(name)) return { kind: 'res', transform: 'pf8' }
+  if ((cfg._nativeArtemis || cfg._reaani2) && /^system\/table\/list_windows\.tbl$/i.test(name)) return { kind: 'res', transform: 'pf8' }
   const ext = extOf(name)
   if (ext === 'ast') return { kind: 'script' }
   if (PF8_RES_EXTS.has(ext)) return { kind: 'res', transform: 'pf8' }
@@ -312,6 +313,7 @@ async function transformDataAsync(data, hit) {
     try { return tomoeImageTransform(data, hit, await readRange(h, hit.base.offset, hit.base.size)) }
     finally { await h.close() }
   }
+  if (hit.transform === 'pf8-native-table') return Buffer.from(JSON.stringify(readArtemisNativeTables(pf8Decrypt(data, hit.key).toString('utf8'))))
   if (hit.transform === 'pf8-ogv-mp4') return ogvToMp4(pf8Decrypt(data, hit.key), hit.crf)
   if (hit.transform === 'cbg-png') return runCbg(data, hit.crop ? { cropHeight: hit.crop } : {})
   if (hit.transform === 'wcg-png') return runWcg(data)
@@ -447,7 +449,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['noncolor','kag','imel','qlie','fvp','ast','softpal','ciel'].includes(cfg.format)?[['qlie','fvp','ast'].includes(cfg.format)?['omega-native-v2',cfg.encoding||'shift_jis']:cfg.format==='ciel'?['ciel-native-v2',cfg.encoding||'shift_jis']:cfg.format==='softpal'?['softpal-native-v4',cfg.encoding||'shift_jis']:cfg.format==='imel'?'imel-native-v1':'jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._reaani2 ? ['reaani2-sequential-v2'] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-monako-v5'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['noncolor','kag','imel','qlie','fvp','ast','softpal','ciel'].includes(cfg.format)?[['qlie','fvp','ast'].includes(cfg.format)?['omega-native-v2',cfg.encoding||'shift_jis']:cfg.format==='ciel'?['ciel-native-v2',cfg.encoding||'shift_jis']:cfg.format==='softpal'?['softpal-native-v4',cfg.encoding||'shift_jis']:cfg.format==='imel'?'imel-native-v1':'jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._nativeArtemis || cfg._reaani2 ? ['native-table-v5', cfg._reaani2 === true] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-monako-v5'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -723,7 +725,7 @@ async function expandArc({ file, arcName, rule, cfg, outRoot, budget }) {
         if (!decoder) throw new Error(`没有脚本解码器 ${cfg.scriptDecoder}`)
         const base = buriko ? name : pf8 ? withoutExt(name.replace(/^script\//i, '')) : withoutExt(name)   // arcfam 同 willplus：去扩展名
         let text
-        if (cfg._reaani2 && cfg.reaaniScriptNames && !cfg.reaaniScriptNames.has(name.toLowerCase())) { result.shadowedScripts = (result.shadowedScripts || 0) + 1; continue }
+        if ((cfg._nativeArtemis || cfg._reaani2) && cfg.reaaniScriptNames && !cfg.reaaniScriptNames.has(name.toLowerCase())) { result.shadowedScripts = (result.shadowedScripts || 0) + 1; continue }
         try { text = decoder.decode(data, { arc: stem, name: base, siblings, encoding: cfg.ws2Encoding || cfg.encoding, reaani2: cfg._reaani2 === true }) } catch (error) {
           if (!buriko && !pf8 && !arcfam && !silky && !xfl && !edo) throw error
           if(edo||silky||cfg._reaani2)result.bad.push(`${name}（${error.message}）`)
@@ -1229,7 +1231,7 @@ async function listArcs(mediaDir, cfg) {
   for (const scanDir of cfg.scan) {
     const dir = path.join(mediaDir, ...(scanDir && scanDir !== '.' ? scanDir.split('/') : []))
     let names = []
-    try { names = (await readdir(dir)).sort(); if (cfg._reaani2 && cfg.format === 'pf8') names.reverse() } catch { continue }
+    try { names = (await readdir(dir)).sort(); if ((cfg._nativeArtemis || cfg._reaani2) && cfg.format === 'pf8') names.reverse() } catch { continue }
     for (const arcName of names) {
       if (!arcRegex(cfg).test(arcName)) continue
       const rule = rules.find((r) => r.re.test(arcName))
@@ -1594,6 +1596,10 @@ async function buildVirtual(mediaDir, cfg, arcs, sig) {
           }
           if (classifyPf8(name, cfg).kind !== 'res') continue
           if ((rule.include.length && !rule.include.some((re) => re.test(name))) || rule.exclude.some((re) => re.test(name))) continue
+          if ((cfg._nativeArtemis || cfg._reaani2) && /^system\/table\/list_windows\.tbl$/i.test(name)) {
+            add(`${cfg.dir}/${resRel(cfg, stem, name.replace(/\.tbl$/i, '.native.json'))}`, { file, offset: entry.offset, size: entry.size, transform: 'pf8-native-table', key })
+            continue
+          }
           if (/^image\/fg\/(?!_blog\/).*\.png$/i.test(name)) add(`${cfg.dir}/${resRel(cfg, stem, name)}.pos.json`, { file, offset: entry.offset, size: entry.size, transform: 'pf8-png-info', key })
           add(`${cfg.dir}/${resRel(cfg, stem, name)}`, { file, offset: entry.offset, size: entry.size, transform: 'pf8', key })
           continue
@@ -1849,7 +1855,7 @@ async function run(mediaDir, cfg) {
   for (const scanDir of cfg.scan) {
     const dir = path.join(mediaDir, ...(scanDir && scanDir !== '.' ? scanDir.split('/') : []))
     let names = []
-    try { names = (await readdir(dir)).sort(); if (cfg._reaani2 && cfg.format === 'pf8') names.reverse() } catch { continue }
+    try { names = (await readdir(dir)).sort(); if ((cfg._nativeArtemis || cfg._reaani2) && cfg.format === 'pf8') names.reverse() } catch { continue }
     for (const arcName of names) {
       if (!arcRegex(cfg).test(arcName)) continue
       const rule = rules.find((r) => r.re.test(arcName))
@@ -1862,7 +1868,7 @@ async function run(mediaDir, cfg) {
       if (!info.isFile()) continue
       let sig = `${info.size}:${Math.floor(info.mtimeMs)}:${fp}`
       let arcCfg = cfg
-      if (cfg._reaani2 && cfg.format === 'pf8') {
+      if ((cfg._nativeArtemis || cfg._reaani2) && cfg.format === 'pf8') {
         // Match the virtual resource index: complete numbered volumes override the short base package.
         // Recompute ownership even for cached archives; lower-priority copies
         // must not appear as duplicate, partly translated scenes.

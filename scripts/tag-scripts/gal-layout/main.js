@@ -1317,6 +1317,8 @@ export const ADAPTER_RULES = {
     1280,
     720
   ],
+  "language": "ja",
+  "variables": {},
   "colorImages": [
     {
       "match": "^black$",
@@ -5354,9 +5356,9 @@ export async function generateTags(ctx) {
       found.finish=async()=>({count:await countImelScripts(media,config.containers,profile),cover:''})
       logs.push('按本 G 路径配置启用 '+profile+'：原生剧本/回想/服装表；PNG 差分与视频按需加载')
     }
-    if (config.compatibility?.artemis === 'sequential-table-v1') {
+    if (['sequential-table-v1', 'native-table-v1'].includes(config.compatibility?.artemis)) {
       if (config.sceneMarkers === undefined) config.sceneMarkers = [{ label: 'CG 开始', kind: 'bg', match: '(?:^|/)image/ev/', pick: 'run', max: 5 }]
-      logs.push('路径配置已开启 Artemis sequential-table-v1：顺序 AST / 独立文本表、编号分卷优先、原生回想目录；运行时按配置启用，不按游戏 ID')
+      logs.push('本 G 已开启 Artemis ' + config.compatibility.artemis + '：原生文本/回想/BGM 表、编号分卷优先；运行时按配置启用，不按游戏 ID')
       logs.push('PNG 立绘按原始位置叠加身体和表情；不支持的镜头/动作保留逐句诊断')
     } else for (const line of found.entry?.notes || []) logs.push(line)
   }
@@ -6096,6 +6098,57 @@ async function detectBgi(scope) {
 }
 
 // ---- Artemis 家族：见 LAYOUTS.artemis。id：声明了 game.id 就用它（artemis::<游戏>），没声明 = artemis::<目录名的小写字母数字>；pf8 的展开由引擎做，这里只写配置（路径相对根）。没声明时要求 .pfs 的魔数是 pf8
+// Structural opt-in for native PNG/table Artemis games. No publisher/game IDs.
+// Reads bounded declarative evidence, never executes a Lua script or game binary.
+async function artemisNativeProfile(media, base, archives) {
+  if (archives.length > 32) return null
+  const entries = new Map()
+  let psb = false
+  for (const archive of archives) {
+    const file = path.join(media, ...splitRel(join(base, archive))), handle = await open(file, 'r')
+    try {
+      const h = Buffer.alloc(11), st = await handle.stat()
+      if ((await handle.read(h, 0, 11, 0)).bytesRead !== 11 || h.toString('ascii', 0, 3) !== 'pf8') return null
+      const n = h.readUInt32LE(3), count = h.readUInt32LE(7)
+      if (n < 4 || n > 4 * 1024 * 1024 || n + 7 > st.size || count > 200000 || count * 16 > n) return null
+      const b = Buffer.alloc(n)
+      if ((await handle.read(b, 0, n, 7)).bytesRead !== n) return null
+      const key = createHash('sha1').update(b).digest()
+      let p = 4
+      for (let i = 0; i < count; i++) {
+        if (p + 4 > n) return null
+        const len = b.readUInt32LE(p)
+        if (!len || len > 1024 || p + len + 16 > n) return null
+        const name = b.toString('utf8', p + 4, p + 4 + len).replace(/\\+/g, '/')
+        const offset = b.readUInt32LE(p + 8 + len), size = b.readUInt32LE(p + 12 + len)
+        p += len + 16
+        if (offset + size > st.size) return null
+        if (/^image\/fg\/.*\.psb$/i.test(name)) psb = true
+        entries.set(name, { file, offset, size, key })
+      }
+    } finally { await handle.close() }
+  }
+  if (psb || ![...entries.keys()].some(n => /^image\/fg\/(?!_blog\/).*\.png$/i.test(n))) return null
+  const table = entries.get('system/table/list_windows.tbl'), ast = [...entries].find(([n]) => /^script\/.*\.ast$/i.test(n))?.[1]
+  if (!table || table.size > 2 * 1024 * 1024 || !ast) return null
+  async function text(entry, limit) {
+    const h = await open(entry.file, 'r')
+    try {
+      const b = Buffer.alloc(Math.min(entry.size, limit))
+      if ((await h.read(b, 0, b.length, entry.offset)).bytesRead !== b.length) throw Error('Artemis native evidence truncated')
+      for (let i = 0; i < b.length; i++) b[i] ^= entry.key[i % 20]
+      return b.toString('utf8').replace(/^\uFEFF/, '')
+    } finally { await h.close() }
+  }
+  const cfg = await text(table, table.size), head = await text(ast, 1024)
+  const scale = /\bgame_scale\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,?\s*\}/.exec(cfg)
+  if (!/\bcsv\s*=\s*\{/.test(cfg) || !/\bextra_scene\s*=\s*\{/.test(cfg) || !scale) return null
+  const stage = scale.slice(1).map(Number)
+  if (!stage.every(n => n > 0 && n <= 16384)) return null
+  const profile = /^\s*astver\s*=/.test(head) ? 'native-table-v1' : /^\s*ast\s*=\s*\{/.test(head) ? 'sequential-table-v1' : ''
+  return profile ? { profile, stage, variables: [...entries.keys()].some(n => /_r18\.ast$/i.test(n)) ? { 's.r18': 1 } : {} } : null
+}
+
 async function detectArtemis(scope) {
   const { media, declared, logs } = scope
   const loc = await locateGame(scope, scope.gameId || scope.id)
@@ -6109,6 +6162,15 @@ async function detectArtemis(scope) {
   if (magic !== 'pf8' && !(declared && magic === 'pf6')) { if (declared) logs.push(`Artemis：${pfs[0] || '.pfs'} 的魔数不是 pf8（${JSON.stringify(magic)}），这个版本只支持 pf8`); return null }
   announce(logs, scope.gameId || scope.id, loc)
   const config = await buildConfig(media, entry, base)
+  try {
+    const native = await artemisNativeProfile(media, base, pfs)
+    if (native) {
+      config.compatibility = { ...config.compatibility, artemis: native.profile }
+      config.adapterOptions['artemis::ast'].stage = native.stage
+      config.adapterOptions['artemis::ast'].variables = native.variables
+      logs.push(`原生 PNG / 回想表布局：${native.profile}；舞台 ${native.stage.join('×')}；原生回想、BGM 映射、分卷覆盖去重；未执行游戏 Lua`)
+    }
+  } catch (error) { logs.push('Artemis 原生表探测失败：' + error.message) }
   const markers = pfs.map(name => entry.sceneMarkersByArchive?.[name.toLowerCase()]).find(Array.isArray)
   if (markers && config.sceneMarkers === undefined) {
     config.sceneMarkers = structuredClone(markers)

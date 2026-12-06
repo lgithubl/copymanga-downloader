@@ -1,4 +1,4 @@
-// Exact-ID compatibility bridge, not an alternative AST family detector.
+// Configuration-gated sequential AST bridge; never selected by game ID.
 // Read declarative tables only. The original game's Lua is never executed.
 import { LuaTable, parseLua } from './artemis-lua.mjs'
 
@@ -7,37 +7,17 @@ const command = (name, entries = []) => table([name], entries)
 const keyOf = (block, count = 1) => `r${block}_${count}`
 export function reaani2Condition(expression) {
   return String(expression).split('&&').map(part => {
-    const m = /^\s*([fg]\.[A-Za-z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)\s*$/.exec(part)
+    const m = /^\s*([fgs]\.[A-Za-z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)\s*$/.exec(part)
     if (!m) throw Error(`Reaani2 条件尚未支持: ${expression}`)
     return { var: m[1], op: m[2], value: Number(m[3]) }
   })
 }
 export function reaani2Assignment(expression) {
-  const m = /^\s*([fg]\.[A-Za-z0-9_]+)\s*=\s*(?:(-?\d+)|([fg]\.[A-Za-z0-9_]+)\s*([+-])\s*(\d+))\s*$/.exec(String(expression))
+  const m = /^\s*([fgs]\.[A-Za-z0-9_]+)\s*=\s*(?:(-?\d+)|([fgs]\.[A-Za-z0-9_]+)\s*([+-])\s*(\d+))\s*$/.exec(String(expression))
   if (!m || (m[3] && m[3] !== m[1])) throw Error(`Reaani2 赋值尚未支持: ${expression}`)
   return { op: 'set', var: m[1], value: Number(m[2] ?? m[5]), calc: m[4] === '+' ? 'add' : m[4] === '-' ? 'sub' : 'set' }
 }
-export function reaani2Catalog(files, texts) {
-  const config = Object.entries(texts || {}).find(([name]) => /(?:^|\/)system\/table\/list_windows\.tbl$/i.test(name))
-  if (!config) return null
-  const section = /\bextra_scene\s*=\s*(\{[\s\S]*?\r?\n\})/.exec(config[1])
-  if (!section) throw Error('Reaani2 原生回想表 extra_scene 缺失或被截断')
-  const entries = parseLua('scenes=' + section[1], { longStrings: true }).get('scenes')
-  const scripts = files.filter(name => /\.ast$/i.test(name))
-  const byName = new Map(scripts.map(name => [name.replace(/\\/g, '/').split('/').at(-1).replace(/\.ast$/i, ''), name]))
-  const children = []
-  for (const [id, row] of entries.map) {
-    const [, , name, label, thumb] = row.list
-    if (typeof name !== 'string' || typeof label !== 'string') throw Error(`Reaani2 回想表条目无效: ${id}`)
-    const script = byName.get(name)
-    if (!script) throw Error(`Reaani2 回想剧本缺失: ${id} → ${name}`)
-    children.push({ id, title: name, script: script + '::' + label, ...(thumb ? { thumb: `image/thumb/${thumb}.png` } : {}) })
-  }
-  return { children: [
-    { id: 'special', title: '特殊场景', children },
-    { id: 'story', title: '剧情', children: scripts.filter(name => !/\/(?:brandlogo|gamestart|pack)\.ast$/i.test(name)).map(script => ({ id: script, title: script.split('/').at(-1).replace(/\.ast$/i, ''), script })) },
-  ] }
-}
+export { artemisNativeCatalog as reaani2Catalog } from './artemis-native-tables.mjs'
 const dump = value => {
   if (value instanceof LuaTable) return '{' + [...value.list.map(dump), ...[...value.map].map(([key, item]) => `[${dump(key)}]=${dump(item)}`)].join(',') + '}'
   if (value === null) return 'nil'
@@ -71,11 +51,11 @@ export function convertReaani2Ast(buffer, { name = '' } = {}) {
       const value = table([], [['sourceBlock', b], ['sourceLine', block.get('line') ?? 0]])
       const row = text.get(b)
       if (row instanceof LuaTable) {
-        const ja = row.get('ja'), who = row.get('name')?.get?.('name') ?? ''
-        if (ja instanceof LuaTable && items.some(item => item?.list?.[0] === 'text')) value.map.set('text', table([], [
-          ['ja', table(ja.list.map(line => table([...line.list], [...line.map, ['name', table(who ? [who] : [])]])))],
-          ['vo', row.get('vo') ?? table()],
-        ]))
+        const who = row.get('name')?.get?.('name') ?? ''
+        if (row.get('ja') instanceof LuaTable && items.some(item => item?.list?.[0] === 'text')) {
+          const languages = ['ja', 'en', 'cn', 'tw'].filter(lang => row.get(lang) instanceof LuaTable).map(lang => [lang, table(row.get(lang).list.map(line => table([...line.list], [...line.map, ['name', table(who ? [who] : [])]])))])
+          value.map.set('text', table([], [...languages, ['vo', row.get('vo') ?? table()]]))
+        }
         if (row.get('select')) value.map.set('select', row.get('select'))
       }
       let jump = null, selected = false

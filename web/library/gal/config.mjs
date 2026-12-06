@@ -755,8 +755,8 @@ export function normalizeGalConfigWithWarnings(raw) {
     else {
       for (const key of Object.keys(v.compatibility)) if (key !== 'artemis') warn(`compatibility.${key}`, '不认识的兼容项，已丢掉', v.compatibility[key])
       const profile = v.compatibility.artemis
-      if (['sequential-table-v1','imel-lua-v1','imel-text-v1'].includes(profile)) compatibility.artemis = profile
-      else if (profile !== undefined && profile !== null && profile !== '') warn('compatibility.artemis', '仅支持 sequential-table-v1 / imel-lua-v1 / imel-text-v1；已关闭兼容模式', profile)
+      if (['native-table-v1','sequential-table-v1','imel-lua-v1','imel-text-v1'].includes(profile)) compatibility.artemis = profile
+      else if (profile !== undefined && profile !== null && profile !== '') warn('compatibility.artemis', '仅支持 native-table-v1 / sequential-table-v1 / imel-lua-v1 / imel-text-v1；已关闭兼容模式', profile)
     }
   }
 
@@ -1063,12 +1063,18 @@ export function normalizeGalConfigWithWarnings(raw) {
   if (Array.isArray(v.stripPrefixes)) dropped('stripPrefixes', v.stripPrefixes, config.stripPrefixes.length)
   // One public configuration source for extraction, catalog and playback.
   // Private implementation flags cannot opt a game in; its ID is irrelevant.
+  delete config.containers._nativeArtemis
+  if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._nativeArtemis
   delete config.containers._reaani2
   if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._reaani2
   if (config.adapterOptions['artemis::ast']) delete config.adapterOptions['artemis::ast']._imel
   if (['imel-lua-v1','imel-text-v1'].includes(config.compatibility.artemis)) {
     config.containers.format='imel'
     config.adapterOptions['artemis::ast']={...config.adapterOptions['artemis::ast'],_imel:config.compatibility.artemis}
+  }
+  if (['native-table-v1', 'sequential-table-v1'].includes(config.compatibility.artemis)) {
+    config.containers._nativeArtemis = true
+    config.adapterOptions['artemis::ast'] = { ...config.adapterOptions['artemis::ast'], _nativeArtemis: true }
   }
   if (config.compatibility.artemis === 'sequential-table-v1') {
     config.containers._reaani2 = true

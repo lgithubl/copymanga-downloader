@@ -199,9 +199,11 @@ export function applyCommand(state, command, choices = null) {
       break
     case 'bgm':
       state.bgm = command.src
+      state.bgmLoop = Array.isArray(command.loopRegion) && command.loopRegion.length === 2 && command.loopRegion.every(Number.isFinite) && command.loopRegion[0] >= 0 && command.loopRegion[1] > command.loopRegion[0] ? command.loopRegion.slice() : null
       break
     case 'bgmStop':
       state.bgm = ''
+      state.bgmLoop = null
       break
     case 'fade':   // to: black（黑场）/ clear（去掉黑场）/ white（淡到白屏并保持，FADE_OUT2,white）
       // 原查看器里黑场和白屏是同一层遮罩：FADE_OUT2,white 之后接 FADE_OUT2,black / FADE_IN2,black，白屏就被取代了（换成黑场、再淡出），

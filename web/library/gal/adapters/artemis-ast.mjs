@@ -1,6 +1,7 @@
+import { artemisNativeMetadata, artemisNativeCatalog } from '../artemis-native-tables.mjs'
 import {prepareImel,parseImel,imelContextFile} from './imel-scene.mjs'
 import { LuaTable, parseLua } from '../artemis-lua.mjs'
-import { reaani2Assignment, reaani2Condition, reaani2Catalog } from '../artemis-reaani2.mjs'
+import { reaani2Assignment, reaani2Condition } from '../artemis-reaani2.mjs'
 import { artemisStripAnimation } from '../artemis-animation.mjs'
 // 适配器：Artemis 引擎的剧情脚本（.ast = Lua 表，astver = 2.0；由 containers.mjs 从 pf8 档案里解密、原样展开成文本）→ 规范场景（gal-scene/1）。
 // id = artemis::ast：引擎家族 artemis 的脚本适配器，家族里所有游戏（game.id = artemis::<游戏>）共用；游戏之间的差别只在 config（adapterOptions['artemis::ast'] + containers 规则）。
@@ -28,6 +29,8 @@ export const DEFAULT_OPTIONS = {
   resDir: 'arc/res',
   scriptDir:'arc/script',
   stage: [1280, 720],
+  language: 'ja',
+  variables: {},
   colorImages: [{ match: '^black$', color: [0, 0, 0] }, { match: '^white$', color: [255, 255, 255] }],
   speaker: { strip: [] },
   imageDirs: { bg: 'image/bg', ev: 'image/ev', sd: 'image/sd', sys: 'image/sys' },   // path 前缀 ":xx/…" → 目录
@@ -54,7 +57,7 @@ export const explainSniff = () => '开头不是 astver = …（这个适配器�
 
 export const contextFiles = (options) => options?._imel ? [imelContextFile(options)] : []
 export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, opt.scriptDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
-export const contextTextFilter = (options) => rel => !options?._imel && ( Boolean(options?._reaani2 && /(?:^|\/)system\/table\/list_windows\.tbl$/i.test(rel)) || /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel))
+export const contextTextFilter = (options) => rel => !options?._imel && ( Boolean((options?._nativeArtemis || options?._reaani2) && /(?:^|\/)system\/table\/list_windows\.(?:tbl|native\.json)$/i.test(rel)) || /\.png\.pos\.json$|\.(?:ast|ipt)$/i.test(rel))
 export const contextWalkLimit = 800000
 export const contextSampleLimit = 20000
 
@@ -77,8 +80,9 @@ export function prepare({ options, files, texts, toResourcePath, resourceResolve
   }
   const wrappers=[],stories=[];for(const[rel,text]of Object.entries(texts||{})){if(!/\.ast$/i.test(rel))continue;if(/\bselback\b/.test(text)){try{const ast=parseLua(text).get('ast');for(const b of ast?.map?.values()||[]){if(!(b instanceof LuaTable))continue;const back=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='selback'&&c.get('file')==='scene'),call=b.list.find(c=>c instanceof LuaTable&&c.list[0]==='excall');if(back&&call){const stem=String(call.get('file')||''),target=(files||[]).find(f=>f.replace(/\\/g,'/').split('/').at(-1)===stem+'.ast');if(target)wrappers.push({id:target+'::'+(call.get('label')||'top'),title:stem,script:target+'::'+(call.get('label')||'top')})}}}catch{}}else if(/(?:^|\n)text\s*=\s*\{/.test(text))stories.push({id:rel,title:rel.replace(/\\/g,'/').split('/').at(-1).replace(/\.ast$/i,''),script:rel})}
   let catalogTree=wrappers.length&&[...pngInfo.values()].some(v=>v.hasPosition)?{children:[{id:'special',title:'特殊场景',children:wrappers},{id:'story',title:'剧情',children:stories}]}:null
-  if (opt._reaani2) catalogTree = reaani2Catalog(files || [], texts) || catalogTree
-  return { catalogTree, layeredPortraits:[...pngInfo.values()].some(v=>v.hasPosition), pngInfo, imageRecipes, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
+  const native = opt._nativeArtemis || opt._reaani2 ? artemisNativeMetadata(texts) : null
+  if (native) catalogTree = artemisNativeCatalog(files || [], texts, native) || catalogTree
+  return { catalogTree, native, layeredPortraits:[...pngInfo.values()].some(v=>v.hasPosition), pngInfo, imageRecipes, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated) }
 }
 
 // Native system/image/image.lua prioritises IPT over a same-name PNG. A diff
@@ -89,6 +93,13 @@ export function readImageRecipe(text) {
   const value = parseLua(text).get('ipt'), base = value?.get?.('base')
   if (!(value instanceof LuaTable) || !(base instanceof LuaTable)) throw Error('IPT 缺少 base')
   const mode = value.get('mode')
+  if (mode === 'anime_full') {
+    const width = base.get('w'), height = base.get('h'), seconds = base.get('time') / 1000, frames = value.list.map(t => t?.list?.[0])
+    if (![width, height].every(n => Number.isFinite(n) && n > 0 && n <= 32768) || !(seconds > 0 && seconds <= 120) || frames.length !== base.get('max') || !frames.length || frames.length > 256 || frames.some(n => typeof n !== 'string' || !n)) throw Error('IPT anime_full 帧定义无效')
+    const x = base.get('x') || 0, y = base.get('y') || 0, scale = (base.get('zoom') ?? 100) / 100
+    if (![x, y, scale].every(Number.isFinite) || scale <= 0) throw Error('IPT anime_full 坐标无效')
+    return { mode, width, height, x, y, ax: base.get('ax') ?? width / 2, ay: base.get('ay') ?? height / 2, zoom: scale, frames, seconds, loop: (base.get('loop') ?? -1) !== 0 }
+  }
   if (!['diff', 'cut'].includes(mode)) {
     const error = Error(`IPT 模式尚未支持: ${mode}`); error.code = 'ARTEMIS_IPT_MODE'; throw error
   }
@@ -171,8 +182,9 @@ export function parse(text, ctx = null, meta = {}) {
   let nextScript = ''
   const emit = (command) => commands.push(command)
   const endStep = () => { steps.push({ index: steps.length, commands }); commands = [] }
+  if (ctx?.native || opt._reaani2) for (const [name, value] of Object.entries(opt.variables || {})) if (/^[fgs]\.[A-Za-z0-9_]+$/.test(name) && Number.isFinite(value)) emit({ op: 'set', var: name, value })
   function reaaniWarning(command, block) {
-    const warning = { script: meta.rel || meta.stem || '', block: block.get('sourceBlock'), line: block.get('sourceLine'), command, step: steps.length }
+    const warning = { script: meta.rel || meta.stem || '', block: block.get('sourceBlock') ?? key, line: block.get('sourceLine') ?? null, command, step: steps.length }
     stats.warnings ??= []
     if (stats.warnings.length < 200) stats.warnings.push(warning)
     count('raw', command)
@@ -206,8 +218,19 @@ export function parse(text, ctx = null, meta = {}) {
       if (parts.length) { emit({ op: 'stand', parts }); stats.stands += 1 } else emit({ op: 'standOff' })
       shown.stand = standSig
     }
-    for (const slot of [...shown.overlays.keys()]) if (!overlays.has(slot)) { emit({ op: 'overlayOff', slot }); shown.overlays.delete(slot) }
-    for (const [slot, spec] of overlays) {
+    // Canvas additive blending needs the backdrop in the same surface. The DOM
+    // background is otherwise outside the overlay canvas, leaving opaque black
+    // video pixels over it. Native PNG layers can be composed together safely.
+    let visibleOverlays = overlays
+    if (ctx?.native && [...overlays.values()].some(spec => spec.blend === 'add')) {
+      visibleOverlays = new Map([...overlays].map(([slot, spec]) => [slot, { ...spec, under: false }]))
+      if (bgState?.src || bgState?.color) {
+        const color = bgState.color ? '#' + bgState.color.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('') : null
+        visibleOverlays.set('native:composite-base', { op: 'overlay', slot: 'native:composite-base', stage: opt.stage, z: -1000, ...(bgState.src ? { src: bgState.src, fit: 'cover' } : { color }) })
+      }
+    }
+    for (const slot of [...shown.overlays.keys()]) if (!visibleOverlays.has(slot)) { emit({ op: 'overlayOff', slot }); shown.overlays.delete(slot) }
+    for (const [slot, spec] of visibleOverlays) {
       const sig = JSON.stringify(spec)
       if (shown.overlays.get(slot) === sig) continue
       emit(spec)
@@ -226,7 +249,7 @@ export function parse(text, ctx = null, meta = {}) {
   const imageDirOf = (p) => {
     const m = /^:([A-Za-z0-9_]+)\/(.*)$/.exec(String(p || ''))
     if (!m) return ''
-    const base = opt.imageDirs[m[1]] || `image/${m[1]}`
+    const base = (ctx?.native && m[1] === 'ani' ? 'image/anime' : opt.imageDirs[m[1]]) || `image/${m[1]}`
     return `${base}/${m[2]}`.replace(/\/+$/, '')
   }
 
@@ -251,6 +274,16 @@ export function parse(text, ctx = null, meta = {}) {
       return recipe?.unsupported ? null : { failed: true }
     }
     const folder = recipePath.slice(0, recipePath.lastIndexOf('/') + 1)
+    if (recipe.mode === 'anime_full') {
+      const frames = recipe.frames.map(name => name === 'none' ? { seconds: recipe.seconds, placement: { alpha: 0 } } : { src: find([folder + name], opt.imageExts), seconds: recipe.seconds })
+      if (frames.some((frame, i) => recipe.frames[i] !== 'none' && !frame.src)) { imageRecipeWarning(file, 'IPT 动画帧缺失'); return { failed: true } }
+      const src = frames.find(frame => frame.src)?.src
+      if (!src) return { failed: true }
+      const scale = recipe.zoom
+      overlays.set(`${slot}:ipt:0`, { op: 'overlay', slot: `${slot}:ipt:0`, src, stage: opt.stage, anchor: [0, 0], x: recipe.x + recipe.ax * (1 - scale) - opt.stage[0] / 2, y: recipe.y + recipe.ay * (1 - scale) - opt.stage[1] / 2, scaleX: scale, scaleY: scale, z: num(param(cmd, 'lv'), 5), animation: { key: `${slot}:${file}:${steps.length}`, loop: recipe.loop, frames } })
+      dirty = true
+      return { base: src, cg: false }
+    }
     const parts = recipe.parts.map(p => ({ ...p, src: find([folder + p.file], opt.imageExts) }))
     if (parts.some(p => !p.src)) {
       for (const part of parts) if (!part.src) imageRef('', part.file)
@@ -287,12 +320,13 @@ export function parse(text, ctx = null, meta = {}) {
     const dir = imageDirOf(strParam(cmd, 'path'))
     const recipe = imageRecipe(dir, file, `bg${id}`, cmd)
     if (recipe) { overlays.delete(`bg${id}`); dirty = true; return }
-    const hit = find([dir ? `${dir}/${file}` : ''], opt.imageExts) || findByName(file, opt.imageExts)
+    const video = num(param(cmd, 'movie')) === 1 || ctx?.native ? find([dir ? `${dir}/${file}` : ''], opt.videoExts) || findByName(file, opt.videoExts) : ''
+    const hit = video || find([dir ? `${dir}/${file}` : ''], opt.imageExts) || findByName(file, opt.imageExts)
     const img = imageRef(hit, file)
     if (!img) return
     const alpha = param(cmd, 'alpha') ?? param(cmd, 'a')
     const slot = `bg${id}`
-    const spec = { op: 'overlay', slot, src: img.src, fit: 'none', stage: opt.stage, z: num(param(cmd, 'lv'), 5) }
+    const spec = { op: 'overlay', slot, src: img.src, fit: 'none', stage: opt.stage, z: num(param(cmd, 'lv'), 5), ...(video ? { video: true, loop: num(param(cmd, 'loop'), 1) !== 0 } : {}), ...(strParam(cmd, 'style') === 'add' ? { blend: 'add' } : {}) }
     if (alpha !== undefined) spec.alpha = Math.max(0, Math.min(1, num(alpha, 255) / 255))
     const time = num(param(cmd, 'time'), 0)
     if (!overlays.has(slot) && time > 2) spec.fade = Math.min(opt.layers.maxFade, time / 1000)
@@ -384,8 +418,13 @@ export function parse(text, ctx = null, meta = {}) {
       const file = strParam(cmd, 'file')
       if (file) {
         stats.bgm.referenced += 1
-        const hit = find([`${opt.bgmDir}/${file}`], opt.audioExts) || findByName(file, opt.audioExts)
-        if (hit) { stats.bgm.resolved += 1; emit({ op: 'bgm', src: hit }) } else { stats.bgm.unresolved += 1; if (hasIndex) count('unresolved', `bgm:${file}`) }
+        const nativeFile = ctx?.native?.bgm?.[file]?.file || file
+        const hit = find([`${opt.bgmDir}/${nativeFile}`], opt.audioExts) || findByName(nativeFile, opt.audioExts)
+        if (hit) {
+          stats.bgm.resolved += 1
+          const row = ctx?.native?.bgm?.[file], start = row?.loopStart / 1000, end = row?.loopEnd / 1000
+          emit({ op: 'bgm', src: hit, ...(Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start ? { loopRegion: [start, end] } : {}) })
+        } else { stats.bgm.unresolved += 1; if (hasIndex) count('unresolved', `bgm:${file}`) }
       } else if (num(param(cmd, 'stop')) === 1) emit({ op: 'bgmStop', fade: Math.min(10, num(param(cmd, 'time')) / 1000) })
     } else {
       const file = strParam(cmd, 'file')
@@ -416,7 +455,7 @@ export function parse(text, ctx = null, meta = {}) {
   function onText(block) {
     const textTable = block.get('text')
     if (!isTable(textTable)) return false
-    const ja = textTable.get('ja')
+    const ja = textTable.get(opt.language) || textTable.get('ja')
     const vos = textTable.get('vo')
     const entries = isTable(ja) ? ja.list.filter(isTable) : []
     if (!entries.length) return false
@@ -436,9 +475,12 @@ export function parse(text, ctx = null, meta = {}) {
     return true
   }
   function onSelect(block, selects) {
-    const options = block.get('select')?.get?.('ja')
+    const options = block.get('select')?.get?.(opt.language) || block.get('select')?.get?.('ja')
     const texts = isTable(options) ? options.list.filter((v) => typeof v === 'string') : []
-    const targets = selects.map((c) => strParam(c, 'file')).filter(Boolean)
+    const targets = selects.map((c) => {
+      const file = strParam(c, 'file'), label = strParam(c, 'label')
+      return ctx?.native && (file || label) ? (file || meta.stem || nameOf(meta.rel).replace(/\.ast$/i, '')) + (label ? `::${label}` : '') : file
+    }).filter(Boolean)
     if (!texts.length) { count('ignored', 'select:notext'); return }
     commit()
     stats.choices += 1
@@ -476,6 +518,7 @@ export function parse(text, ctx = null, meta = {}) {
     const selects = []
     let textDone = false
     let lastExcall = ''
+    let localJump = ''
     let replayEnded = false
     for (const item of block.list) {
       const name = cmdName(item)
@@ -492,12 +535,20 @@ export function parse(text, ctx = null, meta = {}) {
         if (opt._reaani2 && num(param(item, 'mode')) === 1 && strParam(item, 'face')) reaaniWarning('message-face', block)
       }
       else if (name === 'cgdel') onCgdel(item)
+      else if (ctx?.native && name === 'extrans') {
+        const fade = Math.max(0, Math.min(opt.layers.maxFade, num(param(item, 'time'), 200) / 1000))
+        if (dirty) {
+          if (bgState) bgState = { ...bgState, fade }
+          for (const [slot, spec] of overlays) if (JSON.stringify(spec) !== shown.overlays.get(slot)) overlays.set(slot, { ...spec, crossfade: true, fade })
+        }
+        if (strParam(item, 'rule')) reaaniWarning('extrans:wipe-as-fade:' + strParam(item, 'rule'), block)
+      }
       else if (name === 'bgm' || name === 'se') onSound(name, item)
-      else if (opt._reaani2 && name === 'eval') emit(reaani2Assignment(strParam(item, 'exp')))
+      else if ((opt._reaani2 || ctx?.native) && name === 'eval') emit(reaani2Assignment(strParam(item, 'exp')))
       else if (opt._reaani2 && name === 'reaani2:goto') emit({ op: 'goto', script: strParam(item, 'file'), when: reaani2Condition(strParam(item, 'condition')) })
-      else if (opt._reaani2 && name === 'vostop') emit({ op: 'voiceStop' })
-      else if (opt._reaani2 && name === 'sceneend') { if (meta.scene === 'scene') { replayEnded = true; break } }
-      else if (opt._reaani2 && name === 'lvo') {
+      else if ((opt._reaani2 || ctx?.native) && name === 'vostop') emit({ op: 'voiceStop' })
+      else if ((opt._reaani2 || ctx?.native) && name === 'sceneend') { if (meta.scene === 'scene') { replayEnded = true; break } }
+      else if ((opt._reaani2 || ctx?.native) && name === 'lvo') {
         const slot = strParam(item, 'ch') || 'artemis'
         if (num(param(item, 'stop')) === 1) emit({ op: 'bgvoiceOff', slot })
         else {
@@ -508,13 +559,22 @@ export function parse(text, ctx = null, meta = {}) {
       }
       else if (name === 'ex') { if (strParam(item, 'func') === 'wait') { if (opt.wait.enabled) { const seconds = Math.min(opt.wait.max, num(param(item, 'time')) / 1000); if (seconds > 0) emit({ op: 'wait', seconds }) } } else count('ignored', `ex:${strParam(item, 'func')}`) }
       else if (name === 'select') selects.push(item)
-      else if (name === 'excall') { const file = strParam(item, 'file'); if (file) { lastExcall = file; count('links', `excall:${file}`) } }
+      else if (name === 'excall') {
+        const file = strParam(item, 'file'), label = strParam(item, 'label'), condition = strParam(item, 'cond')
+        if (ctx?.native && num(param(item, 'call')) === 1) reaaniWarning('excall:call', block)
+        else if (ctx?.native && condition) emit({ op: 'goto', script: (file || meta.stem || nameOf(meta.rel).replace(/\.ast$/i, '')) + (label ? `::${label}` : ''), when: reaani2Condition(condition) })
+        else if (ctx?.native && !file && label) {
+          localJump = labels?.get?.(label)?.get?.('block')
+          if (!blocks.has(localJump)) throw Error('Artemis 跳转标签不存在：' + label)
+          break
+        } else if (file) { lastExcall = file + (ctx?.native && label ? `::${label}` : ''); count('links', `excall:${lastExcall}`) }
+      }
       else {count('ignored', name);if((ctx?.layeredPortraits||opt._reaani2)&&!['savetitle','msg','selback','bookmark','scene','evset'].includes(name)){stats.warnings??=[];if(stats.warnings.length<200)stats.warnings.push({script:meta.rel||meta.stem||'',block:block.get('sourceBlock')??key,line:block.get('sourceLine')??null,command:name,step:steps.length});emit({op:'raw',cmd:'artemis:'+name,args:(meta.rel||meta.stem||'')+' '+key})}}
     }
     if (replayEnded) break
     if (selects.length) onSelect(block, selects)
-    if (!textDone) onText(block)   // 没有 {"text"} 标记但有 text 表（保险）
-    const next = block.get('linknext')
+    if (!textDone && !localJump) onText(block)   // 没有 {"text"} 标记但有 text 表（保险）
+    const next = localJump || block.get('linknext')
     if (lastExcall && !(typeof next === 'string' && blocks.has(next))) nextScript = lastExcall
     key = typeof next === 'string' ? next : ''
   }

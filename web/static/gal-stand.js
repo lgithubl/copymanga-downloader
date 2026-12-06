@@ -350,6 +350,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
     if(!img&&!rect&&!spec.color)return false   // Geometry-only slots have no visible surface yet.
     ctx.save()
     ctx.globalAlpha = alpha
+    ctx.globalCompositeOperation = BLEND_OPS[spec.blend] || 'source-over'
     ctx.imageSmoothingEnabled = !spec.pixelated
     if (img) {
       if (rect) {   // 有图又有 rect：rect 是裁剪窗口

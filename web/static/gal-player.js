@@ -903,6 +903,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   applyOpacity()
   let bgmAudio = null
   let bgmSrc = ''
+  let bgmLoopKey = ''
   let voiceAudio = null, voiceRecord = null
   let wantBgm = true   // 播放器不可见时暂停，可见了再恢复
 
@@ -985,18 +986,29 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     for (const [audio, raf] of fadingBgm) { cancelAnimationFrame(raf); audio.pause() }
     fadingBgm.clear()
   }
-  function setBgm(src, fade = 0) {
+  function setBgm(src, fade = 0, region = null) {
     // A previous fade already detached its Audio from bgmAudio. A later
     // immediate stop must still silence it, including when bgmSrc is empty.
     if (!src && !fade) stopBgmFades()
-    if (src === bgmSrc) return
+    const loopKey = JSON.stringify(region)
+    if (src === bgmSrc && loopKey === bgmLoopKey) return
+    bgmLoopKey = loopKey
     const old = bgmAudio
     bgmSrc = src
     bgmAudio = null
     if (old) fadeOut(old, fade)
     if (!src) return
     const audio = new Audio(url(src))
-    audio.loop = true
+    const interval = Array.isArray(region) && region.length === 2 && region.every(Number.isFinite) && region[0] >= 0 && region[1] > region[0] ? region : null
+    audio.loop = !interval
+    if (interval) {
+      const repeat = () => {
+        if (audio !== bgmAudio || destroyed || !wantBgm) return
+        if (audio.ended || audio.currentTime >= interval[1]) { audio.currentTime = interval[0]; audio.play().catch(() => {}) }
+      }
+      audio.addEventListener('timeupdate', repeat)
+      audio.addEventListener('ended', repeat)
+    }
     audio.volume = volumeGain(bgmVolume)
     audio.addEventListener('error', () => markMissing(src))
     bgmAudio = audio
@@ -1548,7 +1560,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     paintStand()
     paintOverlays(false, true)
     paintCamera(false)
-    setBgm(state.bgm)
+    setBgm(state.bgm, 0, state.bgmLoop)
     setBgse(state.bgse)
     setBgVoices(state.bgvoices)
     paintUi(true)
@@ -1582,7 +1594,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       paintBg(state.bg, 0, true); paintBgFx(false); paintBlack(true); paintWhite(true)
       paintStand(); paintOverlays(); paintCamera(false); paintUi(true)
       if (step.interactionChoice) paintSpines(false)
-      setBgm(state.bgm); setBgse(state.bgse); setBgVoices(state.bgvoices)
+      setBgm(state.bgm, 0, state.bgmLoop); setBgse(state.bgse); setBgVoices(state.bgvoices)
     }
     const replyChoice=sceneChoices.get(step.interactionReplyFor)
     singleInteractionContinue=Boolean(replyChoice?.autoSingle&&visibleChoiceOptions(replyChoice,state.vars).filter(o=>o.interaction).length===1)
@@ -1650,7 +1662,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           if(command.state){
             paintBg(state.bg,0,true);paintBgFx(false);paintBlack(true);paintWhite(true)
             paintStand();paintOverlays();paintCamera(false);paintSpines(false);paintMovie(true);paintLive2d()
-            setBgm(state.bgm);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
+            setBgm(state.bgm, 0, state.bgmLoop);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
           }
           break
         case 'rpgText':
@@ -1696,7 +1708,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           await sleep(seconds)
           break
         case 'bgm':
-          setBgm(command.src)
+          setBgm(command.src, 0, command.loopRegion)
           break
         case 'bgmStop':
           setBgm('', command.fade)
