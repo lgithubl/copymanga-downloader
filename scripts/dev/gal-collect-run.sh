@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.43"
+VERSION="4.44"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:erondo-detail$'
@@ -4053,11 +4053,11 @@ def erondo_detail_files(items):
             raw=keep(e,0,16+count*step,'complete-war-index');entries=[]
             for i in range(count):
                 at,n=struct.unpack_from('<II',raw,16+i*step)
-                if at+n>e.size:raise RuntimeError('WAR entry bounds')
-                entries.append({'id':i,'offset':at,'bytes':n,'format':raw[16+i*step+20]})
-            report['archives'].append({'source':e.rel,'format':h[:4].decode(),'entries':entries})
+                valid=at+n<=e.size
+                entries.append({'id':i,'offset':at,'bytes':n,'format':raw[16+i*step+20],'valid':valid})
+            report['archives'].append({'source':e.rel,'format':h[:4].decode(),'invalidEntries':sum(not r['valid']for r in entries),'entries':entries})
             for i in sorted(set([0,count//2,count-1])):
-                if 0<=i<count:keep(e,entries[i]['offset'],min(entries[i]['bytes'],128),'war-entry-header')
+                if 0<=i<count and entries[i]['valid']:keep(e,entries[i]['offset'],min(entries[i]['bytes'],128),'war-entry-header')
         elif e.rel.lower().endswith('.gar'):
             keep(e,0,min(e.size,128*1024),'gar-prefix')
             if e.size>128*1024:keep(e,e.size-128*1024,128*1024,'gar-suffix')
