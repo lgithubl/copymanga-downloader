@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.52"
+VERSION="4.53"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:kumanomi-detail$'
@@ -3772,7 +3772,7 @@ def amuse_detail_files(items):
     compat_title=os.path.basename(os.path.commonpath([e.path for e in items]))
     game_key="g02"if any(e.rel.lower()=="youkashi.exe"for e in items)else"g01"
     wanted=compat_requested.get(compat_title,[])if compat else requested[game_key]
-    if kumanomi: wanted=[]
+    if kumanomi: wanted={'神様ちゅ～ず！': ['color/FF000000.png', 'se/se02_j001a.ogg', 'face/fa01e_b030.pgd', 'voice/vo01_0021.ogg'], '転性魔王さまは勇者に勝てない！': ['bk/bk001a.pgd', 'st/st01a_a010.pgd', 'st/st02b_b200.pgd', 'bgm/bgm22.ogg', 'voice/vo02_0168.ogg']}.get(compat_title,[])
     payload=[];ranges=[];archives=[];used=0;seen=set()
     def part(e,off,n,why):
         nonlocal used
@@ -3784,7 +3784,7 @@ def amuse_detail_files(items):
         ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'why':why,'sha256':hashlib.sha256(data).hexdigest()})
         return data
     for e in items:
-        if not kumanomi and (e.rel.lower()in('koekoi.exe','youkashi.exe','dll/pal.dll')or compat and '/'not in e.rel and e.rel.lower().endswith('.exe')and not re.search(r'unins|config|setting',e.rel,re.I)):
+        if (kumanomi and e.rel.lower()in('kamichu.exe','tenmao.exe','dll/pal.dll')) or (not kumanomi and (e.rel.lower()in('koekoi.exe','youkashi.exe','dll/pal.dll')or compat and '/'not in e.rel and e.rel.lower().endswith('.exe')and not re.search(r'unins|config|setting',e.rel,re.I))):
             if e.size>24*MB:raise RuntimeError('Native code source limit: '+e.rel)
             for off in range(0,e.size,8*MB):part(e,off,min(8*MB,e.size-off),'native-call-contract-static-analysis-only')
             continue
