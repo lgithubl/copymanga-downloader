@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gal 采集启动器 2.0：默认常驻，每180秒检查远端脚本；仅成功采集并上传后推进本地offset。
+# Gal 采集启动器 2.1：默认常驻，每180秒检查远端脚本；仅成功采集并上传后推进本地offset。
 # 用法：bash gal-collect.sh /游戏库目录（或GAL_ROOT）；同目录保留gh/github_pat。
 # GAL_COLLECT_CACHE_DIR          默认 <启动脚本目录>/cache/gal-collect；offset/日志/失败分卷均持久保存
 # GAL_COLLECT_POLL_SECONDS       默认180，每轮完成后的间隔（秒）
@@ -144,6 +144,9 @@ def run(command, timeout, env, output=None):
 gh = dir/'gh'
 token_file = pathlib.Path(os.environ.get('GH_TOKEN_FILE',str(dir/'github_pat')))
 tag = os.environ.get('GAL_COLLECT_TAG','31')
+# Match the core uploader's legacy alias before fresh uploads, retries and errors.
+# Do not alter the task identity: an existing pending.json must remain resumable.
+if tag == '31': tag = 'gal-collect-20261116-scenes'
 repo = os.environ.get('GAL_COLLECT_REPO','lgithubl/private-scripts')
 offset_file = control/'offset.json'
 pending_file = control/'pending.json'
@@ -196,7 +199,7 @@ def resume_uploads(pending, env):
         log('分卷重传成功：'+file.name)
     complete(pending['version'],pending['sha256'],run_dir,resumed=True)
 
-log('gal-collect启动器v2.0；默认轮询%s秒；cache=%s'%(poll_seconds,cache))
+log('gal-collect启动器v2.1；默认轮询%s秒；cache=%s'%(poll_seconds,cache))
 log('offset=%s；日志=%s'%(offset_file,main_log))
 exit_code = 0
 while not stop.is_set():

@@ -18,6 +18,8 @@ if sys.argv[1]=='api':
  sys.stdout.buffer.write((root/'remote.sh').read_bytes());sys.exit(0)
 if sys.argv[1:3]==['release','upload']:
  file=pathlib.Path(sys.argv[4])
+ with open(root/'upload-targets','a')as f:f.write(sys.argv[3]+'\n')
+ if conf.get('reject_legacy_tag') and sys.argv[3]=='31':print('file_count limited to 1000 assets per release',file=sys.stderr);sys.exit(1)
  if file.name.endswith('-ERROR.log.gz'):sys.exit(0)
  inc('upload-count')
  if conf.get('upload_hang'):time.sleep(60)
@@ -112,6 +114,20 @@ class Bootstrap(unittest.TestCase):
         offset=json.loads(self.offsets()[0].read_text()); self.assertTrue(offset['resumed_uploads'])
         self.assertEqual((self.base/'uploaded').read_text(),'sample with space.part-000\n')
         self.assertTrue((pathlib.Path(offset['run_dir'])/'output/sample with space.part-000').exists())
+    def test_legacy_release_alias_matches_core_and_pending_retries(self):
+        self.config(reject_legacy_tag=True)
+        self.remote('1.0','printf "%s" "$GAL_COLLECT_TAG" > "$GAL_STUB_DIR/core-tag"\nmkdir -p "$GAL_COLLECT_OUT"\nf="$GAL_COLLECT_OUT/sample.part-000"\nprintf payload > "$f"\nprintf "FAIL %s\\n" "$f" > "$GAL_COLLECT_OUT/.failed"\nexit 2')
+        self.assertEqual(self.once()[0],1)
+        self.assertEqual((self.base/'core-tag').read_text(),'gal-collect-20261116-scenes')
+        rc,out=self.once();self.assertEqual(rc,0,out)
+        self.assertEqual(self.count(),1,'Retry must use existing files without rescanning')
+        self.assertEqual(set((self.base/'upload-targets').read_text().splitlines()),{'gal-collect-20261116-scenes'})
+        self.assertTrue(json.loads(self.offsets()[0].read_text())['resumed_uploads'])
+    def test_custom_release_target_is_preserved_for_core_and_errors(self):
+        self.remote('1.0','printf "%s" "$GAL_COLLECT_TAG" > "$GAL_STUB_DIR/core-tag"\nexit 1')
+        self.assertEqual(self.once(GAL_COLLECT_TAG='my-custom-collection')[0],1)
+        self.assertEqual((self.base/'core-tag').read_text(),'my-custom-collection')
+        self.assertEqual(set((self.base/'upload-targets').read_text().splitlines()),{'my-custom-collection'})
     def child_script(self):
         code='import os,pathlib,signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);pathlib.Path(os.environ["GAL_STUB_DIR"],"child-pid").write_text(str(os.getpid()));time.sleep(60)'
         return "python3 -c '"+code+"' &\nwait"
@@ -149,7 +165,8 @@ class CoreUpload(unittest.TestCase):
         root=base/'gal';game=root/'Small Game';game.mkdir(parents=True)
         source=game/'sample.exe';source.write_bytes(b'fixture executable data, never run')
         src=pathlib.Path('scripts/dev/gal-collect-run.sh').read_text()
-        marker='import base64, collections, gzip, hashlib, io, os, re, struct, sys, tarfile, time, json, zlib'
+        marker=next(line for line in src.splitlines() if line.startswith('import base64, collections,'))
+        self.assertEqual(src.count(marker),1,'Read-failure injection must reach the actual collector imports')
         injection="\nimport builtins\n_original_open=builtins.open\ndef _read_error(file,*args,**kwargs):\n    if os.fspath(file)=="+repr(str(source))+" and args and args[0]=='rb':raise OSError('fixture read failure')\n    return _original_open(file,*args,**kwargs)\nbuiltins.open=_read_error\n"
         script=base/'core.sh';script.write_text(src.replace(marker,marker+injection))
         env={k:v for k,v in os.environ.items() if not k.startswith('GAL_COLLECT_')}
