@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.51"
+VERSION="4.52"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:kumanomi-detail$'
@@ -4219,7 +4219,7 @@ def collect_publisher_probe():
     games=list(dict.fromkeys(games))
     if kumanomi:
         targets=('神様ちゅ~ず!','転性魔王さまは勇者に勝てない!')
-        games=[g for g in games if any(unicodedata.normalize('NFKC',os.path.basename(g)).startswith(t)for t in targets)]
+        games=[g for g in games if any(unicodedata.normalize('NFKC',os.path.basename(g))==t for t in targets)]
         if len(games)!=2:raise RuntimeError('Kumanomi compatibility targets missing: '+json.dumps(games,ensure_ascii=False))
     if RULES_RE.pattern=='^publisher:amuse-compat$':
         targets=('ギャル子ちゃんとしっぽり温泉旅行','緊縛性奴会長','幼なじみお嬢様とHでヒミツな同棲生活','幼なじみのお姉ちゃん先生とHでナイショな関係')
