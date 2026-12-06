@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.45"
+VERSION="4.46"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:erondo-detail$'
@@ -4048,6 +4048,19 @@ def erondo_detail_files(items):
         elif e.rel.lower().endswith('.war'):
             with open(e.path,'rb')as f:h=f.read(16)
             if len(h)!=16 or h[:4]not in(b'war ',b'war2'):keep(e,0,min(e.size,128*1024),'unknown-war-header');continue
+            if h[:4]==b'war2':
+                header_size=struct.unpack_from('<I',h,4)[0];count=struct.unpack_from('<I',h,12)[0];index_at=header_size+8
+                if count>200000 or index_at+4*(count+1)>min(e.size,8*MB):
+                    keep(e,0,min(e.size,128*1024),'unknown-war2-index-prefix')
+                    report['archives'].append({'source':e.rel,'format':'war2-unknown','entries':[],'header':h.hex(),'error':'unrecognized index layout; no entries read'});continue
+                raw=keep(e,0,index_at+4*(count+1),'complete-war2-index');offsets=struct.unpack_from('<'+'I'*(count+1),raw,index_at);entries=[]
+                for i in range(count):
+                    at=offsets[i];n=offsets[i+1]-at
+                    entries.append({'id':i,'offset':at,'bytes':n,'valid':at>=len(raw)and n>=0 and offsets[i+1]<=e.size})
+                report['archives'].append({'source':e.rel,'format':'war2','invalidEntries':sum(not r['valid']for r in entries),'entries':entries})
+                for i in sorted(set([0,count//2,count-1])):
+                    if 0<=i<count and entries[i]['valid']:keep(e,entries[i]['offset'],min(entries[i]['bytes'],128),'war2-entry-header')
+                continue
             count,step=struct.unpack_from('<II',h,8)
             if count>200000 or not 24<=step<=256 or 16+count*step>min(e.size,8*MB):
                 keep(e,0,min(e.size,128*1024),'unknown-war-index-prefix')
