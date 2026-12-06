@@ -114,10 +114,10 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.37"
+VERSION="4.38"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:heliodor-detail$'
+ROUND_RULES='^publisher:heliodor-followup$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -3909,7 +3909,8 @@ def monako_detail_files(items,label):
 
 def heliodor_detail_files(items):
     """Read complete indexes and bounded AST/native tables, never execute Lua."""
-    payload=[];report={'sourceReadOnly':True,'archives':[],'files':[]};used=0
+    payload=[];report={'sourceReadOnly':True,'archives':[],'files':[],'portraitMetadata':[]};used=0
+    followup=RULES_RE.pattern=='^publisher:heliodor-followup$'
     def keep(e,offset,data,kind,name=''):
         nonlocal used
         used+=len(data)
@@ -3950,6 +3951,38 @@ def heliodor_detail_files(items):
             for r in entries:
                 if re.search(r'\.(lua|tbl|ini|csv|ipt)$',r['name'],re.I)and r['bytes']<=256*1024 and tablebytes+r['bytes']<=2*MB:
                     selected.append(r);tablebytes+=r['bytes']
+            if followup:
+                selected=[r for r in entries if r['name']=='system/table/list_windows.tbl'and r['bytes']>256*1024 and r['bytes']<=512*1024]
+                portraits=[r for r in entries if r['name'].startswith('image/fg/')and r['name'].endswith('.png')]
+                keys=sorted(set([0,1,2,len(portraits)//2,len(portraits)-1]+[i for i,r in enumerate(portraits)if re.match(r'^[a-z]{3}_',os.path.basename(r['name']))][:3]))
+                key=hashlib.sha1(raw[7:]).digest()if head[:3]==b'pf8'else None
+                for i in keys:
+                    if not 0<=i<len(portraits):continue
+                    r=portraits[i]
+                    def read_png(at,n):
+                        if not 0<=at<=at+n<=r['bytes']or n>65536:raise RuntimeError('PNG metadata bounds')
+                        f.seek(r['offset']+at);data=f.read(n)
+                        if len(data)!=n:raise RuntimeError('PNG metadata truncated')
+                        return bytes(x^key[(at+j)%20]for j,x in enumerate(data))if key else data
+                    png=read_png(0,24)
+                    if png[:8]!=bytes.fromhex('89504e470d0a1a0a'):raise RuntimeError('Native portrait is not PNG')
+                    row={'source':e.rel,'nativeName':r['name'],'width':struct.unpack_from('>I',png,16)[0],'height':struct.unpack_from('>I',png,20)[0],'comments':[],'sourceReadOnly':True}
+                    at=8
+                    for _ in range(10000):
+                        ch=read_png(at,8);n=struct.unpack_from('>I',ch)[0];kind=ch[4:]
+                        if at+n+12>r['bytes']:raise RuntimeError('PNG metadata invalid chunk')
+                        if kind in(b'tEXt',b'zTXt',b'iTXt')and n<=65536:
+                            data=read_png(at+8,n)
+                            if kind==b'zTXt':
+                                z=data.find(bytes([0]))
+                                if z>=0 and data[z+1:z+2]==bytes([0]):
+                                    dec=zlib.decompressobj();decoded=dec.decompress(data[z+2:],65537)
+                                    if len(decoded)>65536 or not dec.eof:raise RuntimeError('PNG text expansion budget')
+                                    data=data[:z+1]+decoded
+                            row['comments'].append(data.decode('utf-8',errors='replace'))
+                        at+=n+12
+                        if kind==b'IEND':break
+                    report['portraitMetadata'].append(row)
             seen=set()
             for r in selected:
                 if r['name']in seen:continue
@@ -3964,7 +3997,7 @@ def heliodor_detail_files(items):
 
 def collect_publisher_probe():
     import unicodedata
-    heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$')
+    heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$')
     monako=RULES_RE.pattern in('^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$')
     casket=RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$')
     faultsa=RULES_RE.pattern=='^new-games:faultsa-detail$'
@@ -4020,7 +4053,7 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=heliodor_detail_files(items)if RULES_RE.pattern=='^publisher:heliodor-detail$'else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
@@ -4038,7 +4071,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
