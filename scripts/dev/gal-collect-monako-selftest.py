@@ -28,3 +28,22 @@ for archive in(base/'out').glob('*.part-*'):
     assert hashlib.sha256(data).hexdigest()==part['sha256']
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS MONAKO exact publisher and nested games, bounded SHA evidence, save exclusion, unchanged source:',base)
+for game in ['Game A','Group/Game B']:
+ d=root/'[G]/MONAKO'/game
+ (d/'script.dat').write_bytes(b'NEKOPACKS'+bytes(250000))
+ (d/'image.dat').write_bytes(b'NEKOPACKS'+bytes(500000))
+before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+env.update(GAL_COLLECT_RULES='^publisher:monako-detail$',GAL_COLLECT_OUT=str(base/'detail'))
+r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
+assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
+for archive in(base/'detail').glob('*.part-*'):
+ with tarfile.open(archive)as t:
+  names=t.getnames();j=json.load(t.extractfile(next(n for n in names if n.endswith('__monako_native/index.json'))))
+  assert j['sourceReadOnly']
+  assert next(p for p in j['files']if p['source']=='script.dat')['kind']=='complete-script'
+  assert next(p for p in j['files']if p['source']=='image.dat')['bytes']==128*1024
+  for p in j['files']:
+   data=t.extractfile(next(n for n in names if n.endswith('/'+p['name']))).read()
+   assert hashlib.sha256(data).hexdigest()==p['sha256']
+assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+print('PASS MONAKO complete small script plus bounded media prefixes; original source unchanged')
