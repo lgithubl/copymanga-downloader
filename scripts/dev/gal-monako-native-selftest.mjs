@@ -84,5 +84,31 @@ for (const [game, scripts, replays] of [
   assert.ok(card)
   const reader = await h.getReaderContent(item.itemId, 'main', { sectionId: card.node })
   assert.ok(reader.scene.steps.length > 10)
+  const cases = JSON.parse(await readFile(base + '/media-cases.json')).find((c) => c.game === game)
+  for (const selected of cases.selected) {
+    const p = metadata.programs.find((p) => p.id === selected.id),
+      d = JSON.parse(await readFile(path.join(root, p.rel))),
+      scene = parse(JSON.stringify(d), ctx, { scene: selected.label }),
+      st = stateAt(scene, selected.step),
+      voice = scene.steps[selected.step].commands.find((c) => c.op === 'voice'),
+      commands = [
+        ...(st.bg ? [{ op: 'bg', ...st.bg }] : []),
+        ...st.overlays.map((s) => ({ op: 'overlay', ...s })),
+        ...(voice ? [voice] : []),
+        ...scene.steps[selected.step].commands.filter((c) => ['text', 'speaker'].includes(c.op)),
+      ]
+    assert.ok(voice, game + ' selected original sample must have voice')
+    browser.push({
+      name: game + '-' + selected.type,
+      source: root,
+      config: cfg,
+      originalScript: d.name,
+      originalStep: selected.step,
+      scene: JSON.parse(JSON.stringify({ ...scene, steps: [{ index: 0, commands }] }).replaceAll('arc/res/', '')),
+    })
+  }
   console.log('PASS real import/layout/catalog/full corpus', game, scripts, replays, words)
 }
+await mkdir(base + '/browser', { recursive: true })
+await writeFile(base + '/browser/fixtures.json', JSON.stringify(browser))
+console.log('Saved original-media browser fixtures:', browser.length)
