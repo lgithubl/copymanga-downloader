@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.16"
+VERSION="4.17"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:faultsa-detail$'
@@ -3823,6 +3823,7 @@ def fault_detail_files(items):
         ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'why':why,'sha256':hashlib.sha256(data).hexdigest()})
         return data
     image_samples=0;voice_samples=0
+    wanted={'bg25d.bmp','mise_n1.bmp','mi04a.bmp','mi04a_w1.bmp','fs_cgh03_01.bmp','fs_mio0001.ogg','ai00000a.ogg'}
     for e in items:
         if not e.rel.lower().endswith('.arc'):continue
         with open(e.path,'rb')as f:head=f.read(8)
@@ -3842,7 +3843,7 @@ def fault_detail_files(items):
         if key==b'inst':continue # installer-only contents: retain index, never copy setup payload
         if all(r['name'].lower().endswith(('.txt','.csv','.ani','.lib'))or r['name']=='鍵.bmp'for r in entries):
             part(e,0,e.size,'complete-native-scripts-and-tables');continue
-        picks=[]
+        picks=[r for r in entries if r['name'].lower()in wanted]
         for row in entries[:2]:part(e,row['offset'],min(row['size'],128),'resource-content-header')
         if image_samples<2 and e.rel.lower()in('bg.arc','ev1.arc','std.arc','system.arc'):
             choice=next((r for r in sorted(entries,key=lambda r:r['size'])if r['name'].lower().endswith('.bmp')and 4096<r['size']<=2*MB),None)
