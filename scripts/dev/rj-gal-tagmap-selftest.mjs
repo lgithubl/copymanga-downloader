@@ -80,7 +80,9 @@ async function seedCache(dir, ids) {
     else diffs.push({ title: c.title, old: a.itemTags, new: b.itemTags })
   }
   check('媒体条目：新旧两版产出完全一样（标签、itemPatch；含「媒体条目不看 origin 路径」）', same === cases.length, J(diffs))
-  check('媒体条目实际拿到的配置和改动前一样（新选项只在 byType.gal 下）', J(resolveScriptOptions({ defaultOptions: oldManifest.options, type: 'media' }).options) === J(resolveScriptOptions({ defaultOptions: newManifest.options, type: 'media' }).options))
+  check('媒体条目实际拿到的配置和改动前一样（新选项只在 byType.gal 下）', J(resolveScriptOptions({ defaultOptions: oldManifest.options, type: 'media' }).options) === J((({ newPageParse, ...rest }) => (newPageParse?.enabled === false ? rest : { newPageParse, ...rest }))(resolveScriptOptions({ defaultOptions: newManifest.options, type: 'media' }).options)))
+  // 1.2.1 新增的 newPageParse 默认关：媒体条目拿到的必须是 { enabled: false }
+  check('newPageParse 默认关闭（media / gal 都是）', ['media', 'gal'].every((type) => resolveScriptOptions({ defaultOptions: newManifest.options, type }).options.newPageParse?.enabled === false))
 }
 
 // ================= 服务端：Gal =================

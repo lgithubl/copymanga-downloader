@@ -143,6 +143,9 @@ function normalizeOptions(value = {}) {
     excludeTags: normalizedTagSet(value.excludeTags),
     // 下载 DLsite 封面替换 Gal 封面（默认关；只对 Gal）
     cover: { enabled: value.cover?.enabled === true },
+    // DLsite 2026 新版作品页解析（默认关）：打开后社团从 JSON-LD brand / c-productInfo__makerName / 新面包屑兜底读取，
+    // 表格字段兼容 <dt>/<dd>，并且「找到了但社团为空」的缓存视为过期重新抓取
+    newPageParse: { enabled: value.newPageParse?.enabled === true },
     // 从路径里找编号（只在标题 / 编号 / 章节文件名都没找到时用）：pathFields 是条目上的路径字段（点分隔），
     // pathStrategy = nearest（离作品最近的那一层目录，找到就停）/ all（整条路径里的都要）
     idSearch: {
@@ -181,7 +184,7 @@ export function productIdsFromPaths(item, idSearch = {}) {
 async function loadProductDetail(productId, options, cacheDir, depth = 0) {
   const logs = []
   const cachePath = cacheDir ? path.join(cacheDir, `${productId}.json`) : ''
-  const cached = cachePath ? await readCache(cachePath, options.cacheTtlHours) : null
+  const cached = cachePath ? await readCache(cachePath, options.cacheTtlHours, options) : null
   if (cached) return { ...cached, logs: [`${productId}: 使用缓存 ${cachePath}`] }
   const site = resolveSite(productId, options.site)
   const detail = {
@@ -224,7 +227,7 @@ async function loadProductDetail(productId, options, cacheDir, depth = 0) {
     try {
       logs.push(`${productId}: 请求 DLsite html ${site}`)
       const html = await fetchText(`https://www.dlsite.com/${site}/work/=/product_id/${encodeURIComponent(productId)}.html`, options)
-      mergeHtmlDetail(detail, html)
+      mergeHtmlDetail(detail, html, options.newPageParse.enabled)
       logs.push(`${productId}: html 获取成功 ${html.length} bytes`)
     } catch (error) {
       const message = String(error?.message || error)
@@ -325,20 +328,24 @@ function mergeAjaxDetail(detail, row) {
   detail.series = unique([...detail.series, ...valuesFrom(row.series), ...valuesFrom(row.series_name)])
 }
 
-function mergeHtmlDetail(detail, html) {
+function mergeHtmlDetail(detail, html, newPage = false) {
   if (!html) return
   detail.title ||= clean(matchText(html, /<h1[^>]*(?:id=["']work_name["'][^>]*)?[^>]*>([\s\S]*?)<\/h1>/i))
   detail.circle ||= clean(matchText(html, /<[^>]+class=["'][^"']*(?:maker_name|maker_name_inner)[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i))
   detail.circle ||= clean(matchText(html, /<li[^>]+class=["'][^"']*topicpath_item[^"']*["'][^>]*>\s*<a[^>]+\/circle\/profile\/=\/maker_id\/[^>]+>\s*<span>([\s\S]*?)<\/span>/i))
-  detail.workType ||= clean(labelValue(html, ['作品类型', 'Work type', 'Work Type']))
-  detail.age ||= clean(labelValue(html, ['年龄指定', '年齢指定', 'Age']))
-  detail.releaseDate ||= normalizeReleaseDate(labelValue(html, ['販売日', '発売日', 'Release date', 'Release Date', 'Sales date', 'Sales Date']))
+  // 2026 DLsite 新版页面（Vue）：社团名不再出现在 maker_name / topicpath_item 里（newPageParse.enabled 才用）
+  if (newPage) detail.circle ||= jsonLdBrandName(html)
+  if (newPage) detail.circle ||= clean(matchText(html, /<a[^>]+class=["'][^"']*c-productInfo__makerName[^"']*["'][^>]*>([\s\S]*?)<\/a>/i))
+  if (newPage) detail.circle ||= clean(matchText(html, /<a[^>]+href=["'][^"']*\/circle\/profile\/=\/maker_id\/[^"']*["'][^>]*class=["'][^"']*breadcrumb__label[^"']*["'][^>]*>([\s\S]*?)<\/a>/i))
+  detail.workType ||= clean(labelValue(html, ['作品类型', 'Work type', 'Work Type'], newPage))
+  detail.age ||= clean(labelValue(html, ['年龄指定', '年齢指定', 'Age'], newPage))
+  detail.releaseDate ||= normalizeReleaseDate(labelValue(html, ['販売日', '発売日', 'Release date', 'Release Date', 'Sales date', 'Sales Date'], newPage))
   detail.genres = unique([...detail.genres, ...anchorTexts(html, /\/(?:maniax|pro|books)\/fsr\/=\/genre\//i)])
   detail.creators = unique([...detail.creators, ...anchorTexts(html, /\/(?:maniax|pro|books)\/fsr\/=\/(?:creater|creator|author|scenario|illust)/i)])
   detail.voiceActors = unique([
     ...detail.voiceActors,
     ...anchorTexts(html, /\/(?:maniax|pro|books)\/fsr\/=\/(?:voice_actor|cv)/i),
-    ...splitLabelValues(labelValue(html, ['声優', '声优', 'CV', 'Voice Actor', 'Voice actor'])),
+    ...splitLabelValues(labelValue(html, ['声優', '声优', 'CV', 'Voice Actor', 'Voice actor'], newPage)),
   ])
   detail.series = unique([...detail.series, ...anchorTexts(html, /\/(?:maniax|pro|books)\/fsr\/=\/series/i)])
 
@@ -394,11 +401,13 @@ async function fetchBody(url, options, as) {
   throw lastError || new Error('request failed')
 }
 
-async function readCache(filePath, ttlHours) {
+async function readCache(filePath, ttlHours, options = {}) {
   if (ttlHours <= 0) return null
   try {
     const cached = JSON.parse(await readFile(filePath, 'utf8'))
     if (cached.cacheVersion !== CACHE_VERSION) return null
+    // DLsite 改版后旧解析拿不到社团，这类缓存视为过期以便重新抓取
+    if (options.newPageParse?.enabled && cached.status === 'found' && !cached.circle) return null
     const ageMs = Date.now() - Date.parse(cached.fetchedAt || cached.cachedAt || 0)
     if (ageMs <= ttlHours * 3600 * 1000) return cached
   } catch {
@@ -589,11 +598,29 @@ function anchorTexts(html, hrefPattern) {
   return result
 }
 
-function labelValue(html, labels) {
+function labelValue(html, labels, newPage = false) {
   for (const label of labels) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const value = matchText(html, new RegExp(`<tr[^>]*>[\\s\\S]*?<th[^>]*>[\\s\\S]*?${escaped}[\\s\\S]*?<\\/th>[\\s\\S]*?<td[^>]*>([\\s\\S]*?)<\\/td>[\\s\\S]*?<\\/tr>`, 'i'))
     if (value) return value
+  }
+  // 新版页面使用 <dt class="c-productInfo__key">…</dt><dd>…</dd>
+  if (newPage) for (const label of labels) {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const value = matchText(html, new RegExp(`<dt[^>]*>\\s*(?:<[^>]+>\\s*)*${escaped}\\s*(?:<\\/[^>]+>\\s*)*<\\/dt>\\s*<dd[^>]*>([\\s\\S]*?)<\\/dd>`, 'i'))
+    if (value) return value
+  }
+  return ''
+}
+
+function jsonLdBrandName(html) {
+  for (const match of String(html || '').matchAll(/"brand"\s*:\s*\{[^{}]*?"name"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+    try {
+      const name = clean(JSON.parse(`"${match[1]}"`))
+      if (name) return name
+    } catch {
+      // ignore malformed JSON-LD
+    }
   }
   return ''
 }
