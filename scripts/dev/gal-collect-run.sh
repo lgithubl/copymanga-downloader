@@ -114,10 +114,10 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.46"
+VERSION="4.47"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:erondo-detail$'
+ROUND_RULES='^publisher:erondo-media$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -4091,13 +4091,71 @@ def erondo_detail_files(items):
                 report['archives'].append({'source':e.rel,'format':'gar','entries':entries})
                 for entry in entries:
                     if entry['id']==1 and entry['valid']and entry['bytes']<=2*MB:keep(e,entry['offset'],entry['bytes'],'complete-gar-collection')
+    if RULES_RE.pattern=='^publisher:erondo-media$':
+        selected={'erondo01.sec5': [{'name': 'bg02a', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01_basic.iar', 'arc-index': 3}, 'resourceID': 3}, {'name': 'bg27a', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01_basic.iar', 'arc-index': 58}, 'resourceID': 58}, {'name': 'tm_eri_1a39', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01_basic.iar', 'arc-index': 1726}, 'resourceID': 1726}, {'name': 'tm_mai_5a47', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01_basic.iar', 'arc-index': 399}, 'resourceID': 399}, {'name': 'bgm23', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01_basic.war', 'arc-index': 23}, 'resourceID': 10780}, {'name': 'bgm02', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01_basic.war', 'arc-index': 2}, 'resourceID': 10759}, {'name': 'vo_eri_KM01_00s_0001', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01_voice.war', 'arc-index': 19663}, 'resourceID': 30590}, {'name': 'vo_eri_KM01_00s_0002', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01_voice.war', 'arc-index': 19664}, 'resourceID': 30591}, {'name': 'vo_eri_KM01_00s_0003', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01_voice.war', 'arc-index': 19665}, 'resourceID': 30592}, {'name': 'SE035', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01_basic.war', 'arc-index': 93}, 'resourceID': 10850}], 'erondo01fd.sec5': [{'name': 'bg14a', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01fd_basic.iar', 'arc-index': 11632}, 'resourceID': 11632}, {'name': 'bg27b', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01fd_basic.iar', 'arc-index': 11651}, 'resourceID': 11651}, {'name': 'tm_hib_9a02', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01fd_basic.iar', 'arc-index': 10808}, 'resourceID': 10808}, {'name': 'tl_hib_9a01', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01fd_basic.iar', 'arc-index': 10411}, 'resourceID': 10411}, {'name': 'bgm24', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01fd_basic.war', 'arc-index': 24}, 'resourceID': 17730}, {'name': 'vo_hib_h01_01_0001', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01fd_voice.war', 'arc-index': 12429}, 'resourceID': 30338}, {'name': 'vo_hib_h01_01_0002', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01fd_voice.war', 'arc-index': 12430}, 'resourceID': 30339}, {'name': 'vo_hib_h01_01_0003', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01fd_voice.war', 'arc-index': 12431}, 'resourceID': 30340}, {'name': 'SE_fd201', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo01fd_basic.war', 'arc-index': 162}, 'resourceID': 17868}, {'name': 'knl_sd07a', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo01fd_basic.iar', 'arc-index': 13100}, 'resourceID': 13100}], 'erondo02.sec5': [{'name': 'bg99a1', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 149683}, 'resourceID': 149683}, {'name': 'bg26a1', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 149668}, 'resourceID': 149668}, {'name': 'tl_nat_8d004', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 111322}, 'resourceID': 111322}, {'name': 'tx_nat_8d003', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 108754}, 'resourceID': 108754}, {'name': 'ev_nat12b03', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 150030}, 'resourceID': 150030}, {'name': 'ev_nat12a01', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 150024}, 'resourceID': 150024}, {'name': 'bgm13', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo02_basic.war', 'arc-index': 14}, 'resourceID': 157312}, {'name': 'bgm06', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo02_basic.war', 'arc-index': 7}, 'resourceID': 157305}, {'name': 'vo_nat_ne01_0001', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo02_voice.war', 'arc-index': 5097}, 'resourceID': 162526}, {'name': 'vo_nat_ne01_0002', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo02_voice.war', 'arc-index': 5098}, 'resourceID': 162527}, {'name': 'vo_nat_ne01_0003', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo02_voice.war', 'arc-index': 5099}, 'resourceID': 162528}, {'name': 'se750', 'type': 'audio', 'kind': 'file-war', 'props': {'path': 'erondo02_basic.war', 'arc-index': 103}, 'resourceID': 157401}, {'name': 'sdev_nat01a', 'type': 'image', 'kind': 'file-iar', 'props': {'path': 'erondo02_basic.iar', 'arc-index': 152064}, 'resourceID': 152064}]}
+        byname={e.rel:e for e in items};arcs={a['source']:a for a in report['archives']};seen=set()
+        def unpack_iar(data,size):
+            if size>64*MB:raise RuntimeError('IAR decode byte limit')
+            p=0;bits=1;out=bytearray()
+            def byte():
+                nonlocal p
+                if p>=len(data):raise RuntimeError('IAR compressed bounds')
+                v=data[p];p+=1;return v
+            def bit():
+                nonlocal bits
+                if bits==1:bits=byte()|(byte()<<8)|0x10000
+                v=bits&1;bits>>=1;return v
+            while len(out)<size:
+                if bit():out.append(byte());continue
+                if bit():
+                    tmp=bit()
+                    if bit():distance=1
+                    elif bit():distance=0x201
+                    else:
+                        tmp=(tmp<<1)|bit()
+                        if bit():distance=0x401
+                        else:
+                            tmp=(tmp<<1)|bit()
+                            if bit():distance=0x801
+                            else:distance=0x1001;tmp=(tmp<<1)|bit()
+                    distance+=(tmp<<8)|byte()
+                    if bit():count=3
+                    elif bit():count=4
+                    elif bit():count=5
+                    elif bit():count=6
+                    elif bit():count=7+bit()
+                    elif bit():count=17+byte()
+                    else:count=9+(bit()<<2)+(bit()<<1)+bit()
+                else:
+                    count=2
+                    if bit():distance=0x100+((bit()<<10)|(bit()<<9)|(bit()<<8)|byte())
+                    else:distance=1+byte()
+                if distance>len(out)or len(out)+count>size:raise RuntimeError('IAR backreference bounds')
+                for _ in range(count):out.append(out[-distance])
+            return bytes(out)
+        def sample(name,index,depth=0):
+            if(name,index)in seen:return
+            if depth>24 or len(seen)>64:raise RuntimeError('IAR dependency limit')
+            seen.add((name,index));a=arcs[name];entry=a['entries'][index];raw=keep(byname[name],entry['offset'],entry['bytes'],'media-entry');report['files'][-1].update(id=index,format=a['format'],version=a.get('version'),codec=entry.get('format'))
+            if a['format']!='iar':return
+            flags=struct.unpack_from('<H',raw)[0];unpacked,palette=struct.unpack_from('<II',raw,8);header=48 if a['version']==1 else 64 if a['version']<4 else 72;data=raw[header+palette:];data=unpack_iar(data,unpacked)if raw[3]else data[:unpacked]
+            if flags&0x800:sample(name,struct.unpack_from('<I',data)[0],depth+1)
+            elif flags&0x1000:
+                q=0
+                while q<len(data):
+                    cmd=data[q];q+=1
+                    if cmd==33:q+=4
+                    elif cmd in(0,32):sample(name,struct.unpack_from('<I',data,q)[0],depth+1);q+=4
+                    else:raise RuntimeError('IAR composite unknown opcode')
+        script='erondo02.sec5'if'erondo02.sec5'in byname else'erondo01fd.sec5'if'erondo01fd.sec5'in byname else'erondo01.sec5'
+        for row in selected[script]:sample(row['props']['path'],row['props']['arc-index'])
     report['sampleBytes']=used
     payload.append(('__erondo/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
 def collect_publisher_probe():
     import unicodedata
-    erondo=RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$')
+    erondo=RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$')
     heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')
     monako=RULES_RE.pattern in('^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$')
     casket=RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$')
@@ -4154,7 +4212,7 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=erondo_detail_files(items)if RULES_RE.pattern=='^publisher:erondo-detail$'else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=erondo_detail_files(items)if RULES_RE.pattern in('^publisher:erondo-detail$','^publisher:erondo-media$')else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
@@ -4172,7 +4230,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
