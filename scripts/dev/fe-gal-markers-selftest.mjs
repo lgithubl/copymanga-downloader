@@ -51,7 +51,7 @@ try {
     const home = await reader('')
     const dirNode = (await reader(home.node.items.find((i) => i.title === 'Rio1').node)).node
     const card = dirNode.items.find((i) => i.title === '001_00')
-    check('服务端：卡片含步1旁白与步3CG，无标记脚本没有标签', J(card.markers?.map((m) => [m.step, m.label])) === J([[1, '旁白'], [3, 'CG 开始']]) && dirNode.items.find((i) => i.title === '003_00')?.markers === undefined, J(dirNode.items.map((i) => [i.title, i.markers])))
+    check('服务端：显式旁白/CG标签优先，其余脚本使用通用剧情标签', J(card.markers?.map((m) => [m.step, m.label])) === J([[1, '旁白'], [3, 'CG 开始']]) && dirNode.items.find((i) => i.title === '003_00')?.markers?.[0]?.label === '剧情 25%', J(dirNode.items.map((i) => [i.title, i.markers])))
     if (!chromium) console.log('SKIP 没有 @playwright/test：跳过浏览器部分')
     else {
       const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH}:{}), args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -66,11 +66,12 @@ try {
         const count = () => page.$eval('.gal-count', (e) => e.textContent)
         const open = async () => { await page.goto(`${base}/#/media/gal/${itemId}/main?section=${encodeURIComponent(home.node.items.find((i) => i.title === 'Rio1').node)}`); await page.waitForSelector('.gal-card.is-script') }
         await open()
-        const marks = await page.$$eval('.gal-card-mark', (bs) => bs.map((b) => [b.textContent, b.dataset.step]))
-        check('列表：001_00 卡片含旁白与CG两个标签', J(marks) === J([['旁白', '1'], ['CG 开始', '3']]), J(marks))
+        const marks = await page.$$eval('.gal-card[data-title="001_00"] .gal-card-mark', (bs) => bs.map((b) => ({text:b.textContent,step:b.dataset.step,title:b.title,aria:b.getAttribute('aria-label'),icon:!!b.querySelector('svg'),width:b.getBoundingClientRect().width})))
+        check('列表：紧凑图标保留旁白/CG的完整悬停描述和跳转步号', marks.length===2 && marks[0].step==='1' && marks[0].title.startsWith('旁白 · ') && marks[1].step==='3' && marks[1].title.startsWith('CG 开始 · ') && marks.every(b=>b.icon && b.text==='' && b.aria===b.title && b.width<=32), J(marks))
+        const totalMarks = await page.locator('.gal-card-mark').count()
         await page.click('.gal-browse-more-btn')
         await page.locator('.gal-browse-markers-toggle').uncheck()
-        check('关闭开关仅隐藏卡片标签', await page.locator('.gal-card-mark:visible').count()===0 && await page.locator('.gal-card-mark').count()===2)
+        check('关闭开关仅隐藏卡片标签', await page.locator('.gal-card-mark:visible').count()===0 && await page.locator('.gal-card-mark').count()===totalMarks)
         await open(); if(!await page.locator('.gal-browse-markers-toggle').isVisible()) await page.click('.gal-browse-more-btn')
         check('当前G的标签显示偏好保留', !await page.locator('.gal-browse-markers-toggle').isChecked() && await page.locator('.gal-card-mark:visible').count()===0)
         await page.locator('.gal-browse-markers-toggle').check()
@@ -96,10 +97,12 @@ try {
         await page.waitForFunction(() => /\/ 6/.test(document.querySelector('.gal-count')?.textContent || ''))
         check('点普通卡片仍能进入播放器', /\/ 6/.test(await count()), await count())
         await open(); await page.locator('.gal-card[data-title="003_00"]').click(); await page.waitForSelector('.gal-player')
-        check('无标签脚本在首页禁用上，仍可直达末页', await page.locator('.gal-mark-prev').isDisabled() && await page.locator('.gal-mark-next').isEnabled())
+        check('通用剧情标签脚本在首页禁用上，仍可向下跳转', await page.locator('.gal-mark-prev').isDisabled() && await page.locator('.gal-mark-next').isEnabled())
         await page.click('.gal-mark-next'); await sleep(100)
+        if (await page.locator('.gal-mark-next').isEnabled()) { await page.click('.gal-mark-next'); await sleep(100) }
         check('末页禁用下，仍可回首页', await page.locator('.gal-mark-next').isDisabled() && await page.locator('.gal-mark-prev').isEnabled())
         await page.click('.gal-mark-prev'); await sleep(100)
+        if (await page.locator('.gal-mark-prev').isEnabled()) { await page.click('.gal-mark-prev'); await sleep(100) }
         check('回到首页禁用上', await page.locator('.gal-mark-prev').isDisabled())
         check('没有页面错误', errors.length === 0, J(errors))
       } finally { await browser.close() }

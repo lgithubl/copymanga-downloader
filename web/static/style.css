@@ -4389,9 +4389,12 @@ h2 {
 .gal-view-rule { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 6px; }
 .gal-view-rule-input { background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 6px; color: inherit; font-family: monospace; font-size: 12px; padding: 3px 6px; }
 .gal-view-rule-on { font-size: 12px; }
-.gal-card-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.gal-card-mark { background: color-mix(in srgb, var(--site-accent, #6b8cff) 14%, transparent); border: 1px solid color-mix(in srgb, var(--site-accent, #6b8cff) 45%, transparent); border-radius: 10px; color: inherit; cursor: pointer; font-size: 11px; line-height: 1.4; padding: 1px 8px; }
+.gal-card-marks { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.gal-card-mark { align-items: center; display: inline-flex; justify-content: center; gap: 3px; min-width: 28px; height: 24px; box-sizing: border-box; background: color-mix(in srgb, var(--site-accent, #6b8cff) 14%, transparent); border: 1px solid color-mix(in srgb, var(--site-accent, #6b8cff) 45%, transparent); border-radius: 6px; color: inherit; cursor: pointer; font-size: 10px; line-height: 1; padding: 3px 5px; }
+.gal-card-mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.gal-card-mark-number { font-variant-numeric: tabular-nums; }
 .gal-card-mark:hover { background: color-mix(in srgb, var(--site-accent, #6b8cff) 30%, transparent); }
+.gal-card-mark:focus-visible { outline: 2px solid var(--site-primary); outline-offset: 2px; }
 .gal-badge { background: var(--site-bar); border-radius: 10px; color: var(--site-secondary); font-size: 11px; padding: 1px 7px; }
 .gal-badge.done { background: var(--read-color); color: #1a7f37; }
 .gal-browse-pager { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }

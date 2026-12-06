@@ -17,6 +17,26 @@ const el = (tag, className = '', text = '') => {
   return node
 }
 
+// Keep card shortcuts compact; original labels remain in tooltips and accessible names.
+const markerIcons = [
+  [/语音|人声|配音|voice/i, 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0V5Zm-4 6v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8'],
+  [/音乐|BGM/i, 'M9 18V5l12-2v13M9 9l12-2M9 18c0 1.7-1.8 3-4 3s-3-1.3-3-3 1-3 3-3 4 1.3 4 3Zm12-2c0 1.7-1.8 3-4 3s-3-1.3-3-3 1-3 3-3 4 1.3 4 3Z'],
+  [/差分|表情/i, 'm12 3 10 6-10 6L2 9l10-6Zm-10 12 10 6 10-6M2 12l10 6 10-6'],
+  [/动态|动画|视频|movie|live2d/i, 'm8 5 11 7-11 7V5Z'],
+  [/CG|背景|图像|图片/i, 'M3 3h18v18H3V3Zm0 14 6-6 4 4 3-3 5 5M8 7h.01'],
+  [/剧情|台词|旁白|对话/i, 'M3 4h18v13H8l-5 4V4Zm4 5h10M7 13h6'],
+]
+const markerIcon = (label) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('focusable', 'false')
+  const shape = document.createElementNS(svg.namespaceURI, 'path')
+  shape.setAttribute('d', markerIcons.find(([match]) => match.test(label))?.[1] || 'M6 3h12v18l-6-4-6 4V3Z')
+  svg.append(shape)
+  return svg
+}
+
 // progress：{ [节点 id]: { ratio, completedAt } }，用来在列表里标「看到 x%」/「已看完」
 // 沉浸是整个页面的状态（和播放页共用同一套：页面层隐藏头部/顶栏），这里在底部固定条里放按钮：
 //   onToggleImmersive()  进入/退出沉浸（和全屏一起收在「更多」菜单里）      onLeave()  离开这个媒体（沉浸里页面头部藏起来了，所以这里也要有）
@@ -572,9 +592,14 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
       const marks = el('div', 'gal-card-marks')
       marks.hidden = !markerBox.checked
       for (const mark of item.markers.slice(0, 12)) {
-        const button = el('button', 'gal-card-mark', mark.label)
+        const label = String(mark.label || '中途开始')
+        const button = el('button', 'gal-card-mark')
         button.type = 'button'
-        button.title = `从第 ${mark.step + 1} 步开始（约 ${Math.round((mark.ratio || 0) * 100)}%）`
+        button.title = `${label} · 从第 ${mark.step + 1} 步开始（约 ${Math.round((mark.ratio || 0) * 100)}%）`
+        button.setAttribute('aria-label', button.title)
+        button.append(markerIcon(label))
+        const suffix = label.match(/(?:^|\s)(\d{1,3}%?)$/)?.[1]
+        if (suffix) button.append(el('span', 'gal-card-mark-number', suffix))
         button.dataset.step = String(mark.step)
         button.addEventListener('click', (event) => { event.stopPropagation(); onOpen(item.node, 'child', { at: mark.step, ...(mark.choices ? { choices: mark.choices } : {}) }) })
         marks.append(button)
