@@ -54,6 +54,8 @@ export function softpalImageInfo(b) {
     return {
       width: b.readUInt32LE(12),
       height: b.readUInt32LE(16),
+      cellWidth: b.readUInt32LE(20),
+      cellHeight: b.readUInt32LE(24),
       x: b.readInt32LE(4),
       y: b.readInt32LE(8),
       method: b.readUInt16LE(28),

@@ -10,14 +10,24 @@ import { ensureContainers } from '../../web/library/gal/containers.mjs'
 import { normalizeGalConfigWithWarnings } from '../../web/library/gal/config.mjs'
 import { galAdapter } from '../../web/library/gal/adapters/index.mjs'
 import { softpalProgram } from '../../web/library/gal/softpal-vm.mjs'
+import { stateAt } from '../../web/static/gal-engine.js'
 import { generateTags } from '../tag-scripts/gal-layout/main.js'
+const compat = process.env.GAL_SOFTPAL_COMPAT === '1'
 const fixture = path.resolve(process.env.GAL_SOFTPAL_FIXTURE || '.cache/amuse-20261206/followup/fixture'),
   work = await mkdtemp(path.join(os.tmpdir(), 'softpal-native-')),
   report = []
-for (const [game, replays] of [
-  ['g01', 20],
-  ['g02', 14],
-]) {
+for (const [game, replays] of compat
+  ? [
+      ['g01', 22],
+      ['g02', 12],
+      ['g03', 17],
+      ['g04', 18],
+    ]
+  : [
+      ['g01', 20],
+      ['g02', 14],
+    ]) {
+  if (process.env.GAL_SOFTPAL_GAME && process.env.GAL_SOFTPAL_GAME !== game) continue
   const root = path.join(fixture, game),
     h = createGalHandler({
       dataDir: path.join(work, game),
@@ -72,7 +82,7 @@ for (const [game, replays] of [
     })
   }
   assert.deepEqual(failures, [])
-  if (game === 'g02') {
+  if (!compat && game === 'g02') {
     const p = softpalProgram(
         ...['script.src', 'point.dat', 'file.dat', 'text.dat', 'mem.dat'].map((n) =>
           Buffer.from(ctx.native[n], 'base64'),
@@ -88,6 +98,39 @@ for (const [game, replays] of [
       'Every original Youkashi dialogue site is reachable in catalog scenes',
     )
     console.log('PASS 養花師 all 3597 native dialogue sites covered; REP.CSV has 14 replays')
+  }
+  if (compat && game === 'g01') {
+    const story = index.scripts.find((s) => s.data.entry === 0xe4e3c)
+    assert.ok(story)
+    const scene = adapter.parse(JSON.stringify(story.data), ctx),
+      at = scene.steps.findIndex((s) => s.commands.some((c) => c.op === 'choice')),
+      choice = scene.steps[at].commands.find((c) => c.op === 'choice'),
+      before = stateAt(scene, at)
+    assert.equal(choice.options.length, 2)
+    for (const [i, option] of choice.options.entries()) {
+      const picture = before.overlays.find((s) => s.slot === option.pictureSlot)
+      assert.ok(picture, 'clickable option has a rendered image')
+      assert.deepEqual(picture.crop, [0, 0, 576, 324], 'native button cell excludes hover/pressed frames')
+      assert.equal(picture.x + 640, [44, 660][i], 'native button position')
+      const branch = scene.steps.filter((s) =>
+        s.commands.some((c) => c.when?.some((w) => w.var === choice.var && w.value === i)),
+      )
+      assert.ok(branch.length > 0, 'both callbacks have reachable continuation')
+    }
+    assert.ok(!scene.stats.incomplete)
+    assert.equal(before.overlays.filter((s) => s.slot.startsWith('softpal:111')).length, 2)
+    console.log('PASS native picture buttons: correct cells/coordinates, both callback branches resume')
+  }
+  if (compat && game === 'g04') {
+    const first = ctx.special.find((s) => s.id === 'REP_LABEL00'),
+      native = adapter.parse(JSON.stringify(index.scripts.find((s) => s.data.entry === first.entry).data), ctx),
+      voiced = native.steps.findIndex((s) => s.commands.some((c) => c.op === 'voice')),
+      visible = stateAt(native, voiced).overlays
+    assert.ok(
+      visible.some((s) => s.src.includes('/ev/ev001a.pgd.png') && s.alpha > 0),
+      'composite helper must resolve actual CG, not only transparent EV_CELL',
+    )
+    console.log('PASS native byte substring / case-insensitive search resolves actual composite CG')
   }
   const home = await h.getReaderContent(item.itemId, 'main'),
     special = home.node.items.find((c) => c.title === '特殊场景')

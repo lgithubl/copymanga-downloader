@@ -9,6 +9,7 @@ import net from 'node:net'
 import { createGalHandler } from '../../web/library/types/gal.mjs'
 import { classicNativeIndex } from '../../web/library/gal/classic-native.mjs'
 import { generateTags } from '../tag-scripts/gal-layout/main.js'
+import { parse } from '../../web/library/gal/adapters/softpal-src.mjs'
 import { stateAt } from '../../web/static/gal-engine.js'
 const sharp = createRequire(new URL('../../web/package.json', import.meta.url))('sharp')
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '@playwright/test'),
@@ -19,10 +20,13 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH 
   cases = [],
   errors = [],
   missing = []
-for (const [game, replay] of [
-  ['g01', 'REP_LABEL00'],
-  ['g02', 'REP_LABEL01'],
-]) {
+for (const [game, replay] of process.env.GAL_SOFTPAL_COMPAT === '1'
+  ? ['g01', 'g02', 'g03', 'g04'].map((g) => [g, 'REP_LABEL00'])
+  : [
+      ['g01', 'REP_LABEL00'],
+      ['g02', 'REP_LABEL01'],
+    ]) {
+  if (process.env.GAL_SOFTPAL_GAME && process.env.GAL_SOFTPAL_GAME !== game) continue
   const root = path.join(fixture, game),
     h = createGalHandler({
       dataDir: path.join(work, game),
@@ -68,7 +72,7 @@ for (const [game, replay] of [
         .map((c) => c.src),
     ),
   ]
-  for (const src of wanted) {
+  const load = async (src) => {
     const native = index.map.get(src.toLowerCase())
     assert.ok(native)
     if (native.size) {
@@ -90,9 +94,52 @@ for (const [game, replay] of [
     else assert.equal(body.toString('ascii', 0, 4), 'OggS')
     assets.set(game + '/' + src, { body, contentType: resource.contentType })
   }
+  for (const src of wanted) await load(src)
   const voice = scene.steps[target].commands.find((c) => c.op === 'voice').src
   cases.push({ game, id: replay, scene, target, wanted, voice })
   console.log('PASS actual imported prefix and SHA-covered resource ranges', game, target, wanted)
+  if (process.env.GAL_SOFTPAL_COMPAT === '1' && game === 'g01') {
+    const story = index.scripts.find((s) => s.data.entry === 0xe4e3c),
+      native = parse(JSON.stringify(story.data), index.context),
+      at = native.steps.findIndex((s) => s.commands.some((c) => c.op === 'choice')),
+      choice = native.steps[at],
+      command = choice.commands.find((c) => c.op === 'choice'),
+      snapshot = stateAt(native, at - 1),
+      // A real native snapshot plus each branch through its first following dialogue.
+      // Do not request the hundreds of earlier/future assets outside this collection.
+      init = {
+        index: 0,
+        sourceLine: choice.sourceLine,
+        commands: snapshot.overlays.map((s) => ({ op: 'overlay', ...s })),
+      },
+      tails = command.options.map((option) => {
+        const steps = native.steps
+            .slice(at + 1)
+            .filter((s) =>
+              s.commands.some((c) => c.when?.some((w) => w.var === command.var && w.value === option.value)),
+            ),
+          end = steps.findIndex((s) => s.commands.some((c) => c.op === 'text'))
+        assert.ok(end >= 0)
+        return steps.slice(0, end + 1)
+      }),
+      selected = { ...native, steps: [init, choice, ...tails.flat()].map((s, index) => ({ ...s, index })) },
+      wanted = [...new Set(init.commands.map((c) => c.src))]
+    for (const src of wanted) await load(src)
+    for (const option of command.options)
+      cases.push({
+        game,
+        id: 'picture-choice-' + option.value,
+        scene: selected,
+        target: 1,
+        wanted,
+        choice: option.value,
+        expected: tails[option.value]
+          .at(-1)
+          .commands.find((c) => c.op === 'text')
+          .segments.map((s) => s.text || '')
+          .join(''),
+      })
+  }
 }
 const probe = net.createServer()
 await new Promise((r) => probe.listen(0, '127.0.0.1', r))
@@ -103,7 +150,7 @@ const base = 'http://127.0.0.1:' + port,
     env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: path.join(work, 'server') },
     stdio: 'ignore',
   })
-let browser
+let browser, page
 try {
   for (let n = 0; n < 100; n++) {
     try {
@@ -116,7 +163,7 @@ try {
     args: ['--autoplay-policy=no-user-gesture-required'],
     executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   })
-  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } })
+  page = await browser.newPage({ viewport: { width: 1280, height: 850 } })
   page.on('pageerror', (e) => errors.push(e.message))
   await page.route(
     (u) => u.pathname.startsWith('/softpal-resource/'),
@@ -151,7 +198,7 @@ try {
               ...c.scene,
               // The collection is partial: keep the real prefix/state but do
               // not preload future assets that were deliberately not collected.
-              steps: c.scene.steps.slice(0, c.target + 1),
+              steps: c.choice === undefined ? c.scene.steps.slice(0, c.target + 1) : c.scene.steps,
             },
           },
           startStep: c.target,
@@ -167,14 +214,38 @@ try {
     await page.waitForTimeout(300)
     const pixels = await page.evaluate(() => {
       let n = 0
+      const colors = new Set()
       for (const canvas of document.querySelectorAll('canvas.gal-overlay-under,canvas.gal-overlay')) {
         const d = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
-        for (let p = 3; p < d.length; p += 4) if (d[p] > 0) n++
+        for (let p = 3; p < d.length; p += 4)
+          if (d[p] > 0) {
+            n++
+            colors.add(((d[p - 3] >> 4) << 8) | ((d[p - 2] >> 4) << 4) | (d[p - 1] >> 4))
+          }
       }
-      return n
+      return { count: n, colors: colors.size }
     })
-    assert.ok(pixels > 10000, c.game + ' visible pixels inside viewport')
-    await page.screenshot({ path: path.join(work, c.game + '.png') })
+    assert.ok(pixels.count > 10000 && pixels.colors > 8, c.game + ' visible pixels inside viewport')
+    await page.screenshot({ path: path.join(work, c.game + '-' + c.id + '.png') })
+    if (c.choice !== undefined) {
+      const hit = page.locator('.gal-rpg-picture-choice[data-value="' + c.choice + '"]')
+      await hit.waitFor({ state: 'visible' })
+      const rect = await hit.boundingBox()
+      assert.ok(rect.width > 100 && rect.height > 50 && rect.height < 400, 'native cell hit area')
+      await hit.click()
+      await page.waitForFunction(() => document.querySelectorAll('.gal-rpg-picture-choice').length === 0)
+      // Ordinary reading mode advances native wait/text steps with Next.
+      for (
+        let i = 0;
+        i < 4 && !(await page.evaluate((expected) => document.body.textContent.includes(expected), c.expected));
+        i++
+      ) {
+        await page.locator('.gal-next-btn').click()
+        await page.waitForTimeout(600)
+      }
+      await page.waitForFunction((expected) => document.body.textContent.includes(expected), c.expected)
+      console.log('PASS native picture click -> original branch dialogue', c.choice)
+    }
     if (c.voice) {
       const duration = await page.evaluate(
         ({ c, base }) =>
@@ -218,6 +289,34 @@ try {
     ),
   )
   console.log('PASS actual native browser presentations; artifacts ' + work)
+} catch (error) {
+  if (page) {
+    await page.screenshot({ path: path.join(work, 'failure.png') }).catch(() => {})
+    await writeFile(
+      path.join(work, 'failure.json'),
+      JSON.stringify(
+        {
+          error: error.message,
+          errors,
+          missing,
+          dom: await page
+            .evaluate(() => ({
+              text: document.body.innerText,
+              canvases: [...document.querySelectorAll('canvas')].map((c) => ({
+                cls: c.className,
+                parts: c.dataset.parts,
+              })),
+              images: [...document.images].map((i) => ({ src: i.src, loaded: i.complete, width: i.naturalWidth })),
+            }))
+            .catch(() => null),
+        },
+        null,
+        2,
+      ),
+    )
+  }
+  console.error('Browser failure artifacts:', work)
+  throw error
 } finally {
   await browser?.close()
   server.kill('SIGTERM')

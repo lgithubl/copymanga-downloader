@@ -4,7 +4,9 @@ const ARITY = [0, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 0,
 export function softpalProgram(code, point, file, text, memory, encoding = 'shift_jis') {
   if (
     code.toString('ascii', 0, 4) !== 'Sv20' ||
-    point.toString('ascii', 0, 12) !== '$POINT_LIST_' ||
+    point.length < 16 ||
+    point.length % 4 ||
+    !/^[$_]POINT_LIST_$/.test(point.toString('ascii', 0, 12)) ||
     file.length < 16 ||
     text.length < 16 ||
     memory.length % 4
@@ -25,7 +27,7 @@ export function softpalProgram(code, point, file, text, memory, encoding = 'shif
     instructions = new Map(),
     points = words(point, 16)
       .reverse()
-      .map((n) => n + 12)
+      .map((n) => (n === -1 ? null : n + 12))
   if (file.length !== 16 + names.length * 32) throw Error('Softpal FILE layout unsupported')
   for (let at = 12; at < code.length; ) {
     const pc = at,
@@ -39,7 +41,9 @@ export function softpalProgram(code, point, file, text, memory, encoding = 'shif
     at += n * 4
     instructions.set(pc, { pc, op, args, next: at })
   }
-  for (const pc of points) if (!instructions.has(pc)) throw Error('Softpal POINT target outside code: ' + pc)
+  // -1 is an unused label slot, not address 11. Keep its number for all later references.
+  for (const pc of points)
+    if (pc !== null && !instructions.has(pc)) throw Error('Softpal POINT target outside code: ' + pc)
   return {
     instructions,
     points,
@@ -102,6 +106,7 @@ export function softpalRun(
     },
     jump = (id) => {
       const target = program.points[id - 1]
+      if (target === null) throw Error('Softpal unused point ' + id + ' @0x' + pc.toString(16))
       if (target === undefined) throw Error('Softpal point ' + id + ' @0x' + pc.toString(16))
       pc = target
     },

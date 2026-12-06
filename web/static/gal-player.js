@@ -2073,10 +2073,11 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           if(spec?.src&&spec.alpha!==0){
             const image=new Image();image.onload=()=>{
               if(choiceState?.command.id!==command.id)return
-              const stage=spec.stage||[816,624],w=image.naturalWidth*Math.abs(spec.scaleX??1),h=image.naturalHeight*Math.abs(spec.scaleY??1),hit=el('button','gal-rpg-picture-choice')
+              const stage=spec.stage||[816,624],w=(spec.crop?.[2]??image.naturalWidth)*Math.abs(spec.scaleX??1),h=(spec.crop?.[3]??image.naturalHeight)*Math.abs(spec.scaleY??1),hit=el('button','gal-rpg-picture-choice')
               hit.type='button';hit.title=segmentsText(option.segments);hit.setAttribute('aria-label',hit.title);hit.dataset.value=String(option.value)
               Object.assign(hit.style,{left:`${((spec.x||0)+stage[0]/2-w*(spec.anchor?.[0]||0))/stage[0]*100}%`,top:`${((spec.y||0)+stage[1]/2-h*(spec.anchor?.[1]||0))/stage[1]*100}%`,width:`${w/stage[0]*100}%`,height:`${h/stage[1]*100}%`})
               hit.addEventListener('click',event=>{event.stopPropagation();pickChoice(option.value)});world.append(hit);pictureChoiceHits.add(hit)
+              if(command.pictureOnly&&command.options.every(o=>o.pictureSlot)&&pictureChoiceHits.size===command.options.length)choiceBox.hidden=true
             };image.src=url(spec.src)
           }
         }

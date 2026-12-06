@@ -1,3 +1,4 @@
+import { kaijuCsv } from './kaiju-data.mjs'
 import { encodePng } from './bgi.mjs'
 import path from 'node:path'
 import {
@@ -12,7 +13,7 @@ import {
 import { softpalProgram } from './softpal-vm.mjs'
 import { omegaHeaders } from './omega-archives.mjs'
 import { parse as parseScene } from './adapters/softpal-src.mjs'
-export function softpalScenes(program) {
+export function softpalScenes(program, replayLabels = []) {
   const rows = [...program.instructions.values()],
     functions = [],
     checkpoints = []
@@ -28,7 +29,7 @@ export function softpalScenes(program) {
     if (r.op === 23 && r.args[0] === 0x12000d && rows[i - 1]?.op === 31) {
       const name = program.names[rows[i - 1].args[0]]
       if (/^REP_LABEL\d+$/.test(name || '')) {
-        const hit = { name, pc: r.pc, fn: current, previousCalls: rows.slice(0, i).filter((n) => n.op === 11) }
+        const hit = { name, pc: r.pc, fn: current, previousCalls: current.rows.slice(0, -1).filter((n) => n.op === 11) }
         checkpoints.push(hit)
         current?.checkpoints.push(hit)
       }
@@ -39,13 +40,21 @@ export function softpalScenes(program) {
     if (special.some((s) => s.id === hit.name)) continue
     // Older scripts set replay flags in the dispatcher AFTER calling the scene.
     // Newer scripts place the checkpoint at the end of the scene procedure itself.
-    const fn =
-      hit.fn?.checkpoints.length > 1
-        ? hit.previousCalls
-            .map((call) => functions.find((f) => f.entry === program.points[call.args[0] - 1]))
-            .findLast((f) => f?.texts >= 2)
-        : hit.fn
-    if (!fn) throw Error('Softpal replay body not resolved: ' + hit.name)
+    if (replayLabels.length && !replayLabels.includes(hit.name)) continue
+    const narrative = (f) => f?.texts >= 2
+    const fn = narrative(hit.fn)
+      ? hit.fn
+      : hit.previousCalls
+          .map((call) => functions.find((f) => f.entry === program.points[call.args[0] - 1]))
+          .findLast(narrative) ||
+        (hit.fn?.checkpoints.length === 1
+          ? hit.fn.rows
+              .filter((r) => r.pc > hit.pc && r.op === 11)
+              .map((call) => functions.find((f) => f.entry === program.points[call.args[0] - 1]))
+              .find(narrative)
+          : null)
+    // Bulk unlock/reset routines mention every label but are not playable scenes.
+    if (!fn) continue
     special.push({ id: hit.name, entry: fn.entry, title: hit.name, group: '回想' })
   }
   const title = (f) => {
@@ -67,6 +76,11 @@ export function softpalScenes(program) {
     const fn = functions.find((f) => f.entry === s.entry),
       label = title(fn)
     if (label) s.title = s.id + ' · ' + label
+  }
+  if (replayLabels.length) {
+    special.sort((a, b) => replayLabels.indexOf(a.id) - replayLabels.indexOf(b.id))
+    const missing = replayLabels.filter((name) => !special.some((s) => s.id === name))
+    if (missing.length) throw Error('Softpal replay body unresolved: ' + missing.join(', '))
   }
   return { special, scenes }
 }
@@ -119,7 +133,20 @@ export async function indexSoftpal({ root, cfg, names, scripts, media, add }) {
       ...['script.src', 'point.dat', 'file.dat', 'text.dat', 'mem.dat'].map((n) => native[n]),
       encoding,
     ),
-    catalog = softpalScenes(program),
+    catalog = softpalScenes(program, [
+      ...new Set(
+        Object.entries(sources)
+          .filter(([name]) => /^rep(?:_ex)?\.csv$/i.test(name))
+          .flatMap(([, src]) =>
+            kaijuCsv(
+              src
+                .split(/\r?\n/)
+                .filter((line) => !/^\s*\/\//.test(line))
+                .join('\n'),
+            ).flatMap((row) => row.filter((v) => /^REP_LABEL\d+$/.test(v))),
+          ),
+      ),
+    ]),
     profiles = (sources['archive.dat'] || '')
       .split(/\r?\n/)
       .filter(Boolean)

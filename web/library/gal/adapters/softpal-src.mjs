@@ -57,7 +57,8 @@ export function parse(text, ctx, meta = {}) {
     handles = new Map(),
     soundSlots = new Map(),
     actions = new Map(),
-    pendingAnimations = new Map()
+    pendingAnimations = new Map(),
+    buttonGroups = new Map()
   let serial = 0,
     profile = 0,
     line = 0,
@@ -66,7 +67,8 @@ export function parse(text, ctx, meta = {}) {
     messages = 0,
     lastDuration = 0,
     motionDuration = 0,
-    clock = 0
+    clock = 0,
+    buttonEvent = null
   const clean = (s) =>
       String(s || '')
         .replace(/<br\s*\/?\s*>/gi, '\n')
@@ -109,6 +111,7 @@ export function parse(text, ctx, meta = {}) {
         stage,
         fit: 'none',
         anchor: [0, 0],
+        ...(s.crop ? { crop: s.crop } : {}),
         x: x - stage[0] / 2,
         y: y - stage[1] / 2,
         z: s.z,
@@ -289,7 +292,7 @@ export function parse(text, ctx, meta = {}) {
     result = softpalRun(p, {
       entry: d.entry,
       maxCommands: o.maxCommands,
-      host: (id, vm, ins) => {
+      host: function host(id, vm, ins) {
         line = ins.pc
         const signature = signatures[id]
         if (!signature) {
@@ -583,6 +586,121 @@ export function parse(text, ctx, meta = {}) {
           }
           return 0
         }
+        // Script-defined picture choices use native button callbacks and set_point,
+        // rather than the standard select_* calls. Only accept callbacks that explicitly
+        // resume the parent script; ordinary save/settings buttons remain UI-only.
+        if (cat === 8) {
+          if (index === 0) {
+            buttonGroups.delete(a[0])
+            return 0
+          }
+          if (index === 3 && dynamic.has(a[2]) && find(resource(a[2]), ['pgd', 'png', 'jpg'])) {
+            const start = p.points[a[3] - 1]
+            let resume = false
+            if (Number.isInteger(start))
+              for (let at = start, n = 0; n < 500; n++) {
+                const r = p.instructions.get(at)
+                if (!r || r.op === 24) break
+                if (r.op === 23 && r.args[0] === 0x90017) resume = true
+                at = r.next
+              }
+            if (resume) {
+              let group = buttonGroups.get(a[0])
+              if (!group) {
+                group = new Map()
+                buttonGroups.set(a[0], group)
+              }
+              const slot = 100000 + a[0] * 1024 + a[1]
+              place(resource(a[2]), slot, 65535, 65535, 0, true)
+              const sprite = drawn.get(slot),
+                info = imageInfo(sprite?.src)
+              if (
+                sprite &&
+                info.cellWidth > 0 &&
+                info.cellWidth <= info.width &&
+                info.cellHeight > 0 &&
+                info.cellHeight <= info.height
+              )
+                mutate(slot, (s) => {
+                  s.crop = [0, 0, info.cellWidth, info.cellHeight]
+                })
+              group.set(a[1], { index: a[1], slot, callback: a[3], name: resource(a[2]) })
+            }
+            return 0
+          }
+          if (index === 6) {
+            const item = buttonGroups.get(a[0])?.get(a[1])
+            if (item)
+              mutate(item.slot, (s) => {
+                s.x = a[2]
+                s.y = a[3]
+              })
+            return 0
+          }
+          if (index === 1 || index === 8) {
+            const group = buttonGroups.get(a[0])
+            if (group)
+              for (const [k, item] of group)
+                if (index === 1 || a[1] === -1 || a[1] === k) {
+                  clear(item.slot)
+                  group.delete(k)
+                }
+            if (!group?.size) buttonGroups.delete(a[0])
+            return 0
+          }
+          if (buttonEvent && a[0] === buttonEvent.group && [17, 23, 25].includes(index)) return buttonEvent.index
+          return 0
+        }
+        if (id === 0x90017 && buttonEvent) {
+          buttonEvent.resume = a[0]
+          return 0
+        }
+        if (id === 0x70005 && !buttonEvent && buttonGroups.size) {
+          const [groupId, group] = [...buttonGroups].find(([, g]) => g.size) || []
+          if (group) {
+            const items = [...group.values()],
+              depth = choiceDepth++,
+              key = 'softpal:picture-choice:' + line + ':' + depth,
+              selected = Math.min(items.length - 1, Math.max(0, selections[depth] ?? 0))
+            b.emit({
+              op: 'choice',
+              id: key,
+              var: key,
+              pictureOnly: true,
+              options: items.map((item, i) => ({
+                value: i,
+                pictureSlot: 'softpal:' + item.slot,
+                segments: [{ text: '选项 ' + (i + 1) }],
+              })),
+            })
+            b.flush(line)
+            if (depth === meta._cutDepth) branchStart = b.steps.length
+            if (selections[depth] === undefined)
+              for (let i = 1; i < items.length; i++)
+                forks.push({ path: [...Array.from({ length: depth }, (_, n) => selections[n] ?? 0), i], depth })
+            conditions.push({ var: key, op: '==', value: selected })
+            b.setWhen(conditions)
+            const oldLine = line
+            buttonEvent = { group: groupId, index: items[selected].index, resume: 0 }
+            let eventResult
+            try {
+              eventResult = softpalRun(p, {
+                entry: p.points[items[selected].callback - 1],
+                maxCommands: 20000,
+                host,
+                initialState: { ...vm.state, stack: [], arguments: [], vars: [], temp: [], base: 0 },
+              })
+            } finally {
+              line = oldLine
+            }
+            const target = buttonEvent.resume
+            buttonEvent = null
+            if (!target) throw Error('Softpal picture choice callback did not resume parent')
+            for (const bank of ['memory', 'user', 'system']) vm.state[bank] = eventResult.state[bank]
+            vm.jump(target)
+            return 0
+          }
+        }
         if (cat === 7) {
           clock += Math.max(16, a[0] || 0)
           if (index === 8) return clock
@@ -602,15 +720,74 @@ export function parse(text, ctx, meta = {}) {
         }
         if (cat === 18) {
           switch (index) {
+            case 119: {
+              // Native destination/source/byte-offset/count; -1 means the entire suffix.
+              // Shift-JIS strings were already decoded strictly by softpalProgram.
+              const source = str(a[1]),
+                encoding = ctx.encoding || o.encoding,
+                boundaries = new Map([[0, 0]])
+              let bytes = 0,
+                units = 0
+              for (const ch of source) {
+                bytes += /utf-?8/i.test(encoding)
+                  ? new TextEncoder().encode(ch).length
+                  : /utf-?16/i.test(encoding)
+                    ? ch.length * 2
+                    : /^(?:shift[_-]?jis|sjis|cp932|windows-31j)$/i.test(encoding)
+                      ? ch.codePointAt(0) < 128 || /^[\uff61-\uff9f]$/.test(ch)
+                        ? 1
+                        : 2
+                      : (() => {
+                          throw Error('Softpal byte substring encoding unsupported: ' + encoding)
+                        })()
+                units += ch.length
+                boundaries.set(bytes, units)
+              }
+              const end = a[3] === -1 ? bytes : Math.min(bytes, a[2] + a[3])
+              if (a[2] < 0 || a[3] < -1 || !boundaries.has(a[2]) || !boundaries.has(end)) {
+                raw('byte-substring-invalid-boundary')
+                return 0
+              }
+              dynamic.set(a[0], source.slice(boundaries.get(a[2]), boundaries.get(end)))
+              return 1
+            }
+            case 9: {
+              let next = 2
+              const fmt = str(a[1])
+              let unsupported = false
+              const out = fmt.replace(/%%|%([0 ]?)(\d{0,3})([diuxXs])/g, (token, pad, width, kind) => {
+                if (token === '%%') return '%'
+                if (next >= a.length) {
+                  unsupported = true
+                  return ''
+                }
+                const value = a[next++]
+                let text =
+                  kind === 's'
+                    ? str(value)
+                    : kind === 'x' || kind === 'X'
+                      ? (value >>> 0).toString(16)
+                      : kind === 'u'
+                        ? String(value >>> 0)
+                        : String(value | 0)
+                if (kind === 'X') text = text.toUpperCase()
+                return text.padStart(Math.min(128, Number(width) || 0), pad === '0' ? '0' : ' ')
+              })
+              if (unsupported || out.length > 16384) throw Error('Softpal wsprint bounds')
+              dynamic.set(a[0], out)
+              return out.length
+            }
             case 3:
-              return +(str(a[0]) !== str(a[1]))
+              return o.profile === 'registered'
+                ? +str(a[0]).toLowerCase().includes(str(a[1]).toLowerCase())
+                : +(str(a[0]) !== str(a[1]))
             case 4:
               dynamic.set(a[0], str(a[0]) + str(a[1]))
               return 1
             case 6:
               return stringId('')
             case 7:
-              dynamic.set(a[0], str(a[1]).slice(0, a[2]))
+              dynamic.set(a[0], a[2] < 0 ? str(a[1]) : str(a[1]).slice(0, a[2]))
               return 1
             case 8:
               return +(

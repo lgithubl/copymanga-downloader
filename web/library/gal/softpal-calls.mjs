@@ -521,3 +521,11 @@ SOFTPAL_REGISTERED_CALLS[0x0d0021] = ['voice_native_state_33', 1]
 SOFTPAL_REGISTERED_CALLS[0x09003a] = ['system_host_state_58', 0]
 SOFTPAL_REGISTERED_CALLS[0x09003d] = ['system_host_state_61', 2]
 SOFTPAL_REGISTERED_CALLS[0x09003e] = ['system_host_state_62', 0]
+
+// Static native evidence: galonsen.exe 0x438c90 / kinbaku_s.exe 0x43c4e0
+// each decrement the VM stack pointer once; the operand is a savepoint slot (1000 = clear).
+SOFTPAL_REGISTERED_CALLS[0x0a000b] = ['savepoint', 1]
+
+// galonsen.exe 0x41f5b0 / kinbaku_s.exe 0x4209d0 lowercase both buffers, then
+// call strstr (0x45bc50 / 0x460e80) and return whether a substring was found.
+SOFTPAL_REGISTERED_CALLS[0x120003] = ['string_contains_ignore_case', 2]
