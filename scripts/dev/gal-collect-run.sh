@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.04"
+VERSION="4.05"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:amuse-probe$'
@@ -4249,7 +4249,9 @@ PYRC=${PIPESTATUS[0]}
 # 元数据包（games.tsv / manifest.tsv / info.json / 日志）
 scrub "$LOG"
 META="$OUT/gal-collect-$TS-$HOST_TAG-meta.tar.gz"
-tar -czf "$META" -C "$OUT" games.tsv manifest.tsv info.json run.log || { log "元数据打包失败"; exit 1; }
+META_FILES=(games.tsv manifest.tsv info.json run.log)
+[ ! -f "$OUT/publisher-directories.tsv" ] || META_FILES+=(publisher-directories.tsv)
+tar -czf "$META" -C "$OUT" "${META_FILES[@]}" || { log "元数据打包失败"; exit 1; }
 if upload_one "$META"; then [ "$DRYRUN" = 1 ] || archive_tmp "$META"; else echo "FAIL $META" >> "$OUT/.failed"; fi
 
 if [ -s "$OUT/.failed" ]; then
