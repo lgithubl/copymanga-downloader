@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.14"
+VERSION="4.15"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:faultsa-detail$'
@@ -3867,7 +3867,7 @@ def collect_publisher_probe():
     def publisher(name):
         normalized=re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',name).casefold())
         return normalized=='faultsa'if faultsa else normalized in ('faulta','faults') if fault else normalized==('amusecrafterotica'if amuse else'ωstar')
-    for base in (root,os.path.join(root,'[G]'),os.path.join(root,'Archive')):
+    for base in (root,os.path.join(root,'[G]'),os.path.join(root,'Archive'),*([os.path.join(root,'[G]','[]')]if faultsa else [])):
         if not os.path.isdir(base):continue
         if publisher(os.path.basename(base)):publishers.append(base)
         for name in os.listdir(base):
@@ -3876,6 +3876,11 @@ def collect_publisher_probe():
         visited+=1
         if visited>20000:raise RuntimeError('Publisher discovery directory limit')
         rel=os.path.relpath(d,root);depth=0 if rel=='.'else rel.count(os.sep)+1
+        if faultsa:
+            for child in ds:
+                candidate=os.path.join(d,child)
+                if publisher(child)and os.path.isdir(candidate):publishers.append(candidate)
+            if publishers:break
         if faultsa and 'fault'in os.path.basename(d).casefold():near.append(os.path.relpath(d,root))
         if publisher(os.path.basename(d)):
             publishers.append(d);ds[:]=[];continue

@@ -47,3 +47,10 @@ archives=list((base/'combined').glob('*.part-*'));assert len(archives)==1
 with tarfile.open(archives[0])as t:
  idx=next(n for n in t.getnames()if n.endswith('__fault/index.json'));report=json.load(t.extractfile(idx));assert len(report['archives'])==8
 print('PASS FaultSA collected as one root with both nested parts; no sibling standalone games included')
+(root/'Archive/FaultSA').rename(root/'AAAStore')
+(root/'[G]/[]/FaultSA').symlink_to(root/'AAAStore',target_is_directory=True)
+env.update(GAL_COLLECT_OUT=str(base/'alias'))
+r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root/'[G]/[]')],env=env,capture_output=True,text=True);assert r.returncode==0,(r.stdout+r.stderr)[-3000:]
+assert(base/'alias/games.tsv').read_text().count('\n')==2
+assert 'FaultSA'in(base/'alias/games.tsv').read_text()
+print('PASS exact FaultSA symlink discovered even when its differently named target was visited earlier')
