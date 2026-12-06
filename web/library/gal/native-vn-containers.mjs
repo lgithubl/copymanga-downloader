@@ -1,5 +1,12 @@
+import { ycgPng } from './yuris-graphics.mjs'
 import { indexBssImage } from './bishop-animation.mjs'
-import { yurisReplayRows, yurisForwarders, yurisImageDefinitions, nekoNativeCatalog } from './native-vn-catalogs.mjs'
+import {
+  yurisReplayRows,
+  yurisReplayRoles,
+  yurisForwarders,
+  yurisImageDefinitions,
+  nekoNativeCatalog,
+} from './native-vn-catalogs.mjs'
 import path from 'node:path'
 import { open, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { readNativeIndex, readNativeEntry, nativePath } from './native-vn-archives.mjs'
@@ -92,6 +99,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
   }
   const metadata = { format: cfg.format === 'ypf' ? 'yuris-catalog/1' : 'nekosdk-catalog/1', programs: [], replay: [] }
   let nekoCatalog = null
+  const replayPrograms = []
   if (tables) {
     metadata.initialVariables = tables.initialVariables
     const definitions = []
@@ -100,11 +108,17 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
         source = tables.names.find((n) => n.id === id)
       if (!source || !/\/(?:userdefine|userscript\/macro)\//i.test(source.name)) continue
       definitions.push(
-        decodeYurisScript(await readNativeEntry(file, e), tables.defs, { id, key, labels: tables.labels }),
+        decodeYurisScript(await readNativeEntry(file, e), tables.defs, {
+          id,
+          key,
+          name: source.name,
+          labels: tables.labels,
+        }),
       )
     }
+    replayPrograms.push(...definitions)
     metadata.forwarders = yurisForwarders(definitions, tables.labels)
-    metadata.replay = yurisReplayRows(definitions, tables.labels)
+    metadata.replay = yurisReplayRows(definitions, tables.labels, tables.initialVariables)
     Object.assign(metadata, yurisImageDefinitions(definitions))
   }
   for (const e of entries) {
@@ -151,6 +165,8 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
         d.stage = tables.stage
         d.labels = tables.labels.filter((l) => l.script === id)
         d.sourceId = id
+        // Keep narrative programs for role lookup; do not decode unused engine/UI programs.
+        replayPrograms.push({ id, commands: d.commands })
       } else d = decodeBsx(b, { name })
       if (cfg.format === 'ypf')
         metadata.programs.push({
@@ -176,6 +192,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
       if (/byte limit/.test(error.message)) throw error
     }
   }
+  if (tables) metadata.replay = yurisReplayRoles(metadata.replay, replayPrograms)
   if (metadata.programs.length || nekoCatalog) {
     const dest = path.join(outRoot, 'res', stem, 'native-catalog.json')
     await mkdir(path.dirname(dest), { recursive: true })
@@ -342,6 +359,7 @@ export async function readNativeVirtual(hit, depth = 0) {
     )
   }
   const b = await readNativeEntry(hit.file, hit.entry)
+  if (hit.nativeFormat === 'ypf' && b.subarray(0, 4).toString('ascii') === 'YCG\0') return ycgPng(b)
   if (/\.bsg$/i.test(name)) return bsgPng(b)
   if (hit.nativeFormat === 'nekopack' && /\.bmp$/i.test(name)) {
     const a = hit.alpha ? await readNativeEntry(hit.alpha.file, hit.alpha.entry) : null

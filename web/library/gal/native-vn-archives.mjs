@@ -1,4 +1,5 @@
 // Read-only native VN containers. No executables or network access.
+import { readNeko1Index, neko1Payload } from './nekopack1.mjs'
 import { open } from 'node:fs/promises'
 import { inflateSync } from 'node:zlib'
 const sjis = new TextDecoder('shift-jis'),
@@ -24,6 +25,7 @@ async function range(f, p, n) {
   return b
 }
 export async function readNativeIndex(file, format) {
+  if (format === 'nekopack1') return readNeko1Index(file)
   const f = await open(file, 'r')
   try {
     const { size } = await f.stat(),
@@ -59,14 +61,14 @@ export async function readNativeIndex(file, format) {
       const version = h.readUInt32LE(4),
         count = h.readUInt32LE(8),
         len = h.readUInt32LE(12)
-      if (version < 300 || version >= 500) throw Error(`YPF version ${version} not yet verified`)
+      if (version < 300 || version > 500) throw Error(`YPF version ${version} not yet verified`)
       if (len > MAX_INDEX || len > size || count > 500000) throw Error('Bad YPF index')
       const b = await range(f, 0, Math.min(size, len + 32))
       const swap = Array.from({ length: 256 }, (_, i) => i)
       const swaps = [
-        [3, 72],
-        [17, 25],
-        [46, 50],
+        version === 500 ? [3, 10] : [3, 72],
+        version === 500 ? [17, 24] : [17, 25],
+        version === 500 ? [20, 46] : [46, 50],
         [6, 53],
         [9, 11],
         [12, 16],
@@ -87,16 +89,29 @@ export async function readNativeIndex(file, format) {
         p += 5
         const width = version >= 0x1d9 ? 22 : 18
         if (p + n + width > b.length) throw Error('Truncated YPF entry')
-        if (nameKey === null) nameKey = n >= 4 ? b[p + n - 4] ^ 46 : 255
+        const type = b[p + n],
+          expectedExt =
+            version === 500
+              ? ['ybn', 'bmp', 'png', 'jpg', 'gif', 'wav', 'ogg', 'psd', 'ycg', 'psb', 'webp'][type]
+              : null
+        if (version === 500 && !expectedExt) throw Error('YPF 500 unknown resource type: ' + type)
+        if (nameKey === null) {
+          const suffix = expectedExt ? expectedExt.length + 1 : 4
+          nameKey = n >= suffix ? b[p + n - suffix] ^ 46 : 255
+        }
         const name = sjis.decode(Uint8Array.from(b.subarray(p, p + n), (x) => x ^ nameKey))
+        if (expectedExt && !name.toLowerCase().endsWith('.' + expectedExt) && !(type === 8 && /\.png$/i.test(name)))
+          throw Error('YPF 500 name/type validation failed: ' + name + ' (' + expectedExt + ')')
         p += n
         const packed = b[p + 1],
           unpacked = b.readUInt32LE(p + 2),
           sz = b.readUInt32LE(p + 6),
           off = b.readUInt32LE(p + 10)
         p += width
+        if (version === 500 && (packed > 1 || off < len)) throw Error('YPF 500 descriptor validation failed')
         add(name, off, sz, { compression: packed ? 'zlib' : 'none', unpacked })
       }
+      if (version === 500 && p !== len) throw Error('YPF 500 index end mismatch')
     } else if (format === 'bsa') {
       if (h.toString('ascii', 0, 6) !== 'BSArc\0' || h.readUInt16LE(8) !== 3) throw Error('Only BSArc v3 supported')
       const count = h.readUInt16LE(10),
@@ -127,6 +142,7 @@ export async function readNativeIndex(file, format) {
   }
 }
 export function decodeNativePayload(b, entry) {
+  if (entry.compression === 'neko1') return neko1Payload(b)
   if (entry.compression === 'neko') {
     const raw = Buffer.from(b)
     let key = (raw.length / 8 + 0x22) | 0

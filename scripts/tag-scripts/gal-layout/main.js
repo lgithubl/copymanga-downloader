@@ -102,7 +102,8 @@ export const ADAPTER_RULES = {
   "imageExts": [
     "png",
     "jpg",
-    "bmp"
+    "bmp",
+    "webp"
   ],
   "audioExts": [
     "ogg",

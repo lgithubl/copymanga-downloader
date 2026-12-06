@@ -10,7 +10,7 @@ export const DEFAULT_OPTIONS = {
   maxInstructions: 200000,
   maxWait: 5,
   runtime: 'eris',
-  imageExts: ['png', 'jpg', 'bmp'],
+  imageExts: ['png', 'jpg', 'bmp', 'webp'],
   audioExts: ['ogg', 'wav'],
   aliases: {},
   initialVariables: {},
@@ -71,13 +71,18 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
           script: p.rel + '::' + r.label,
           ...(thumb ? { thumb } : {}),
         }
-      if (Number.isInteger(r.id)) {
-        if (!groups.has(r.id)) {
-          const group = { id: 'role:' + r.id, title: '角色 ' + r.id, children: [] }
-          groups.set(r.id, group)
+      if (r.role || Number.isInteger(r.id)) {
+        const roleId = r.role || r.id
+        if (!groups.has(roleId)) {
+          const group = {
+            id: 'role:' + roleId,
+            title: r.roleName || (metadata.replay.some((row) => row.role) ? '其他场景' : '角色 ' + r.id),
+            children: [],
+          }
+          groups.set(roleId, group)
           special.push(group)
         }
-        groups.get(r.id).children.push(entry)
+        groups.get(roleId).children.push(entry)
       } else special.push(entry)
     }
   }
@@ -532,12 +537,18 @@ export function parse(text, ctx = {}, meta = {}) {
         const keep = new Set([v(1), v(2), v(3), v(4)].filter((x) => typeof x === 'string' && x))
         for (const slot of state.keys()) if (!keep.has(slot)) removeLayer(slot)
         if (primaryBackground && !keep.has('BG')) removeLayer('BG')
-      } else if (o.runtime === 'eris' && /^es\.SP\.(XY|XZ|YZ|BXY)\.SET$/.test(label)) {
+      } else if (o.runtime === 'eris' && /^es\.SP\.(XY|XZ|YZ|XYZ|BXY)\.SET$/.test(label)) {
         const kind = label.split('.')[2],
-          keys = { XY: ['x', 'y'], XZ: ['x', 'depth'], YZ: ['y', 'depth'], BXY: ['scaleX', 'scaleY'] }[kind],
+          keys = {
+            XY: ['x', 'y'],
+            XZ: ['x', 'depth'],
+            XYZ: ['x', 'y', 'depth'],
+            YZ: ['y', 'depth'],
+            BXY: ['scaleX', 'scaleY'],
+          }[kind],
           convert = (n) => (kind === 'BXY' ? n / 100 : n)
-        for (let i = 0; i < 2; i++) {
-          const value = v(i + 3),
+        for (let i = 0; i < keys.length; i++) {
+          const value = v(i + keys.length + 1),
             from = v(i + 1)
           if (!Number.isFinite(value)) {
             raw(c, 'dynamic-layer-property')
@@ -546,8 +557,8 @@ export function parse(text, ctx = {}, meta = {}) {
           properties[keys[i]] = convert(value)
           propertyMotions[keys[i]] = {
             from: Number.isFinite(from) && from !== -999999999996 ? convert(from) : undefined,
-            seconds: Math.min(120, Math.max(0, Number(v(5)) || 0) / 1000),
-            ease: Number(v(6)) || 0,
+            seconds: Math.min(120, Math.max(0, Number(v(keys.length * 2 + 1)) || 0) / 1000),
+            ease: Number(v(keys.length * 2 + 2)) || 0,
           }
         }
       } else if (o.runtime === 'eris' && /^es\.SP\.(X|Y|A|Z|BX|BY)\.SET$/.test(label)) {

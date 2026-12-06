@@ -3,17 +3,31 @@ import { readdir } from 'node:fs/promises'
 import { readNativeIndex, readNativeEntry } from './native-vn-archives.mjs'
 import { decodeNekoScript } from './nekosdk.mjs'
 import { decodeYurisScript, yurisExpr } from './yuris.mjs'
-export function yurisReplayRows(programs, labels) {
+export function yurisReplayRows(programs, labels, initialVariables = {}) {
   const replay = new Map()
   let thumb = '',
     label = ''
-  for (const d of programs)
+  for (const d of programs) {
+    const variables = { ...initialVariables }
     for (const c of d.commands) {
+      if (['LET', 'INT', 'STR', 'FLT'].includes(c.name) && c.args.length % 2 === 0) {
+        for (let i = 0; i < c.args.length; i += 2) {
+          try {
+            const key = yurisExpr(c.args[i].hex, variables, { reference: true }),
+              value = yurisExpr(c.args[i + 1].hex, variables),
+              op = c.args[i].assign || 0
+            if (key && op === 0) variables[key] = value
+            else if (key && op === 1 && key in variables) variables[key] += value
+            else if (key && op === 2 && key in variables) variables[key] -= value
+          } catch {}
+        }
+        continue
+      }
       if (c.name !== 'GOSUB') continue
       const args = {}
       for (const a of c.args)
         try {
-          args[a.name] = yurisExpr(a.hex)
+          args[a.name] = yurisExpr(a.hex, variables)
         } catch {}
       switch (args['#']) {
         case 'es.RPMODE.THUMB.SET':
@@ -36,7 +50,56 @@ export function yurisReplayRows(programs, labels) {
         }
       }
     }
+  }
   return [...replay.values()]
+}
+// Associate native replay labels with explicitly declared voice prefixes.
+// The displayed name comes from the first corresponding voiced WORD in that
+// replay, not from game IDs, folder names, or registration order.
+export function yurisReplayRoles(replay, programs) {
+  const prefixes = new Set(),
+    sjis = new TextDecoder('shift-jis')
+  for (const d of programs)
+    for (const c of d.commands) {
+      if (c.name !== 'GOSUB') continue
+      try {
+        if (yurisExpr(c.args.find((a) => a.name === '#').hex) === 'es.VO.PATH.STR.SET') {
+          const prefix = yurisExpr(c.args.find((a) => a.name === 'PSTR').hex)
+          if (typeof prefix === 'string' && /^[A-Z0-9]+_$/i.test(prefix)) prefixes.add(prefix)
+        }
+      } catch {}
+    }
+  for (const r of replay) {
+    const prefix = [...prefixes]
+      .filter((p) => r.label.toLowerCase().startsWith(p.toLowerCase()))
+      .sort((a, b) => b.length - a.length)[0]
+    if (!prefix) continue
+    const d = programs.find((p) => p.id === r.target.script)
+    if (!d) continue
+    let voiced = false
+    for (const c of d.commands.slice(r.target.pc, r.target.pc + 800)) {
+      if (c.name === 'GOSUB') {
+        const a = {}
+        for (const p of c.args)
+          try {
+            a[p.name] = yurisExpr(p.hex)
+          } catch {}
+        if (a['#'] === 'es.SND' && a.PINT >= 20 && a.PINT < 30)
+          voiced = String(a.PSTR2).toLowerCase().startsWith(prefix.toLowerCase())
+      } else if (c.name === 'WORD' && voiced) {
+        const text = c.args.map((a) => sjis.decode(Buffer.from(a.hex, 'hex'))).join(''),
+          name = /^【([^】]+)】/.exec(text)?.[1]
+        r.role = prefix
+        r.roleName = name || prefix.replace(/_$/, '')
+        break
+      }
+    }
+    if (!r.role) {
+      r.role = prefix
+      r.roleName = prefix.replace(/_$/, '')
+    }
+  }
+  return replay
 }
 // Only straight-line forwarding macros are safe to collapse. Complex game
 // functions retain their unsupported-call diagnostics instead of being guessed.
