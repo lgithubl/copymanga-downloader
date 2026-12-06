@@ -1,3 +1,4 @@
+import {catsystem2CstAdapter} from './catsystem2-cst.mjs'
 import {sas5Sec5Adapter} from './sas5-sec5.mjs'
 import {nekopackTextAdapter} from './nekopack-text.mjs'
 import {cielTxtAdapter} from './ciel-txt.mjs'
@@ -90,6 +91,7 @@ registerGalAdapter(edoIkunyuAdapter)
 registerGalAdapter(ageSys4Adapter)
 registerGalAdapter(noncolorScriptAdapter)
 registerGalAdapter(kagKsAdapter)
+registerGalAdapter(catsystem2CstAdapter)
 registerGalAdapter(catsystemCstxAdapter)
 registerGalAdapter(exhibitRldAdapter)
 registerGalAdapter(systemcActAdapter)

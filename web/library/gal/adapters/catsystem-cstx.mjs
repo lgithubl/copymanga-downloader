@@ -75,8 +75,8 @@ export function parse(text, ctx, meta = {}) {
       stats.raw[cmd] = (stats.raw[cmd] || 0) + 1
       emit({
         op: 'raw',
-        cmd: 'catsystem:' + cmd,
-        args: { script: d.source, offset: at.offset, step: steps.length, detail },
+        cmd: (ctx.native ? 'catsystem2:' : 'catsystem:') + cmd,
+        args: { script: at.source || d.source, offset: at.offset, step: steps.length, detail },
       })
     },
     clear = (map, slot, op) => {
@@ -89,6 +89,7 @@ export function parse(text, ctx, meta = {}) {
       }
     }
   const expr = (s, current = 0) => {
+    if (ctx.native && /#\d+/.test(String(s))) { raw('uninitialized-register', String(s)); return current }
     try {
       return Number(
         utageExpression(
@@ -144,9 +145,10 @@ export function parse(text, ctx, meta = {}) {
       ...(p.color ? { color: p.color } : {}),
       stage,
       fit: 'none',
+      ...(ctx.native ? { anchor: [0, 0], rect: [0, 0, ...stage] } : {}),
       under: p.z < 10000,
-      x: p.x - stage[0] / 2 + (p.ix || 0) * p.sx,
-      y: p.y - stage[1] / 2 + (p.iy || 0) * p.sy,
+      x: p.x - stage[0] / (ctx.native ? 1 : 2) + (p.ix || 0) * p.sx,
+      y: p.y - stage[1] / (ctx.native ? 1 : 2) + (p.iy || 0) * p.sy,
       scaleX: p.sx,
       scaleY: p.sy,
       rotation: p.rot,
@@ -169,7 +171,7 @@ export function parse(text, ctx, meta = {}) {
       raw('profile-pattern', m.profile + ',' + m.pattern)
       return
     }
-    const diff = ctx.profiles[mot[3]],
+    const diff = ctx.profiles[ctx.native ? mot[3].toLowerCase() : mot[3]],
       inc = ctx.profiles[diff?.include?.[0]?.toLowerCase()],
       variables = {}
     for (const section of [inc, diff]) {
@@ -242,7 +244,10 @@ export function parse(text, ctx, meta = {}) {
     } else if (action === 'fade') obj.alpha = expr(p.at(-1)) / 255
     else if (/^(?:m2)?(?:a?move[123]?|[axy]?scale)$/.test(action)) {
       if (action.includes('scale')) obj.sx = obj.sy = expr(p.at(-1), old.sx)
-      else {
+      else if (ctx.native) {
+        obj.x = p.length > 1 ? expr(p[1], old.x) : old.x
+        obj.y = p.length > 2 ? expr(p[2], old.y) : old.y
+      } else {
         obj.x = expr(p.at(-2), old.x)
         obj.y = expr(p.at(-1), old.y)
       }
@@ -278,6 +283,7 @@ export function parse(text, ctx, meta = {}) {
     'm2rot',
     'blur',
   ])
+  if (ctx.native) for (const name of ['quake', 'arc', 'attr_def', 'm2att', 'm2dyna', 'setatt']) property.add(name)
   if (meta.scene) {
     const label = labels.get(String(meta.scene).toLowerCase())
     if (label === undefined) throw Error('CatSystem entry label absent: ' + meta.scene)
@@ -286,6 +292,14 @@ export function parse(text, ctx, meta = {}) {
   let block = []
   while (pc < rows.length && !ended && executed++ < ctx.options.maxCommands) {
     at = rows[pc++]
+    // Native CatScene records are explicitly typed; never infer speaker/body from punctuation.
+    if (ctx.native && at.type !== undefined && at.type !== 48) {
+      if (at.type === 2) flush()
+      else if (at.type === 33) speaker = at.text
+      else if (at.type === 32) paragraph.push(at.text.replace(/\\n/g, '\n').replace(/\[([^\]/]+)\/[^\]]+\]/g, '$1').replace(/\\@/g, ''))
+      else raw('record-type', String(at.type))
+      continue
+    }
     let source = at.text,
       s = source.replace(/\/\/.*$/, '').trim()
     if (!s) continue
@@ -362,8 +376,14 @@ export function parse(text, ctx, meta = {}) {
       }
       continue
     }
+    if (ctx.native && op === 'movie') {
+      if (!p.length || ['stop', 'end', 'off'].includes(p[0])) emit({ op: 'movieOff' })
+      else { const src = resolve(p[0], ['.mpg', '.wmv', '.avi', '.mp4']); if (src) emit({ op: 'movie', src, loop: false, stage }) }
+      continue
+    }
     if (op === 'pcm' || op === 'voice') {
-      if (!p.length || ['0', 'stop', 'off'].includes(p[0])) {
+      if (ctx.native && /^\d+$/.test(p[0]) && p.length > 1) p.shift()
+      if (!p.length || ['0', 'stop', 'off'].includes(p[0]) || (ctx.native && p[0] === 'end')) {
         pendingVoice = ''
         emit({ op: 'voiceStop' })
       } else pendingVoice = resolve(p[0], ['.ogg', '.wav'])
@@ -372,13 +392,13 @@ export function parse(text, ctx, meta = {}) {
     if (op === 'bgm' || /^se\d*$/.test(op)) {
       if (/^(?:\d+|\[[\d,]+\])$/.test(p[0])) p.shift()
       if (!p.length) {
-        emit({ op: op === 'bgm' ? 'bgm' : 'se', src: '' })
+        emit(ctx.native && op !== 'bgm' ? { op: 'seStop' } : { op: op === 'bgm' ? 'bgm' : 'se', src: '' })
         continue
       }
       if (!['vol', 'fade', 'stop', 'end', 'loop', 'pause', 'resume'].includes(p[0])) {
         const src = resolve(p[0], ['.ogg', '.wav'])
         if (src) emit({ op: op === 'bgm' ? 'bgm' : 'se', src })
-      } else if (['stop', 'end'].includes(p[0])) emit({ op: op === 'bgm' ? 'bgm' : 'se', src: '' })
+      } else if (['stop', 'end'].includes(p[0])) emit(ctx.native && op !== 'bgm' ? { op: 'seStop' } : { op: op === 'bgm' ? 'bgm' : 'se', src: '' })
       continue
     }
     if (['bg', 'cg', 'fg', 'eg', 'pl', 'mpl'].includes(op)) {
@@ -427,7 +447,25 @@ export function parse(text, ctx, meta = {}) {
         continue
       }
       g.kind = op
-      g.cg = /^(?:ev|h(?!ome))/i.test(name)
+      g.cg = /^(?:ev|h(?!ome))/i.test(name) || (ctx.native && /^e_/i.test(name))
+      if (ctx.native && /^\$[\da-f]{8}$/i.test(name)) {
+        g.color = '#' + name.slice(3)
+        g.src = ''
+        g.alpha = parseInt(name.slice(1, 3), 16) / 255
+        draw(g)
+        continue
+      }
+      if (ctx.native) {
+        if (p.length >= 2 && p.slice(0, 2).every(v => /^[-+@\d().*/%]+$/.test(v))) { g.ix = expr(p[0], g.ix || 0); g.iy = expr(p[1], g.iy || 0) }
+        delete g.color
+        const recipe = name.toLowerCase().split(',').map((v, i) => v === '@' ? g.recipe?.[i] || '0' : v || '0')
+        if (recipe.length > 1 && recipe.slice(1).every(v => v === '0')) { g.src = ''; g.recipe = recipe; draw(g); continue }
+        g.src = ctx.imageRecipe(recipe)
+        g.recipe = recipe
+        if (!g.src) { stats.unresolved[name] = (stats.unresolved[name] || 0) + 1; raw('resource', name) }
+        draw(g)
+        continue
+      }
       const parts = name.toLowerCase().split(',')
       if (parts.length > 1) {
         g.recipe = parts.slice(1).map((v, i) => (v === '@' ? g.recipe?.[i] || '0' : v))
@@ -454,10 +492,11 @@ export function parse(text, ctx, meta = {}) {
         continue
       }
       if (property.has(p[0])) {
+        if (!obj && ctx.native) { obj = defaults(id, 'mpl'); obj.x = ctx.modelDefaults?.[id]?.[0] || 0; obj.y = ctx.modelDefaults?.[id]?.[1] || 0; models.set(id, obj) }
         if (obj) modify(obj, p.shift(), p, true)
         continue
       }
-      const args = p.join('').split(',')
+      const args = (ctx.native ? p[0] : p.join('')).split(',')
       if (args.length < 2 || !ctx.profileFiles[args[0].toLowerCase()]) {
         raw('mpl:' + p[0], s)
         continue
@@ -471,6 +510,7 @@ export function parse(text, ctx, meta = {}) {
         pattern: args[1],
         expressions: args.slice(2),
       }
+      if (ctx.native) { if (p.length > 1) obj.x = expr(p[1], obj.x); if (p.length > 2) obj.y = expr(p[2], obj.y) }
       models.set(id, obj)
       model(obj)
       continue

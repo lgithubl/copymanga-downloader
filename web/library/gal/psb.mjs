@@ -37,13 +37,14 @@ export function decryptPsbHeader(buf, seed) {
 }
 
 export class Psb {
-  constructor(buf, { seed = null } = {}) {
+  constructor(buf, { seed = null, maxDepth = MAX_DEPTH } = {}) {
     if (buf.length < 44 || buf.toString('latin1', 0, 4) !== 'PSB\0') throw new Error('不是 PSB')
     if (buf.readUInt16LE(6) !== 0) {
       if (seed === null) throw new Error('这个 PSB 的头是加密的：要传 options.seed（E-mote 的密钥种子，见 EMOTE_SEED_YUGAMASE）')
       buf = decryptPsbHeader(buf, seed)
     }
     this.d = buf
+    this.maxDepth = Math.max(1, Math.min(128, Number(maxDepth) || MAX_DEPTH))
     this.version = buf.readUInt16LE(4)
     this.encrypt = buf.readUInt16LE(6)
     this.oNames = buf.readUInt32LE(12)
@@ -103,7 +104,7 @@ export class Psb {
 
   // → [值, 下一个位置]
   value(pos, depth = 0) {
-    if (depth > MAX_DEPTH) throw new Error('PSB 嵌套太深')
+    if (depth > this.maxDepth) throw new Error('PSB 嵌套太深')
     const d = this.d
     const t = d[pos]
     pos += 1

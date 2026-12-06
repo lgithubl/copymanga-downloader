@@ -58,7 +58,7 @@ export function createEmoteLayer({ parent, url, onChange = () => {} }) {
   const place = (entry) => {
     const { player, spec } = entry
     if (spec.native) {
-      const n = spec.native, stage = n.stage || [DESIGN_W, DESIGN_H], k = DESIGN_W / stage[0], scale = Number(n.scale) || 1
+      const n = spec.native, stage = n.stage || [DESIGN_W, DESIGN_H], k = Math.min(DESIGN_W / stage[0], DESIGN_H / stage[1]), scale = Number(n.scale) || 1
       const origin = n.origin || [0, 0]
       player.setScale(scale * k)
       player.setCoord((Number(n.x) + origin[0]) * k, (Number(n.y) + origin[1]) * k)
@@ -93,6 +93,13 @@ export function createEmoteLayer({ parent, url, onChange = () => {} }) {
     if (mine !== seq) return
     if (!ok) return
     const want = new Map((specs || []).filter((s) => s && s.slot && s.src).map((s) => [String(s.slot), s]))
+    const nativeStage = [...want.values()].find(s => s.native)?.native?.stage
+    if (nativeStage?.length === 2) {
+      const k = Math.min(DESIGN_W / nativeStage[0], DESIGN_H / nativeStage[1])
+      const horizontal = Math.max(0, (DESIGN_W - nativeStage[0] * k) / 2 / DESIGN_W * 100)
+      const vertical = Math.max(0, (DESIGN_H - nativeStage[1] * k) / 2 / DESIGN_H * 100)
+      canvas.style.clipPath = `inset(${vertical}% ${horizontal}%)`
+    } else canvas.style.clipPath = ''
     for (const [slot, entry] of players) {
       if (want.has(slot) && want.get(slot).src === entry.src) continue
       try { entry.player.hide = true; entry.player.unloadData() } catch { /* 已经不在了 */ }

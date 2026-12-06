@@ -1,6 +1,7 @@
 // Shared source for the import dropdown and its JSON presets.
 // Only registered playback adapters belong here; format probes are not importable adapters.
 export const GAL_PRESETS = {
+  catsystem2:{label:'CatSystem2 原生 INT / CST / HG3 / E-mote（部分演出待核验；改 id / title）',adapters:['catsystem2::cst'],game:{id:'catsystem2::game',title:''}},
   sas5:{label:'SAS5 SEC5 110000（演出支持开发中；改 id / title）',adapters:['sas5::sec5'],game:{id:'sas5::game',title:''}},
   ciel:{label:'Ciel / RPM（单作或合集，改 id / title）',adapters:['ciel::txt'],game:{id:'ciel::game',title:''}},
   softpal:{label:'Softpal PAC / Sv20（改 id / title）',adapters:['softpal::src'],game:{id:'softpal::game',title:''}},

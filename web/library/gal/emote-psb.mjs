@@ -5,6 +5,7 @@
 //      （只在一个模型上验证过：kae_2 对调后颜色对了——粉头发、米色开衫；别的规格 / 游戏的字节序没看过，所以可以在 config.containers.emote.textureOrder 里改）
 //   只支持未压缩的 RGBA8 贴图（texture.type === 'RGBA8'）；别的格式（RL 压缩 …）直接报错，不猜。
 import { Psb, decryptPsbHeader } from './psb.mjs'
+import { adler32 } from './krkr-hxv4.mjs'
 
 const ORDERS = { rgba: [0, 1, 2, 3], bgra: [2, 1, 0, 3], argb: [1, 2, 3, 0], abgr: [3, 2, 1, 0] }   // 目标 R G B A 各取存储里的第几个字节
 export const EMOTE_TEXTURE_ORDERS = Object.keys(ORDERS)
@@ -32,10 +33,14 @@ function patchPsbString(buf, oldStr, newStr) {
     if (value >= 2 ** (8 * es)) throw new Error('PSB 字符串偏移表的元素宽度不够（改规格会溢出）')
     out.writeUIntLE(value, base + i * es, es)
   }
-  for (const i of [4, 5, 6, 9, 10, 11]) {   // resources / extra 的偏移表 + 数据的绝对位置
+  const headerLength = buf.readUInt32LE(8)
+  for (const i of [1, 2, 3, 4, 5, 6, 7, 9, 10, 11]) {
+    // v3 ends before the extra-resource pointers. Never treat its names table as header.
+    if (8 + i * 4 + 4 > headerLength) continue
     const value = out.readUInt32LE(8 + i * 4)
     if (value > start) out.writeUInt32LE(value + delta, 8 + i * 4)
   }
+  if (headerLength >= 44) out.writeUInt32LE(adler32(Buffer.concat([out.subarray(8, 40), out.subarray(44, headerLength)])), 40)
   return out
 }
 
@@ -51,14 +56,14 @@ function textureResources(root) {
 }
 
 // buf = pf8 解密后的 PSB；→ 纯 PSB（Buffer）
-export function convertEmotePsb(buf, { seed = null, order = 'auto' } = {}) {
+export function convertEmotePsb(buf, { seed = null, order = 'auto', maxDepth = 64 } = {}) {
   if (buf.length < 44 || buf.toString('latin1', 0, 4) !== 'PSB\0') throw new Error('不是 PSB')
   let data = buf
   if (data.readUInt16LE(6) !== 0) {
     if (seed === null || seed === undefined) throw new Error('这个 PSB 的头是加密的：需要 config.containers.emote.seed（或放 emotedriver.dll 让它自动找）')
     data = decryptPsbHeader(data, seed)
   }
-  const psb = new Psb(data)
+  const psb = new Psb(data, { maxDepth })
   const root = psb.root()
   const spec = root.spec
   const textures = textureResources(root)

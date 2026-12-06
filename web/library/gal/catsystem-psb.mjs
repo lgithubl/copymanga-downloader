@@ -2,7 +2,7 @@ import { inflateSync } from 'node:zlib'
 import { Psb, decryptPsbHeader } from './psb.mjs'
 import { adler32 } from './krkr-hxv4.mjs'
 const MAX = 256 * 1024 * 1024
-export function readCatPsz(data) {
+export function readCatPsz(data, { specs = ['common'], maxDepth = 64 } = {}) {
   if (data.length < 16 || data.toString('latin1', 0, 4) !== 'PSZ\0') throw Error('CatSystem PSZ signature')
   const packed = data.readUInt32LE(4),
     size = data.readUInt32LE(8)
@@ -20,9 +20,9 @@ export function readCatPsz(data) {
     if (raw.readUInt32LE(8) !== headerLength || raw.readUInt32LE(12) !== headerLength)
       throw Error('CatSystem PSB header validation failed')
   }
-  const psb = new Psb(raw),
+  const psb = new Psb(raw, { maxDepth }),
     root = psb.root()
-  if (!root.source || !root.object || root.spec !== 'common') throw Error('CatSystem PSB model layout unsupported')
+  if (!root.source || !root.object || !specs.includes(root.spec)) throw Error('CatSystem PSB model layout unsupported')
   return { raw, psb, root }
 }
 const width = (n) => (n <= 255 ? 1 : n <= 65535 ? 2 : n <= 0xffffff ? 3 : 4)
