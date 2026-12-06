@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.06"
+VERSION="4.07"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:amuse-detail$'
@@ -3765,7 +3765,7 @@ def amuse_detail_files(items):
     def part(e,off,n,why):
         nonlocal used
         if (e.rel,off,n)in seen:return
-        if off<0 or n<0 or off+n>e.size or n>8*MB or used+n>16*MB:raise RuntimeError('AMUSE evidence bounds: '+e.rel)
+        if off<0 or n<0 or off+n>e.size or n>8*MB or used+n>48*MB:raise RuntimeError('AMUSE evidence bounds: '+e.rel)
         with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
         if len(data)!=n:raise RuntimeError('AMUSE source changed: '+e.rel)
         name='__amuse/ranges/'+e.rel+'/'+str(off)+'-'+str(n)+'.bin';payload.append((name,data,e.mtime));used+=n;seen.add((e.rel,off,n))
@@ -3790,6 +3790,17 @@ def amuse_detail_files(items):
         else:
             picks=entries[:2]+entries[-2:]
             for row in picks:part(e,row['offset'],min(row['size'],128),'native-resource-header')
+            if e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac'):
+                # Complete representative resources; never treat header-only evidence as a playable image/audio.
+                selected=entries[:2]
+                for row in list(selected):
+                    with open(e.path,'rb')as f:f.seek(row['offset']);h=f.read(min(64,row['size']))
+                    if h[:4]in(b'PGD2',b'PGD3'):
+                        base=h[14:48].split(b'\0',1)[0].decode('cp932').upper()
+                        match=next((r for r in entries if r['name'].upper()==base),None)
+                        if match is None:raise RuntimeError('AMUSE delta base absent: '+base)
+                        if match not in selected:selected.append(match)
+                for row in selected:part(e,row['offset'],row['size'],'complete-render-audio-validation-sample:'+row['name'])
             for row in entries:
                 if row['name'].upper()=='CATALOG.CSV'and row['size']<=64*1024:part(e,row['offset'],row['size'],'catalog-video-purpose-table')
     payload.append(('__amuse/index.json',json.dumps({'sourceReadOnly':True,'bytes':used,'archives':archives,'ranges':ranges},ensure_ascii=False,indent=2).encode(),int(time.time())))
