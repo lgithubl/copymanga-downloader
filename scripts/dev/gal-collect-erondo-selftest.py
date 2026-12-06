@@ -34,6 +34,7 @@ print('PASS eRONDO exact publisher and nested games, bounded SHA evidence, save 
 import struct
 for game in ['Game A','Group/Game B']:
  d=root/'[G]/eRONDO'/game
+ (d/'native2.war').write_bytes(b'war2'+struct.pack('<III',16,0,1)+bytes(8)+struct.pack('<II',32,65)+bytes([2])+b'OggS'+bytes(28))
  (d/'bad.war').write_bytes(b'war '+bytes(4)+struct.pack('<II',0xffffffff,0)+bytes(32))
  (d/'native.sec5').write_bytes(b'SEC5'+struct.pack('<I',1)+b'CODE'+struct.pack('<I',4)+b'TEST'+b'ENDS'+bytes(4))
  (d/'native_basic.iar').write_bytes(b'iar '+struct.pack('<H',3)+bytes(18)+struct.pack('<IIQQ',2,2,48,112)+bytes(128))
@@ -45,8 +46,9 @@ assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 for p in(base/'detail').glob('*.part-*'):
  with tarfile.open(p)as t:
   j=json.load(t.extractfile(next(n for n in t.getnames()if n.endswith('__erondo/index.json'))))
-  assert j['sourceReadOnly']and len(j['scriptHashes'])==1 and len(j['archives'])==3
+  assert j['sourceReadOnly']and len(j['scriptHashes'])==1 and len(j['archives'])==4
   assert any(r['kind']=='complete-sec5'for r in j['files'])
+  assert next(a for a in j['archives']if a['format']=='war2')['invalidEntries']==0
   assert next(a for a in j['archives']if a['format']=='war ')['invalidEntries']==1
   for row in j['files']:
    data=t.extractfile(next(n for n in t.getnames()if n.endswith('/'+row['name']))).read()
