@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { createRequire } from 'node:module'
-import { cielIndex, cielRead, cielMovie, cielBitmapPng } from '../../web/library/gal/ciel-assets.mjs'
+import { cielIndex, cielRead, cielMovie, cielBitmapPng, cielAnimation } from '../../web/library/gal/ciel-assets.mjs'
 import { cielProgram } from '../../web/library/gal/ciel-script.mjs'
 const work = await mkdtemp(path.join(os.tmpdir(), 'ciel-format-'))
 for (const [width, key] of [
@@ -32,6 +32,14 @@ for (const [width, key] of [
   assert.deepEqual(await cielRead(entries[0]), text)
   assert.deepEqual(await readFile(file), Buffer.concat([header, encrypted, body]), 'source remains unchanged')
 }
+const ani = Buffer.alloc(1392)
+;[0, 0, 512, 56, 0, 0, 120, 0, 56, 512, 56, 0, 0, 2].forEach((v, i) => ani.writeInt32LE(v, i * 4))
+ani.write('declared_texture.bmp', 1129)
+const animation = cielAnimation(ani)
+assert.equal(animation.texture, 'declared_texture.bmp')
+assert.equal(animation.frames[0].seconds, 2)
+assert.deepEqual(animation.frames[1].placement.crop, [0, 56, 512, 56])
+assert.throws(() => cielAnimation(ani.subarray(0, 100)), /layout/)
 const script = cielProgram(
   '[top]\n<If finish,(flag>=2)><WinRubi word,ruby>hello<KW>\n</WinFontSize>\n<ImageMovieStop',
   'fixture.txt',

@@ -1545,3 +1545,9 @@ Native replay lists feed the special-scene catalog, and normal thumbnail/scene-m
 导入方案的“刷新 JSON”下拉选择 **Softpal PAC / Sv20**（`softpal::src`）。已用 AMUSE CRAFT EROTICA 下两作「声に恋して、恋こがれ」「養花師の背徳愛」验证原生导入、回想目录、PGD 差分及 Ogg 配音。修改生成配置的 rootDir、game.id/title，执行 gal-layout（2.98.0 及以后）。图片和音频按请求从 PAC 读取，不执行 EXE/DLL，不下载外部运行时。
 
 `config.adapterOptions["softpal::src"]` 可设 `encoding`、`maxCommands`、`maxWait`、`standingHeight`。`standingHeight` 默认1.5，控制超高人物图的阅读器展示高度，设0保留原尺寸；该归一化尚未与原游戏逐帧对照。复杂 ANI/遮罩等演出仍有不等价部分，未实现指令显示原生偏移诊断。两作的 OP/其他作品宣传视频不计为动态回想 CG。实现边界及证据见 `scripts/dev/gal-amuse-20261206.md`。
+
+### Ciel / RPM (`ciel::txt`)
+
+FaultSA可作为一个G导入，layout按目录路径声明A/S共享图包，列表分剧情/原生回想/动态CG/GirlsSide。通用导入下拉选Ciel / RPM，再改rootDir、game.id及title。运行时使用现有Node和ffmpeg，图片/语音/视频按需读取原包并缓存；不执行游戏EXE。布局、配置、真实素材验证和已知限制见 [FaultSA分析](../../../scripts/dev/gal-fault-20261206.md)。
+
+本G的`adapterOptions["ciel::txt"]`可调整`stage`、`encoding`、`indexKeys`、`sharedResources`、`initialVariables`、`animationFps`、`maxCommands`、`maxBranches`、`maxWait`。`animation:false`禁用眨眼并优先使用循环CG声明的静态图。常规剧本按文件提供入口；跨文件下一段、未支持效果及原包缺失资源会记录源脚本/行号诊断。

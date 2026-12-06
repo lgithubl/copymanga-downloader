@@ -1,3 +1,4 @@
+import {cielTxtAdapter} from './ciel-txt.mjs'
 import {softpalSrcAdapter} from './softpal-src.mjs'
 import {qlieSceneAdapter} from './qlie-scene.mjs'
 import {fvpHcbAdapter} from './fvp-hcb.mjs'
@@ -147,6 +148,7 @@ export function sniffGalAdapter(text, allowed = null, adapterOptions = null) {
   return ''
 }
 
+registerGalAdapter(cielTxtAdapter)
 registerGalAdapter(softpalSrcAdapter)
 registerGalAdapter(qlieSceneAdapter)
 registerGalAdapter(fvpHcbAdapter)

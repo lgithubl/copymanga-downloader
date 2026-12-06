@@ -83,6 +83,32 @@ export function cielBitmapPng(b, { colorKey = null } = {}) {
     }
   return encodePng(m.width, m.height, 4, rgba)
 }
+// Native ANI has forty 28-byte frame records followed by a fixed filename/footer.
+// Frame delays are ticks; use a configurable 60 Hz playback clock.
+export function cielAnimation(b, fps = 60) {
+  if (b.length !== 1392 || !Number.isFinite(fps) || fps < 1 || fps > 240)
+    throw Error('Ciel ANI layout/rate unsupported')
+  const frames = []
+  for (let at = 0; at < 1120; at += 28) {
+    const v = Array.from({ length: 7 }, (_, n) => b.readInt32LE(at + n * 4))
+    if (v.every((n) => n === 0)) continue
+    if (v.slice(0, 6).every((n) => n === 0) && v[6] > 0) {
+      frames.push({ placement: { alpha: 0 }, seconds: v[6] / fps })
+      continue
+    }
+    if (v[0] < 0 || v[1] < 0 || v[2] < 1 || v[3] < 1 || v[4] !== 0 || v[5] !== 0 || v[6] < 1)
+      throw Error('Ciel ANI frame unsupported')
+    frames.push({ placement: { crop: v.slice(0, 4), alpha: 1 }, seconds: v[6] / fps })
+  }
+  if (!frames.length) throw Error('Ciel ANI frames absent')
+  const nameBytes = b.subarray(1129, 1392),
+    end = nameBytes.indexOf(0),
+    texture = new TextDecoder('shift_jis', { fatal: true }).decode(
+      nameBytes.subarray(0, end < 0 ? nameBytes.length : end),
+    )
+  if (!/^[^/\\\0]+\.bmp$/i.test(texture)) throw Error('Ciel ANI texture name unsupported')
+  return { frames, texture }
+}
 export function cielMovie(b) {
   if (b.length < 54 || b.toString('ascii', 0, 2) !== 'BM') throw Error('Ciel movie wrapper absent')
   const prefix = b.readUInt32LE(2)
