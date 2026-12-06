@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.09"
+VERSION="4.10"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:amuse-detail$'
@@ -3761,7 +3761,7 @@ def omega_detail_files(items):
     return payload
 
 def amuse_detail_files(items):
-    requested={'g01': ['ev/ev003a01.pgd', 'ev/ev003a03.pgd', 'ev/ev003a02.pgd', 'ev/ev003a06.pgd', 'voice/vo01_0088.ogg', 'voice/vo01_0089.ogg', 'ev/ev011a01.pgd', 'ev/ev011a02.pgd', 'ev/ev011a03.pgd', 'ev/ev011a08.pgd', 'ev/ev011a05.pgd', 'voice/vo02_0087.ogg', 'voice/vo02_0088.ogg'], 'g02': ['ev/ev118b07.pgd', 'etc/etc_ev118b07_x2.pgd', 'bk/bkl009a.jpg', 'etc/etc_effect03.pgd', 'etc/gion_kutyu00.pgd', 'etc/gion_toiki01.pgd', 'etc/gion_toiki00.pgd', 'ev/ev118b08.pgd', 'etc/etc_title.pgd', 'voice/vo02_0001.ogg', 'voice/vo02_0002.ogg', 'bk/bk003b.jpg', 'bk/bk000b.jpg', 'st/st02a_c130.pgd', 'st/st02a_a030.pgd', 'st/st02a_a020.pgd', 'st/st02a_c040.pgd', 'st/st02a_c070.pgd', 'st/st02a_a050.pgd', 'st/st02a_a080.pgd', 'voice/vo02_0075.ogg', 'voice/vo02_0080.ogg']}
+    requested={'g01': ['ev/ev003a01.pgd', 'ev/ev003a03.pgd', 'ev/ev003a02.pgd', 'ev/ev003a06.pgd', 'voice/vo01_0088.ogg', 'voice/vo01_0089.ogg', 'ev/ev011a01.pgd', 'ev/ev011a02.pgd', 'ev/ev011a03.pgd', 'ev/ev011a08.pgd', 'ev/ev011a05.pgd', 'voice/vo02_0087.ogg', 'voice/vo02_0088.ogg', 'bgm/bgm10.ogg', 'se/se99_m045b.ogg'], 'g02': ['ev/ev118b07.pgd', 'etc/etc_ev118b07_x2.pgd', 'bk/bkl009a.jpg', 'etc/etc_effect03.pgd', 'etc/gion_kutyu00.pgd', 'etc/gion_toiki01.pgd', 'etc/gion_toiki00.pgd', 'ev/ev118b08.pgd', 'etc/etc_title.pgd', 'voice/vo02_0001.ogg', 'voice/vo02_0002.ogg', 'bk/bk003b.jpg', 'bk/bk000b.jpg', 'st/st02a_c130.pgd', 'st/st02a_a030.pgd', 'st/st02a_a020.pgd', 'st/st02a_c040.pgd', 'st/st02a_c070.pgd', 'st/st02a_a050.pgd', 'st/st02a_a080.pgd', 'voice/vo02_0075.ogg', 'voice/vo02_0080.ogg', 'se/se99_t010b.ogg', 'bgm/bgm005.ogg', 'se/se05_a017a.ogg', 'se/se02_h004e.ogg']}
     game_key="g02"if any(e.rel.lower()=="youkashi.exe"for e in items)else"g01"
     payload=[];ranges=[];archives=[];used=0;seen=set()
     def part(e,off,n,why):
