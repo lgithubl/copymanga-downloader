@@ -1,3 +1,4 @@
+import {sas5Sec5Adapter} from './sas5-sec5.mjs'
 import {nekopackTextAdapter} from './nekopack-text.mjs'
 import {cielTxtAdapter} from './ciel-txt.mjs'
 import {softpalSrcAdapter} from './softpal-src.mjs'
@@ -64,6 +65,7 @@ export function registerGalAdapter(adapter) {
   if (!adapter?.id || typeof adapter.parse !== 'function') throw new Error('gal adapter needs id and parse()')
   adapters.set(adapter.id, adapter)
 }
+registerGalAdapter(sas5Sec5Adapter)
 registerGalAdapter(nekopackTextAdapter)
 registerGalAdapter(nekosdkAdapter)
 registerGalAdapter(yurisAdapter)

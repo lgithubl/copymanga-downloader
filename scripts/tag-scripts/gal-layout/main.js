@@ -59,6 +59,7 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 //   · 只能写数据：数组 / 对象 / 字符串（正则写成源码字符串）/ 数字 / 布尔 / null。
 // ======================================================================
 export const ADAPTER_RULES = {
+  "sas5::sec5": {"dir":"arc","mainScript":"","maxCommands":200000,"maxBranches":64,"maxWait":3,"fade":0.25},
   "ciel::txt": {"dir":"arc","stage":[1024,768],"encoding":"shift_jis","indexKeys":["FaultSA","while"],"sharedResources":{},"maxCommands":150000,"maxBranches":128,"animationFps":60,"maxWait":3,"initialVariables":{},"animation":true},
   "softpal::src": {"dir":"arc","stage":[1280,720],"encoding":"shift_jis","profile":"registered","maxCommands":1000000,"maxWait":3,"standingHeight":1.5},
   "qlie::scene": {"dir":"arc","stage":[1280,720],"maxCommands":300000,"maxWait":5,"initialVariables":{}},
@@ -1790,6 +1791,125 @@ export const RULE_DEVIATIONS = {}
 // 所有「列表」字段都是数组；探测函数里没有任何写死的目录名（数据依赖的判断除外）。
 // ======================================================================
 export const LAYOUTS = {
+  "sas5": {
+  "title": "SAS5 SEC5 110000",
+  "kind": "sas5",
+  "detector": "sas5Native",
+  "family": "sas5::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "*.sec5"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "sas5::sec5"
+  ],
+  "adapterOptions": {
+    "sas5::sec5": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "sas5::sec5"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "sas5",
+      "mode": "hybrid",
+      "format": "sas5",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 300000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "sas5-sec5"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "sas5"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "中途开始",
+        "kind": "cmd",
+        "op": "label",
+        "match": ".",
+        "pick": "each",
+        "max": 48
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".sas5",
+      "depth": 8
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "SAS5 SEC5 110000；主脚本按配套资源前缀选择，图像差分与 WAR/WAR2 按需读取；未知演出保留脚本偏移诊断。SEP5 追加补丁支持开发中。"
+  ]
+},
   "ciel": {
   "title": "Ciel / RPM",
   "kind": "ciel",
@@ -5230,6 +5350,7 @@ const DETECTORS = {
   sakana:(scope)=>detectSakana(scope),
   nativeVn:scope=>detectNativeVn(scope),
   classicNative:scope=>detectClassicNative(scope),
+  sas5Native:scope=>detectClassicNative(scope),
   cielNative:scope=>detectCielNative(scope),
   krkr: (scope) => detectKrkr(scope),
   rscript: (scope) => detectRscript(scope),
@@ -5525,8 +5646,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致

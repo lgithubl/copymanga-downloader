@@ -1,6 +1,7 @@
 // Shared source for the import dropdown and its JSON presets.
 // Only registered playback adapters belong here; format probes are not importable adapters.
 export const GAL_PRESETS = {
+  sas5:{label:'SAS5 SEC5 110000（演出支持开发中；改 id / title）',adapters:['sas5::sec5'],game:{id:'sas5::game',title:''}},
   ciel:{label:'Ciel / RPM（单作或合集，改 id / title）',adapters:['ciel::txt'],game:{id:'ciel::game',title:''}},
   softpal:{label:'Softpal PAC / Sv20（改 id / title）',adapters:['softpal::src'],game:{id:'softpal::game',title:''}},
   qlie:{label:'QLIE 原生归档（改 id / title）',adapters:['qlie::scene'],game:{id:'qlie::game',title:''}},
