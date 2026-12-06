@@ -747,7 +747,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
         if (command.op === 'bg') { add(command.src); add(command.over) }
         else if (command.op === 'stand') { for (const part of command.parts || []) add(part?.src) }
         else if (command.op === 'overlay') add(command.src)
-        else if (command.op === 'movie') for (const src of (command.srcs || []).slice(0, 2)) add(src)   // 视频（ogv → mp4 要服务端 ffmpeg 转，第一次要几百毫秒）也提前转好
+        else if (command.op === 'movie') { add(command.poster); for (const src of (command.srcs || []).slice(0, 2)) add(src) }   // 视频（ogv → mp4 要服务端 ffmpeg 转，第一次要几百毫秒）也提前转好
       }
       if (wanted.length >= 80) break
     }

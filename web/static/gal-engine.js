@@ -223,7 +223,7 @@ export function applyCommand(state, command, choices = null) {
       else {state.live2d = null;if(command.all)state.live2ds={}}
       break
     case 'movie':
-      state.movie = { srcs: command.srcs, loop: Boolean(command.loop), ...(command.rate > 0 && command.rate !== 1 ? { rate: command.rate } : {}), ...(command.fade > 0 ? { fade: Math.min(5, command.fade) } : {}) }
+      state.movie = { srcs: command.srcs, loop: Boolean(command.loop), ...(typeof command.poster === 'string' && command.poster ? { poster: command.poster } : {}), ...(command.rate > 0 && command.rate !== 1 ? { rate: command.rate } : {}), ...(command.fade > 0 ? { fade: Math.min(5, command.fade) } : {}) }
       break
     case 'movieOff':
       state.movie = null

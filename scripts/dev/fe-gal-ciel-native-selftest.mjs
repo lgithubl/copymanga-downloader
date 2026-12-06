@@ -71,7 +71,7 @@ for (const [game, category, match] of [
       scene.steps
         .slice(0, target + 1)
         .flatMap((s) => s.commands)
-        .flatMap((c) => [c.src, ...(c.srcs || [])])
+        .flatMap((c) => [c.src, c.poster, ...(c.srcs || [])])
         .filter((src) => src?.startsWith('arc/')),
     ),
   ]

@@ -1358,10 +1358,13 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   const spareVideos = new Map()   // 资源路径 → 预载好的 <video>（没挂进页面）
   function paintMovie(instant) {
     if (!state.movie) { movie.pause(); movie.hidden = true; movie.removeAttribute('src'); delete movie.dataset.src; return }
-    const { srcs, loop, rate, fade } = state.movie
+    const { srcs, loop, rate, fade, poster } = state.movie
     const first = url(srcs[0])
     const configure = (video) => {
       let i = 0
+      // Native fallback art remains visible while an on-demand video loads or fails.
+      if (poster) video.poster = url(poster)
+      else video.removeAttribute('poster')
       video.muted = false
       video.volume = gainOf('movie')
       video.loop = srcs.length === 1 && loop
@@ -1372,6 +1375,8 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       }
     }
     if (movie.dataset.src === first && !movie.hidden) {   // 还是这个视频：不动（保留播放进度），只同步音量 / 循环 / 速度
+      if (poster) { const src = url(poster); if (movie.poster !== src) movie.poster = src }
+      else movie.removeAttribute('poster')
       movie.volume = gainOf('movie')
       movie.loop = srcs.length === 1 && loop
       if (movie.playbackRate !== (rate || 1)) movie.playbackRate = rate || 1
@@ -1402,7 +1407,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     }
     old.after(next)
     movie = next
-    if (instant) { show(); return }
+    if (instant || poster) { show(); return }   // 有原生备用图时先显示它，不等视频首帧才揭开黑底
     if (next.readyState >= 2) show()
     else { next.addEventListener('loadeddata', show, { once: true }); setTimeout(show, 3000) }   // 3 秒还没第一帧也换过去（别卡住）
   }
@@ -1813,7 +1818,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
         if (command.op === 'bg') { imageOf(command.src); imageOf(command.over) }
         else if (command.op === 'stand') for (const part of command.parts || []) imageOf(part?.src)
         else if (command.op === 'overlay') imageOf(command.src)
-        else if (command.op === 'movie') videoOf(command.srcs?.[0])
+        else if (command.op === 'movie') { imageOf(command.poster); videoOf(command.srcs?.[0]) }
         else if (command.op === 'voice' && k < 2) audioOf(command.src)
       }
     }

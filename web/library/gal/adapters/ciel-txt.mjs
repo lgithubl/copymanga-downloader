@@ -339,7 +339,8 @@ export function parse(text, ctx, meta = {}) {
           const src = find(a[0], 'movie')
           if (src) {
             clear()
-            b.emit({ op: 'movie', srcs: [src], loop: /^LOOP$/i.test(a[1] || '') })
+            const poster = a[2] ? find(a[2]) : ''
+            b.emit({ op: 'movie', srcs: [src], loop: /^LOOP$/i.test(a[1] || ''), ...(poster ? { poster } : {}) })
             if (!/^LOOP$/i.test(a[1] || '')) b.flush(line)
           }
           break
