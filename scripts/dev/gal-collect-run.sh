@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.44"
+VERSION="4.45"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:erondo-detail$'
@@ -4049,7 +4049,10 @@ def erondo_detail_files(items):
             with open(e.path,'rb')as f:h=f.read(16)
             if len(h)!=16 or h[:4]not in(b'war ',b'war2'):keep(e,0,min(e.size,128*1024),'unknown-war-header');continue
             count,step=struct.unpack_from('<II',h,8)
-            if count>200000 or not 24<=step<=256 or 16+count*step>min(e.size,8*MB):raise RuntimeError('WAR index bounds')
+            if count>200000 or not 24<=step<=256 or 16+count*step>min(e.size,8*MB):
+                keep(e,0,min(e.size,128*1024),'unknown-war-index-prefix')
+                report['archives'].append({'source':e.rel,'format':'war-unknown','entries':[],'header':h.hex(),'error':'unrecognized index layout; no entries read'})
+                continue
             raw=keep(e,0,16+count*step,'complete-war-index');entries=[]
             for i in range(count):
                 at,n=struct.unpack_from('<II',raw,16+i*step)
@@ -4061,6 +4064,20 @@ def erondo_detail_files(items):
         elif e.rel.lower().endswith('.gar'):
             keep(e,0,min(e.size,128*1024),'gar-prefix')
             if e.size>128*1024:keep(e,e.size-128*1024,128*1024,'gar-suffix')
+            with open(e.path,'rb')as f:
+                f.seek(0);header=f.read(28)
+                if len(header)<28 or header[:4]!=b'GAR ':continue
+                at=struct.unpack_from('<Q',header,8)[0]
+                if at+12>e.size:continue
+                f.seek(at);head=f.read(12);count=struct.unpack_from('<I',head)[0]
+                if count>200000 or at+12+count*20>e.size or count*20>4*MB:continue
+                raw=keep(e,at,12+count*20,'complete-gar-allocation-table');entries=[]
+                for i in range(count):
+                    bid,offset,n=struct.unpack_from('<iQQ',raw,12+i*20)
+                    entries.append({'id':bid,'offset':offset,'bytes':n,'valid':offset+n<=e.size})
+                report['archives'].append({'source':e.rel,'format':'gar','entries':entries})
+                for entry in entries:
+                    if entry['id']==1 and entry['valid']and entry['bytes']<=2*MB:keep(e,entry['offset'],entry['bytes'],'complete-gar-collection')
     report['sampleBytes']=used
     payload.append(('__erondo/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
