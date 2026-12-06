@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.34"
+VERSION="4.35"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:monako-media$'
@@ -3877,7 +3877,7 @@ def fault_detail_files(items):
     return payload
 
 def monako_media_files(items,label):
-    plans={'ご主人様、メイド服を脱がさないで。': [{'source': 'image.dat', 'sourceBytes': 528640277, 'offset': 287191320, 'bytes': 3230552, 'kind': 'native-tall-CG-CHIEV01.mng'}, {'source': 'image.dat', 'sourceBytes': 528640277, 'offset': 476882730, 'bytes': 3661746, 'kind': 'native-tall-CG-CHIEV02.mng'}], 'キミに迫るオトメのレッスン': [], 'ゴッドシスターズ': [], '下々の生活を嗜むための集い ～無知で高貴なお嬢様は庶民の性活に興味津々～': []}
+    plans={'ご主人様、メイド服を脱がさないで。': [{'source': 'goshimei.exe', 'sourceBytes': 4251136, 'offset': 0, 'bytes': 4251136, 'kind': 'read-only-static-MNG-delta-decoder-evidence-no-execution'}], 'キミに迫るオトメのレッスン': [], 'ゴッドシスターズ': [], '下々の生活を嗜むための集い ～無知で高貴なお嬢様は庶民の性活に興味津々～': []}
     if label not in plans:raise RuntimeError('MONAKO media target not in explicit range plan: '+label)
     lookup={e.rel:e for e in items};payload=[];report={'game':label,'sourceReadOnly':True,'files':[]};used=0
     for r in plans[label]:
