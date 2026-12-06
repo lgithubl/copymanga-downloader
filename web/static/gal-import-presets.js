@@ -50,6 +50,7 @@ export const GAL_PRESETS = {
   advhd_lpsl: { label: "WillPlus AdvHD：Lovey-dovey Part-time Sex Life（advhd::lpsl，.arc）", adapters: ['advhd::ws2'], game: { id: 'advhd::lpsl', title: 'Lovey-dovey Part-time Sex Life' } },
   // BGI / Ethornell（bgi::<游戏>，Archive/data*.arc）、Artemis（artemis::<游戏>，*.pfs）、自有 arc / eomaia（arcfam::<游戏>，script.arc + image.arc …）：每个家族一项，刷新后把 JSON 里的 config.game.id（<家族>::<自己起的名>）和 title 改成自己的
   bgi: { label: "BGI / Ethornell（bgi::bs，Archive/data*.arc；改 id / title）", adapters: ['bgi::bs'], game: { id: 'bgi::game', title: '' } },
+  nekopack: {label:'NEKOPACK/1 文本／MNG（nekopack::text；开发中；改 id / title）',adapters:['nekopack::text'],game:{id:'nekopack::game',title:''}},
   nekosdk: {label:"NekoSDK ADVScript2（nekosdk::advscript2；开发中；改 id / title）",adapters:['nekosdk::advscript2'],game:{id:'nekosdk::game',title:''}},
   yuris: {label:"YU-RIS / E-ris（yuris::ystb；开发中；改 id / title）",adapters:['yuris::ystb'],game:{id:'yuris::game',title:''}},
   bishop: {label:"BISHOP BSXScript 3.x（bishop::bsx；开发中；改 id / title）",adapters:['bishop::bsx'],game:{id:'bishop::game',title:''}},

@@ -322,17 +322,20 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
 
   // Multiply RGB while preserving original transparency; keep at most four variants per image.
   const tinted = new WeakMap()
-  function tintImage(img, tint) {
-    if (!Array.isArray(tint) || tint.length !== 3 || !tint.every(v => Number.isInteger(v) && v >= 0 && v <= 255) || tint.every(v => v === 255)) return img
+  function tintImage(img, tint, fadeRight) {
+    const tintValid=Array.isArray(tint)&&tint.length===3&&tint.every(v=>Number.isInteger(v)&&v>=0&&v<=255)&&!tint.every(v=>v===255)
+    const maskValid=Array.isArray(fadeRight)&&fadeRight.length===2&&fadeRight.every(Number.isFinite)&&fadeRight[1]>fadeRight[0]
+    if(!tintValid&&!maskValid)return img
     let variants = tinted.get(img)
     if (!variants) { variants = new Map(); tinted.set(img, variants) }
-    const key = tint.join(',')
+    const key = (tintValid?tint.join(','):'')+':'+(maskValid?fadeRight.join(','):'')
     if (variants.has(key)) return variants.get(key)
     const surface = document.createElement('canvas'); surface.width = img.naturalWidth; surface.height = img.naturalHeight
     const paint = surface.getContext('2d'); paint.drawImage(img, 0, 0)
-    const pixels = paint.getImageData(0, 0, surface.width, surface.height)
-    for (let i = 0; i < pixels.data.length; i += 4) for (let c = 0; c < 3; c++) pixels.data[i+c] = Math.round(pixels.data[i+c] * tint[c] / 255)
-    paint.putImageData(pixels, 0, 0)
+    if(tintValid){const pixels = paint.getImageData(0, 0, surface.width, surface.height)
+      for (let i = 0; i < pixels.data.length; i += 4) for (let c = 0; c < 3; c++) pixels.data[i+c] = Math.round(pixels.data[i+c] * tint[c] / 255)
+      paint.putImageData(pixels, 0, 0)}
+    if(maskValid){const gradient=paint.createLinearGradient(fadeRight[0],0,fadeRight[1],0);gradient.addColorStop(0,'rgba(0,0,0,1)');gradient.addColorStop(1,'rgba(0,0,0,0)');paint.globalCompositeOperation='destination-in';paint.fillStyle=gradient;paint.fillRect(0,0,surface.width,surface.height)}
     if (variants.size >= 4) variants.delete(variants.keys().next().value)
     variants.set(key, surface); return surface
   }
@@ -364,7 +367,7 @@ export function createOverlayLayer({ parent, url, onMissing = () => {}, media = 
       const left = geo.cx + k * num(spec.x) - w * (spec.flipX ? 1 - ax : ax), top = geo.cy + k * num(spec.y) - h * ay
       if(Number.isFinite(spec.rotation)&&spec.rotation){const px=geo.cx+k*num(spec.x),py=geo.cy+k*num(spec.y);ctx.translate(px,py);ctx.rotate(spec.rotation*Math.PI/180);ctx.translate(-px,-py)}
       if (spec.flipX) { ctx.translate(left * 2 + w, 0); ctx.scale(-1, 1) }
-      const bitmap = tintImage(img, spec.tint)
+      const bitmap = tintImage(img, spec.tint, spec.fadeRight)
       if(crop)ctx.drawImage(bitmap,...crop,left,top,w,h)
       else ctx.drawImage(bitmap, left, top, w, h)
     } else {

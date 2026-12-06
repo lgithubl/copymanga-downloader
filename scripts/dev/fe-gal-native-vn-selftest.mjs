@@ -131,6 +131,31 @@ try {
         }
       })
     }
+    // A layer may have decoded before its native entrance fade has completed.
+    await page.waitForTimeout(350)
+    if (f.advanceOverlayPan) {
+      await page.evaluate(() => { window.__player.next(); if (window.__player.index === 0) window.__player.next() })
+      await page.waitForFunction(() => window.__player.index === 1)
+      const pixels = () => page.evaluate(() => {
+        const canvas = document.querySelector('canvas.gal-overlay'), ctx = canvas.getContext('2d'),
+          data = ctx.getImageData(0,0,canvas.width,canvas.height).data
+        let checksum = 0, topVisible = 0
+        for (let y=20;y<300;y+=20) for(let x=20;x<1900;x+=20) {
+          const p=(y*canvas.width+x)*4
+          checksum=(Math.imul(checksum,31)+data[p]+data[p+1]+data[p+2])>>>0
+          if(data[p+3]>250)topVisible++
+        }
+        return {checksum,topVisible}
+      })
+      await page.waitForTimeout(400)
+      const middle = await pixels()
+      await page.screenshot({ path: work + '/' + f.name + '-moving.png' })
+      await page.waitForTimeout(4000)
+      const end = await pixels()
+      assert.notEqual(middle.checksum,end.checksum,'Tall original CG pixels must move over time')
+      assert.ok(end.topVisible>1200,'Panning must reveal offscreen image pixels rather than a black canvas edge')
+      console.log('Verified interpolated native CG pan', f.name, {middle,end})
+    }
     const info = await page.evaluate(() => ({
       text: document.querySelector('.gal-text')?.textContent,
       parts: [...document.querySelectorAll('canvas.gal-overlay')].map((c) => Number(c.dataset.parts || 0)),

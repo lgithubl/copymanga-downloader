@@ -1,3 +1,6 @@
+import { yurisFaceDefinition } from './yuris-face.mjs'
+import { expandNeko1, buildNeko1Virtual } from './nekopack1-containers.mjs'
+import { nekoMngPng } from './nekopack1-mng.mjs'
 import { ycgPng } from './yuris-graphics.mjs'
 import { indexBssImage } from './bishop-animation.mjs'
 import {
@@ -23,7 +26,7 @@ import {
 } from './yuris.mjs'
 import { bsgMetadata, bsgPng } from './bishop-graphics.mjs'
 import { nekoBitmapPng } from './nekosdk-graphics.mjs'
-export const NATIVE_FORMATS = ['nekopack', 'ypf', 'bishop']
+export const NATIVE_FORMATS = ['nekopack', 'nekopack1', 'ypf', 'bishop']
 const extension = { nekopack: 'neko', ypf: 'yuris', bishop: 'bishop' },
   image = /\.(?:png|jpe?g|webp|bmp|bsg)$/i,
   audio = /\.(?:ogg|wav|mp3)$/i
@@ -45,6 +48,7 @@ export const yurisStorySource = (name = '') =>
   /(?:^|\/)userscript\//i.test(name) &&
   !/(?:^|\/)userscript\/(?:macro|system|eris|userdefine|userdesign)(?:\/|\.)/i.test(name)
 export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }) {
+  if (cfg.format === 'nekopack1') return expandNeko1({ file, arcName, rule, cfg, outRoot, budget })
   const { entries } = await nativeIndex(file, cfg.format),
     stem = arcName.replace(/\.[^.]+$/, ''),
     ext = extension[cfg.format],
@@ -117,6 +121,38 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
       )
     }
     replayPrograms.push(...definitions)
+    const faceLabel = tables.labels.find((l) => l.name === 'es.FACE')
+    if (faceLabel) {
+      try {
+        const extras = [],
+          faceEntry = entries.find((e) => Number(/yst(\d+)\.ybn$/i.exec(e.name)?.[1]) === faceLabel.script)
+        if (faceEntry) {
+          for (const e of entries.filter((e) => /yst\d+\.ybn$/i.test(e.name))) {
+            const id = Number(/yst(\d+)\.ybn$/i.exec(e.name)[1]),
+              source = tables.names.find((n) => n.id === id)
+            if (source && /\/puserdefine\//i.test(source.name))
+              extras.push(
+                decodeYurisScript(await readNativeEntry(file, e), tables.defs, {
+                  id,
+                  key,
+                  name: source.name,
+                  labels: tables.labels,
+                }),
+              )
+          }
+          const source = tables.names.find((n) => n.id === faceLabel.script),
+            program = decodeYurisScript(await readNativeEntry(file, faceEntry), tables.defs, {
+              id: faceLabel.script,
+              key,
+              name: source?.name,
+              labels: tables.labels,
+            })
+          metadata.face = yurisFaceDefinition([...extras, ...definitions], program, faceLabel, tables.initialVariables)
+        }
+      } catch (error) {
+        metadata.faceError = error.message
+      }
+    }
     metadata.forwarders = yurisForwarders(definitions, tables.labels)
     metadata.replay = yurisReplayRows(definitions, tables.labels, tables.initialVariables)
     Object.assign(metadata, yurisImageDefinitions(definitions))
@@ -201,6 +237,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
   return result
 }
 export async function buildNativeVirtual(cfg, arcs, sig) {
+  if (cfg.format === 'nekopack1') return buildNeko1Virtual(cfg, arcs, sig)
   const map = new Map(),
     files = [],
     rawByName = new Map()
@@ -359,6 +396,11 @@ export async function readNativeVirtual(hit, depth = 0) {
     )
   }
   const b = await readNativeEntry(hit.file, hit.entry)
+  if (hit.nativeFormat === 'nekopack1' && !hit.audio) {
+    if (b.subarray(0, 8).toString('hex') === '8a4d4e470d0a1a0a') return nekoMngPng(b, hit.selection)
+    if (hit.selection?.layers?.length) throw Error('Named layers requested from a non-MNG resource')
+    return (await import('sharp')).default(b).png().toBuffer()
+  }
   if (hit.nativeFormat === 'ypf' && b.subarray(0, 4).toString('ascii') === 'YCG\0') return ycgPng(b)
   if (/\.bsg$/i.test(name)) return bsgPng(b)
   if (hit.nativeFormat === 'nekopack' && /\.bmp$/i.test(name)) {

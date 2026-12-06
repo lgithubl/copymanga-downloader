@@ -1,3 +1,4 @@
+import {nekopackTextAdapter} from './nekopack-text.mjs'
 import {cielTxtAdapter} from './ciel-txt.mjs'
 import {softpalSrcAdapter} from './softpal-src.mjs'
 import {qlieSceneAdapter} from './qlie-scene.mjs'
@@ -63,6 +64,7 @@ export function registerGalAdapter(adapter) {
   if (!adapter?.id || typeof adapter.parse !== 'function') throw new Error('gal adapter needs id and parse()')
   adapters.set(adapter.id, adapter)
 }
+registerGalAdapter(nekopackTextAdapter)
 registerGalAdapter(nekosdkAdapter)
 registerGalAdapter(yurisAdapter)
 registerGalAdapter(bishopAdapter)

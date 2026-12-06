@@ -90,6 +90,7 @@ export const ADAPTER_RULES = {
     "hairSuffix": "_hair"
   }
 },
+"nekopack::text":{"resDir":"arc/res","stage":[1600,900],"maxInstructions":300000,"maxWait":5,"positionStep":160,"initialVariables":{}},
 "yuris::ystb":{
   "resDir": "arc/res",
   "stage": [
@@ -4337,6 +4338,120 @@ export const LAYOUTS = {
     "本地原始包只读，脚本展开、图像和声音按需解码；开发中，未还原的原生指令会在场景诊断中显示脚本/偏移/操作码。"
   ]
 },
+  nekopack: {
+  "title": "NEKOPACK/1 文本 / MNG",
+  "kind": "nekopack",
+  "detector": "nativeVn",
+  "family": "nekopack::",
+  "autoOrder": 139.515,
+  "bases": [""],
+  "searchDepth": 3,
+  "anchors": ["/\\.dat$/i"],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "story",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    "arc/res"
+  ],
+  "adapters": [
+    "nekopack::text"
+  ],
+  "adapterOptions": {
+    "nekopack::text": {
+      "resDir": {
+        "path": [
+          "arc/res"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "nekopack::text"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "resourceResolve": {},
+    "limits": {
+      "walkFiles": 800000,
+      "sampleFiles": 20000,
+      "sampleBytes": 262144,
+      "scriptBytes": 67108864
+    },
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptDecoder": "nekopack-text",
+      "scriptExt": "nekt",
+      "mode": "hybrid",
+      "format": "nekopack1",
+      "flat": true,
+      "rules": [
+        {
+          "match": "(?:^|/)(?!unins)[^/]+\\.dat$"
+        }
+      ],
+      "maxEntries": 500000,
+      "maxTotalMB": 1024
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "nekt"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "overlays": true
+    },
+    "sceneMarkers": [
+      {
+        "label": "CG",
+        "kind": "cmd",
+        "op": "overlay",
+        "match": "image/visual/",
+        "pick": "each",
+        "max": 10
+      }
+    ],
+    "pageSize": 100
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".nekt",
+      "depth": 6
+    }
+  ],
+  "cover": [],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "NEKOPACK/1 原包只读；MNG 按原生服装/表情层名合成，base → 数字补丁覆盖；角色与回想由原生表生成，列表去重。未还原特效保留脚本/源行诊断；立绘位置步长可在本 G 的适配器配置中调整。"
+  ]
+},
   yuris: {
   "title": "YU-RIS / E-ris",
   "kind": "yuris",
@@ -6046,8 +6161,8 @@ async function detectClassicNative(scope){
 }
 async function detectNativeVn(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
- const family=loc.entry.kind,format={nekosdk:'nekopack',yuris:'ypf',bishop:'bishop'}[family],pattern=family==='nekosdk'?/\.pak$/i:family==='yuris'?/\.ypf$/i:/^bsxx\.dat$/i
- let source='',scan='';for(const sub of['.','pac','Pac','data']){const names=await listNames(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub))));for(const name of names.filter(n=>pattern.test(n))){const f=await open(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub,name))),'r').catch(()=>null);if(!f)continue;try{const b=Buffer.alloc(16);await f.read(b,0,16,0);const signature=b.toString('ascii');if(family==='nekosdk'?signature.startsWith('NEKOPACK4A'):family==='yuris'?signature.startsWith('YPF\0'):/^BSXScript\s*3\.[0-3]/.test(signature)){source=name;scan=sub;break}}finally{await f.close()}}if(source)break}
+ const family=loc.entry.kind,format={nekosdk:'nekopack',nekopack:'nekopack1',yuris:'ypf',bishop:'bishop'}[family],pattern=family==='nekosdk'?/\.pak$/i:family==='nekopack'?/^(?!unins).*\.dat$/i:family==='yuris'?/\.ypf$/i:/^bsxx\.dat$/i
+ let source='',scan='';for(const sub of['.','pac','Pac','data']){const names=await listNames(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub))));for(const name of names.filter(n=>pattern.test(n))){const f=await open(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub,name))),'r').catch(()=>null);if(!f)continue;try{const b=Buffer.alloc(16);await f.read(b,0,16,0);const signature=b.toString('ascii');if(family==='nekosdk'?signature.startsWith('NEKOPACK4A'):family==='nekopack'?(signature.startsWith('NEKOPACK')&&!signature.startsWith('NEKOPACK4A')):family==='yuris'?signature.startsWith('YPF\0'):/^BSXScript\s*3\.[0-3]/.test(signature)){source=name;scan=sub;break}}finally{await f.close()}}if(source)break}
  if(!source)return null
  const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[join(loc.base,scan==='.'?'':scan)||'.'];const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||family+'::'+path.basename(scope.media).toLowerCase().replace(/[^a-z0-9]/g,'');scope.logs.push(family+' 原始容器：'+source);for(const note of loc.entry.notes)scope.logs.push(note);return found
 }

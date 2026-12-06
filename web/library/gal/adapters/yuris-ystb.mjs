@@ -101,6 +101,8 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
       : null,
     initialVariables: metadata?.initialVariables || {},
     forwarders: metadata?.forwarders || {},
+    nativeFace: metadata?.face || null,
+    nativeFaceError: metadata?.faceError || '',
     imageOrigins: metadata?.origins || {},
     imageAliases: metadata?.aliases || {},
     opts: opts(options),
@@ -425,6 +427,7 @@ export function parse(text, ctx = {}, meta = {}) {
     } else if (c.name === 'IFEND') {
       if (branches.at(-1)?.stop === pc) branches.pop()
     } else if (['LABEL', 'RETURNCODE', 'PREP', 'IFBLEND'].includes(c.name)) continue
+    else if (c.name === 'END') break
     else if (c.name === 'RETURN') {
       if (stack.length) pc = stack.pop()
       else break
@@ -478,6 +481,44 @@ export function parse(text, ctx = {}, meta = {}) {
             primaryBackground = true
           }
         }
+      } else if (o.runtime === 'eris' && label === 'es.FACE') {
+        const face = ctx.nativeFace,
+          file = String(v(1) || ''),
+          slot = 'yuris:ui:face'
+        if (!file) {
+          emit({ op: 'overlayOff', slot })
+          continue
+        }
+        if (!face) {
+          raw(c, 'face-definition:' + (ctx.nativeFaceError || 'absent'))
+          continue
+        }
+        const rule = face.rules.find((r) => file.toLowerCase().startsWith(r.prefix.toLowerCase())),
+          qualified = face.directory + (rule?.directory || '') + file,
+          src = find(qualified, o.imageExts)
+        if (!src) {
+          emit({ op: 'overlayOff', slot })
+          stats.nativeMissing ??= {}
+          stats.nativeMissing.face = (stats.nativeMissing.face || 0) + 1
+          continue
+        }
+        const x = face.x + (rule?.x || 0),
+          y = face.y + (rule?.y || 0)
+        emit({
+          op: 'overlay',
+          slot,
+          src,
+          stage,
+          fit: 'none',
+          anchor: [0, 0],
+          x: x - stage[0] / 2,
+          y: y - stage[1] / 2,
+          z: face.z,
+          kind: 'ui',
+          ...(face.fadeRight ? { fadeRight: face.fadeRight } : {}),
+          crossfade: true,
+          fade: 0.15,
+        })
       } else if (o.runtime === 'eris' && label === 'es.SND') {
         const mode = Number(v(1)),
           file = v(2)

@@ -181,3 +181,44 @@ assert.deepEqual(
   ],
 )
 console.log('PASS XYZ coordinate/depth transaction and native replay counter registrations')
+
+const { prepare: prepareYuris } = await import('../../web/library/gal/adapters/yuris-ystb.mjs')
+const face = {
+    directory: 'cg/face/',
+    x: 12,
+    y: 34,
+    z: 15,
+    fadeRight: [40, 60],
+    rules: [{ prefix: 'ROLE_', directory: 'r/', x: 2, y: 3 }],
+  },
+  faceCatalog = JSON.stringify({ format: 'yuris-catalog/1', programs: [], replay: [], face }),
+  faceCtx = await prepareYuris({
+    texts: { 'native-catalog.json': faceCatalog },
+    files: ['arc/res/cg/face/r/ROLE_01.png'],
+  }),
+  faceScene = parse(
+    JSON.stringify({
+      format: 'yuris-ystb/1',
+      stage: [1600, 900],
+      commands: [call('es.FACE', 'ROLE_01'), text, call('es.FACE', ''), text],
+    }),
+    faceCtx,
+  ),
+  faceSpec = stateAt(faceScene, 0).overlays[0]
+assert.equal(faceSpec.src, 'arc/res/cg/face/r/ROLE_01.png')
+assert.equal(faceSpec.x, 14 - 800)
+assert.equal(faceSpec.y, 37 - 450)
+assert.deepEqual(faceSpec.fadeRight, [40, 60])
+assert.equal(stateAt(faceScene, 1).overlays.length, 0)
+const missingFaceCtx = await prepareYuris({
+    texts: { 'native-catalog.json': faceCatalog },
+    files: ['arc/res/cg/stand/r/ROLE_01.png'],
+  }),
+  missingFace = parse(
+    JSON.stringify({ format: 'yuris-ystb/1', commands: [call('es.FACE', 'ROLE_01'), text] }),
+    missingFaceCtx,
+  )
+assert.equal(stateAt(missingFace, 0).overlays.length, 0)
+assert.equal(missingFace.stats.nativeMissing.face, 1)
+assert.equal(missingFace.stats.unresolved['cg/face/r/ROLE_01'], 1)
+console.log('PASS native FACE directory/prefix/geometry, empty removal and no unrelated stand substitution')
