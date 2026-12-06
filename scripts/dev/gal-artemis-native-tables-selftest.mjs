@@ -14,7 +14,7 @@ const native = `init={game_scale={1920,1080,}}\ncsv={extra_scene={\n scene01={1,
 const metadata = readArtemisNativeTables(native)
 assert.deepEqual(metadata.stage, [1920, 1080])
 assert.equal(metadata.bgm.bgm52.file, 'bgm52_a')
-assert.equal(metadata.bgm.bgm52.loopEnd, 125144)
+assert.equal(metadata.bgm.bgm52.timing.loopMilliseconds, 125144)
 const animation = readImageRecipe(
   'ipt={mode="anime_full",base={w=1920,h=1080,time=100,max=3,loop=0},{"one"},{"two"},{"none"}}',
 )
@@ -42,6 +42,7 @@ await fs.writeFile(
     { name: 'script/main.ast', data: Buffer.from(main) },
     { name: 'script/scene01.ast', data: Buffer.from(wrapper) },
     { name: 'sound/bgm/bgm52_a.ogg', data: Buffer.from('OggSactual fixture') },
+    { name: 'sound/bgm/bgm52_b.ogg', data: Buffer.from('OggSactual loop fixture') },
     { name: 'image/anime/effect.ogv', data: Buffer.from('fixture video') },
   ]),
 )
@@ -81,7 +82,12 @@ const scene = parse(main, ctx, { scene: 'scene' }),
   commands = scene.steps.flatMap((s) => s.commands)
 assert.equal(commands.find((c) => c.op === 'text').segments[0].text, '中文')
 assert.equal(commands.find((c) => c.op === 'bgm').src, 'sound/bgm/bgm52_a.ogg')
-assert.deepEqual(commands.find((c) => c.op === 'bgm').loopRegion, [27.429, 125.144])
+assert.equal(commands.find((c) => c.op === 'bgm').loopSrc, 'sound/bgm/bgm52_b.ogg')
+assert.equal(
+  commands.find((c) => c.op === 'bgm').loopRegion,
+  undefined,
+  'music room durations must never become invalid seek endpoints in the intro file',
+)
 assert.ok(commands.some((c) => c.op === 'set' && c.var === 's.r18' && c.value === 1))
 assert.ok(
   commands.some(

@@ -415,6 +415,7 @@ export function parse(text, ctx = null, meta = {}) {
   }
   function onSound(name, cmd) {
     if (name === 'bgm') {
+      if (num(param(cmd, 'unlock')) === 1) { count('ignored', 'bgm:unlock'); return }
       const file = strParam(cmd, 'file')
       if (file) {
         stats.bgm.referenced += 1
@@ -422,8 +423,10 @@ export function parse(text, ctx = null, meta = {}) {
         const hit = find([`${opt.bgmDir}/${nativeFile}`], opt.audioExts) || findByName(nativeFile, opt.audioExts)
         if (hit) {
           stats.bgm.resolved += 1
-          const row = ctx?.native?.bgm?.[file], start = row?.loopStart / 1000, end = row?.loopEnd / 1000
-          emit({ op: 'bgm', src: hit, ...(Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start ? { loopRegion: [start, end] } : {}) })
+          const row = ctx?.native?.bgm?.[file]
+          const body = row?.timing?.loopMilliseconds > 0 && /_a$/i.test(nativeFile) ? nativeFile.replace(/_a$/i, '_b') : ''
+          const loopSrc = body ? find([`${opt.bgmDir}/${body}`], opt.audioExts) || findByName(body, opt.audioExts) : ''
+          emit({ op: 'bgm', src: hit, ...(loopSrc ? { loopSrc } : {}) })
         } else { stats.bgm.unresolved += 1; if (hasIndex) count('unresolved', `bgm:${file}`) }
       } else if (num(param(cmd, 'stop')) === 1) emit({ op: 'bgmStop', fade: Math.min(10, num(param(cmd, 'time')) / 1000) })
     } else {

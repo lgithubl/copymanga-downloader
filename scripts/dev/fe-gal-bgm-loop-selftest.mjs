@@ -20,6 +20,10 @@ wav.writeUInt16LE(16, 34)
 wav.write('data', 36)
 wav.writeUInt32LE(samples * 2, 40)
 for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(Math.sin((i * Math.PI * 880) / rate) * 3000), 44 + i * 2)
+const nativePair =
+  process.env.GAL_BGM_INTRO && process.env.GAL_BGM_BODY
+    ? { intro: await readFile(process.env.GAL_BGM_INTRO), body: await readFile(process.env.GAL_BGM_BODY) }
+    : null
 const errors = [],
   server = createServer(async (req, res) => {
     try {
@@ -30,8 +34,9 @@ const errors = [],
         return
       }
       if (url.pathname === '/tone.wav') {
-        res.setHeader('Content-Type', 'audio/wav')
-        res.end(wav)
+        const actual = nativePair?.[url.searchParams.get('path')]
+        res.setHeader('Content-Type', actual ? 'audio/ogg' : 'audio/wav')
+        res.end(actual || wav)
         return
       }
       if (url.pathname === '/favicon.ico') {
@@ -70,7 +75,7 @@ try {
     }
     window.Audio.prototype = Native.prototype
     const { createGalPlayer } = await import('/gal-player.js')
-    window.openPlayer = (loopRegion) => {
+    window.openPlayer = (loopRegion, loopSrc, src = 'tone') => {
       window.player?.destroy()
       document.body.replaceChildren()
       const host = document.createElement('div')
@@ -86,7 +91,7 @@ try {
               {
                 index: 0,
                 commands: [
-                  { op: 'bgm', src: 'tone', ...(loopRegion ? { loopRegion } : {}) },
+                  { op: 'bgm', src, ...(loopRegion ? { loopRegion } : {}), ...(loopSrc ? { loopSrc } : {}) },
                   { op: 'text', segments: [{ text: 'audio test' }] },
                 ],
               },
@@ -105,10 +110,37 @@ try {
   assert.ok(result.times.filter((t, i) => i && t < result.times[i - 1] - 0.05).length >= 2, JSON.stringify(result))
   await page.evaluate(() => openPlayer(null))
   await page.waitForFunction(() => audios.at(-1).loop && !audios.at(-1).paused)
+  await page.evaluate((paired) => openPlayer(null, 'body', paired ? 'intro' : 'tone'), Boolean(nativePair))
+  if (nativePair) {
+    await page.waitForFunction(() => audios.at(-1).src.includes('path=intro'))
+    await page.evaluate(() => {
+      audios.at(-1).playbackRate = 16
+    })
+  }
+  await page.waitForFunction(
+    () =>
+      audios.at(-1).src.includes('path=body') &&
+      audios.at(-1).loop &&
+      !audios.at(-1).paused &&
+      audios.at(-1).currentTime > 0.05 &&
+      audios.at(-1).readyState >= 2,
+    null,
+    { timeout: 12000 },
+  )
+  if (nativePair) {
+    const body = await page.evaluate(() => ({
+      duration: audios.at(-1).duration,
+      currentTime: audios.at(-1).currentTime,
+    }))
+    assert.ok(Number.isFinite(body.duration) && body.duration > 0 && body.currentTime > 0, JSON.stringify(body))
+    console.log('Original native BGM intro completed and loop body decoded:', body)
+  }
   await page.evaluate(() => player.destroy())
   assert.ok(await page.evaluate(() => audios.every((a) => a.paused)))
   assert.deepEqual(errors, [])
-  console.log('PASS real browser BGM interval repeats, legacy whole-file looping, replacement and destroy cleanup')
+  console.log(
+    'PASS real browser BGM interval repeats, intro-to-body playback, legacy whole-file looping, replacement and destroy cleanup',
+  )
 } finally {
   await browser?.close()
   server.closeAllConnections()

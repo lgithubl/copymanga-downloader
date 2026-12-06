@@ -986,11 +986,11 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     for (const [audio, raf] of fadingBgm) { cancelAnimationFrame(raf); audio.pause() }
     fadingBgm.clear()
   }
-  function setBgm(src, fade = 0, region = null) {
+  function setBgm(src, fade = 0, region = null, loopSrc = '') {
     // A previous fade already detached its Audio from bgmAudio. A later
     // immediate stop must still silence it, including when bgmSrc is empty.
     if (!src && !fade) stopBgmFades()
-    const loopKey = JSON.stringify(region)
+    const loopKey = JSON.stringify([region, loopSrc])
     if (src === bgmSrc && loopKey === bgmLoopKey) return
     bgmLoopKey = loopKey
     const old = bgmAudio
@@ -999,8 +999,17 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     if (old) fadeOut(old, fade)
     if (!src) return
     const audio = new Audio(url(src))
+    let playingSrc = src
     const interval = Array.isArray(region) && region.length === 2 && region.every(Number.isFinite) && region[0] >= 0 && region[1] > region[0] ? region : null
-    audio.loop = !interval
+    audio.loop = !interval && !loopSrc
+    if (loopSrc) {
+      let body = false
+      audio.addEventListener('ended', () => {
+        if (body || audio !== bgmAudio || destroyed) return
+        body = true; playingSrc = loopSrc; audio.src = url(loopSrc); audio.loop = true; audio.load()
+        if (wantBgm) audio.play().catch(() => {})
+      })
+    }
     if (interval) {
       const repeat = () => {
         if (audio !== bgmAudio || destroyed || !wantBgm) return
@@ -1010,7 +1019,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       audio.addEventListener('ended', repeat)
     }
     audio.volume = volumeGain(bgmVolume)
-    audio.addEventListener('error', () => markMissing(src))
+    audio.addEventListener('error', () => markMissing(playingSrc))
     bgmAudio = audio
     if (wantBgm) audio.play().catch(() => {})   // 没有用户手势时浏览器会拒绝，第一次点击后下一次切换就能响
   }
@@ -1560,7 +1569,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     paintStand()
     paintOverlays(false, true)
     paintCamera(false)
-    setBgm(state.bgm, 0, state.bgmLoop)
+    setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc)
     setBgse(state.bgse)
     setBgVoices(state.bgvoices)
     paintUi(true)
@@ -1594,7 +1603,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       paintBg(state.bg, 0, true); paintBgFx(false); paintBlack(true); paintWhite(true)
       paintStand(); paintOverlays(); paintCamera(false); paintUi(true)
       if (step.interactionChoice) paintSpines(false)
-      setBgm(state.bgm, 0, state.bgmLoop); setBgse(state.bgse); setBgVoices(state.bgvoices)
+      setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc); setBgse(state.bgse); setBgVoices(state.bgvoices)
     }
     const replyChoice=sceneChoices.get(step.interactionReplyFor)
     singleInteractionContinue=Boolean(replyChoice?.autoSingle&&visibleChoiceOptions(replyChoice,state.vars).filter(o=>o.interaction).length===1)
@@ -1662,7 +1671,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           if(command.state){
             paintBg(state.bg,0,true);paintBgFx(false);paintBlack(true);paintWhite(true)
             paintStand();paintOverlays();paintCamera(false);paintSpines(false);paintMovie(true);paintLive2d()
-            setBgm(state.bgm, 0, state.bgmLoop);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
+            setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
           }
           break
         case 'rpgText':
@@ -1708,7 +1717,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           await sleep(seconds)
           break
         case 'bgm':
-          setBgm(command.src, 0, command.loopRegion)
+          setBgm(command.src, 0, command.loopRegion, command.loopSrc)
           break
         case 'bgmStop':
           setBgm('', command.fade)

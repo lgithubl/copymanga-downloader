@@ -199,10 +199,12 @@ export function applyCommand(state, command, choices = null) {
       break
     case 'bgm':
       state.bgm = command.src
+      state.bgmLoopSrc = typeof command.loopSrc === 'string' ? command.loopSrc : ''
       state.bgmLoop = Array.isArray(command.loopRegion) && command.loopRegion.length === 2 && command.loopRegion.every(Number.isFinite) && command.loopRegion[0] >= 0 && command.loopRegion[1] > command.loopRegion[0] ? command.loopRegion.slice() : null
       break
     case 'bgmStop':
       state.bgm = ''
+      state.bgmLoopSrc = ''
       state.bgmLoop = null
       break
     case 'fade':   // to: black（黑场）/ clear（去掉黑场）/ white（淡到白屏并保持，FADE_OUT2,white）

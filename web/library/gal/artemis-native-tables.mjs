@@ -17,8 +17,15 @@ export function readArtemisNativeTables(text) {
   })
   const bgm = Object.fromEntries(
     entries(music).flatMap(([id, row]) => {
-      const [, file, variants, loopStart, loopEnd, fade] = list(row)
-      return typeof file === 'string' ? [[String(id), { file, variants, loopStart, loopEnd, fade }]] : []
+      const [, file, variants, first, repeat, fade] = list(row)
+      const time = list(row?.get?.('time'))
+      // extra/bgm.lua uses initial duration + repeated duration, not absolute seek points.
+      const timing = {
+        introMilliseconds: time[0] ?? first,
+        loopMilliseconds: time[1] ?? repeat,
+        fadeMilliseconds: time[2] ?? fade,
+      }
+      return typeof file === 'string' ? [[String(id), { file, variants, timing }]] : []
     }),
   )
   const scale = list(init?.get?.('game_scale'))
