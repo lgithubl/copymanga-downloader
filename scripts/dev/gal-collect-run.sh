@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.03"
+VERSION="4.04"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:omega-followup$'
+ROUND_RULES='^publisher:amuse-probe$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -229,7 +229,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^publisher:amuse-probe$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -3760,10 +3760,13 @@ def omega_detail_files(items):
     payload.append(('__omega/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
-def collect_omega_probe():
+def collect_publisher_probe():
     import unicodedata
-    publishers=[];visited=0
-    def publisher(name):return unicodedata.normalize('NFKC',name).casefold().replace(' ','')=='ωstar'
+    amuse=RULES_RE.pattern=='^publisher:amuse-probe$'
+    publisher_name='AMUSE CRAFT EROTICA'if amuse else'ωstar'
+    rule='publisher:amuse-probe'if amuse else'publisher:omega-probe'
+    publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n']
+    def publisher(name):return re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',name).casefold())==('amusecrafterotica'if amuse else'ωstar')
     for base in (root,os.path.join(root,'[G]'),os.path.join(root,'Archive')):
         if not os.path.isdir(base):continue
         if publisher(os.path.basename(base)):publishers.append(base)
@@ -3777,17 +3780,19 @@ def collect_omega_probe():
             publishers.append(d);ds[:]=[];continue
         ds[:]=sorted(n for n in ds if depth<3 and not EXCL.search(n+'/') and n.lower()not in('00script','cache','gal-download','arc','node_modules','bundles','runs','repair-backups','data','gamedata','image','images','img','audio','sound','movie','movies'))
         if any(MARK.search(n)for n in fs):ds[:]=[]
-    if not publishers:raise RuntimeError('未找到 ωstar 目录；未采其他游戏')
+    if not publishers:raise RuntimeError('未找到 '+publisher_name+' 目录；未采其他游戏')
     publishers=list(dict.fromkeys(publishers))
     games=[]
     for folder in publishers:
         for d,ds,fs in walk_follow(folder):
             rel=os.path.relpath(d,folder);depth=0 if rel=='.'else rel.count(os.sep)+1
-            if any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)for n in fs):games.append(d);ds[:]=[]
+            hit=any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)for n in fs)
+            directory_rows.append('%s\t%d\n'%(os.path.relpath(d,root),hit))
+            if hit:games.append(d);ds[:]=[]
             else:ds[:]=sorted(n for n in ds if depth<4 and not EXCL.search(n+'/') and n.lower()not in('node_modules','arc'))
     games=list(dict.fromkeys(games))
-    
-    if not games or len(games)>32:raise RuntimeError('ωstar game count outside 1..32: '+str(len(games)))
+
+    if not games or len(games)>(64 if amuse else 32):raise RuntimeError(publisher_name+' game count outside allowed range: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
@@ -3796,22 +3801,22 @@ def collect_omega_probe():
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,(512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher probe exceeds 64MiB')
+        if total>min(TOTAL_MAX,(320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
                 for name,data,mtime in payload:
                     info=tarfile.TarInfo(gid+'/'+name);info.size=len(data);info.mtime=mtime;archive.addfile(info,io.BytesIO(data))
-                    manifest.append('%s\t%s\tprobe\tpublisher:omega-probe\t%d\t%d\t%s\n'%(gid,name,len(data),len(data),hashlib.sha256(data).hexdigest()))
+                    manifest.append('%s\t%s\tprobe\t%s\t%d\t%d\t%s\n'%(gid,name,rule,len(data),len(data),hashlib.sha256(data).hexdigest()))
         split.close();rel=os.path.relpath(game,root)
         rows.append('%s\t%s\t%s\t%d\t%d\t%d\n'%(gid,rel,','.join(engines_of(items)),len(items),len(payload),size))
         say('%s %s: %d files; bounded evidence %.2fMiB'%(gid,rel,len(items),size/MB))
-    for name,data in {'games.tsv':''.join(rows),'manifest.tsv':''.join(manifest),'info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'rule':'publisher:omega-probe','games':len(games),'bytes':total},ensure_ascii=False)}.items():
+    for name,data in {'games.tsv':''.join(rows),'manifest.tsv':''.join(manifest),'publisher-directories.tsv':''.join(directory_rows),'info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'rule':rule,'publisher':publisher_name,'games':len(games),'bytes':total},ensure_ascii=False)}.items():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
-        collect_omega_probe();return
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+        collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd$':
