@@ -114,10 +114,10 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.53"
+VERSION="4.54"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:kumanomi-detail$'
+ROUND_RULES='^new-games:faultsa-d240$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -232,7 +232,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -3826,12 +3826,50 @@ def amuse_detail_files(items):
     payload.append(('__amuse/index.json',json.dumps({'sourceReadOnly':True,'bytes':used,'archives':archives,'ranges':ranges},ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
+def faultsa_runtime_audit(game):
+    report={'sourceReadOnly':True,'items':[],'native':None,'metadataScanTruncated':False}
+    native=os.path.join(game,'arc','native.json')
+    if os.path.isfile(native)and os.path.getsize(native)<=16*MB:
+        with open(native,'rb')as f:doc=json.load(f)
+        report['native']={'profiles':doc.get('profiles'),'warnings':doc.get('warnings'),'media':{k:v for k,v in doc.get('media',{}).items()if re.search(r'(cgh1[01](?:_0[1-5])?|bg35|black|white)\.bmp$',k,re.I)},'scenes':[r for k in('scenes','special')for r in doc.get(k,[])if'd240b_h'in str(r).lower()]}
+    ancestors=[];current=os.path.realpath(root)
+    for _ in range(8):
+        ancestors.append(current);parent=os.path.dirname(current)
+        if parent==current:break
+        current=parent
+    candidates=[env['GAL_COLLECT_META_DIR']]if env.get('GAL_COLLECT_META_DIR')else[p for base in ancestors for p in(os.path.join(base,'library-meta','gal'),os.path.join(base,'cache','library-meta','gal'))]
+    seen=set();used=0;checked=0
+    for base in candidates:
+        base=os.path.realpath(base)
+        if base in seen or not os.path.isdir(base):continue
+        seen.add(base)
+        for d,ds,fs in os.walk(base):
+            ds[:]=sorted(ds)if os.path.relpath(d,base).count(os.sep)<2 else[]
+            for name in sorted(fs):
+                if not name.endswith('.json'):continue
+                file=os.path.join(d,name);size=os.path.getsize(file)
+                if size>MB:continue
+                used+=size;checked+=1
+                if used>64*MB or checked>10000:report['metadataScanTruncated']=True;break
+                try:
+                    with open(file,'rb')as f:doc=json.load(f)
+                except(ValueError,OSError,UnicodeError):continue
+                cfg=doc.get('config')or(doc.get('gal')or{}).get('config')or{}
+                if'faultsa'not in(str(doc.get('source',''))+' '+str(cfg.get('game',''))+' '+str(doc.get('title',''))).casefold():continue
+                fields=('game','scriptRoots','resourceRoots','scriptExtensions','thumbRender','thumbSkip','cover')
+                projection={k:cfg[k]for k in fields if k in cfg};opts=(cfg.get('adapterOptions')or{}).get('ciel::txt',{})
+                projection['adapterOptions']={'ciel::txt':{k:opts[k]for k in('dir','stage','encoding','sharedResources','animation','initialVariables')if k in opts}}
+                report['items'].append({'itemId':doc.get('itemId'),'title':doc.get('title'),'source':doc.get('source'),'adapters':doc.get('adapters'),'updatedAt':doc.get('updatedAt'),'config':projection})
+            if report['metadataScanTruncated']:break
+        if report['metadataScanTruncated']:break
+    return [('__fault/runtime.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time()))]
+
 def fault_detail_files(items):
     payload=[];ranges=[];archives=[];used=0;seen=set()
     def part(e,off,n,why):
         nonlocal used
         if (e.rel,off,n)in seen:return
-        if off<0 or n<0 or off+n>e.size or n>4*MB or used+n>(64 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Fault evidence bounds: '+e.rel)
+        if off<0 or n<0 or off+n>e.size or n>4*MB or used+n>(64 if RULES_RE.pattern in('^new-games:faultsa-detail$','^new-games:faultsa-d240$')else 12)*MB:raise RuntimeError('Fault evidence bounds: '+e.rel)
         with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
         if len(data)!=n:raise RuntimeError('Fault source changed: '+e.rel)
         name='__fault/ranges/'+e.rel+'/'+str(off)+'-'+str(n)+'.bin';payload.append((name,data,e.mtime));seen.add((e.rel,off,n));used+=n
@@ -3839,6 +3877,8 @@ def fault_detail_files(items):
         return data
     image_samples=0;voice_samples=0
     wanted={'white.bmp','cgh09_01.bmp','cgh09_02.bmp','cgh09_03.bmp','bg36d1.bmp','cgh07.bmp','cgh07_01.bmp','cgh07_02.bmp','cgh08.bmp','cgh08_01.bmp','cgh08_1_mvi.bmp','cgh08_2_mvi.bmp','cgh09.bmp','cgh09_mvi.bmp','bg26d.bmp','aita_p1.bmp','aita_p2.bmp','ai03a.bmp','ai03.bmp','ai03a_2.bmp','ai03a_w1.bmp','ai03_w1.bmp','ai03a_w2.bmp','bgm03.ogg','ai1309.ogg','sky_sun.bmp','lens1.bmp','lens2.bmp','lens3.bmp','black.bmp','bgm01_01.ogg','bgm01_03.ogg','bgm05.ogg','cgh25_03.bmp','bg25d.bmp','mise_n1.bmp','mi04a.bmp','mi04a_w1.bmp','fs_cgh03_01.bmp','fs_mio0001.ogg','ai00000a.ogg'}
+    d240=RULES_RE.pattern=='^new-games:faultsa-d240$'
+    if d240: wanted={'cgh10.bmp','cgh10_01.bmp','cgh11.bmp','cgh11_01.bmp','cgh11_02.bmp','cgh11_03.bmp','cgh11_04.bmp','cgh11_05.bmp','bg35.bmp','black.bmp','white.bmp'}
     for e in items:
         if not e.rel.lower().endswith('.arc'):continue
         with open(e.path,'rb')as f:head=f.read(8)
@@ -3870,6 +3910,7 @@ def fault_detail_files(items):
             if choice:picks.append(choice);voice_samples+=1
         for row in picks:part(e,row['offset'],row['size'],'complete-media-format-sample:'+row['name'])
     movies=[e for e in items if re.search(r'(^|/)movie/[^/]+\.bmp$',e.rel,re.I)]
+    if d240: movies=[]
     for e in movies:part(e,0,min(e.size,16384),'movie-real-format-header')
     selected=next((e for e in sorted(movies,key=lambda e:e.size)if '_mv.bmp'in e.rel.lower()and e.size<=2*MB),None)
     if selected:part(selected,0,selected.size,'one-complete-short-movie-codec-validation')
@@ -4174,8 +4215,8 @@ def collect_publisher_probe():
     heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')
     monako=RULES_RE.pattern in('^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$')
     casket=RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$')
-    faultsa=RULES_RE.pattern=='^new-games:faultsa-detail$'
-    fault=RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$')
+    faultsa=RULES_RE.pattern in('^new-games:faultsa-detail$','^new-games:faultsa-d240$')
+    fault=RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')
     amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$')
     publisher_name='くまのみそふと'if kumanomi else'eRONDO'if erondo else'Heliodor'if heliodor else'MONAKO'if monako else'Casket'if casket else'FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
     rule=RULES_RE.pattern.strip('^$')if kumanomi or erondo or heliodor or monako or amuse or fault or casket else'publisher:omega-probe'
@@ -4231,7 +4272,8 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=erondo_engine_files(items)if RULES_RE.pattern=='^publisher:erondo-engine$'else erondo_detail_files(items)if RULES_RE.pattern in('^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:kumanomi-detail$','^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=erondo_engine_files(items)if RULES_RE.pattern=='^publisher:erondo-engine$'else erondo_detail_files(items)if RULES_RE.pattern in('^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:kumanomi-detail$','^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        if RULES_RE.pattern=='^new-games:faultsa-d240$':payload.extend(faultsa_runtime_audit(game))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
@@ -4249,7 +4291,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return

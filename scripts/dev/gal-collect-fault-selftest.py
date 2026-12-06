@@ -54,3 +54,19 @@ r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root/'[G]/[]')],en
 assert(base/'alias/games.tsv').read_text().count('\n')==2
 assert 'FaultSA'in(base/'alias/games.tsv').read_text()
 print('PASS exact FaultSA symlink discovered even when its differently named target was visited earlier')
+# Exact D240 audit: only the selected static CG entries and this game's config.
+d=root/'AAAStore/FaultA';entries=[('CGH10.bmp',b'A'*4096),('CGH11.bmp',b'B'*4096),('NOTNEEDED.bmp',b'C'*4096)];key=b'FaultSA';start=8+44*len(entries);index=b'';payload=b''
+for name,body in entries:
+ index+=name.encode().ljust(32,b'\0')+struct.pack('<III',len(body),len(body),start+len(payload));payload+=body
+(d/'ev1.arc').write_bytes(struct.pack('<II',len(entries),0)+bytes((v-key[i%len(key)])%256 for i,v in enumerate(index))+payload)
+meta=root/'cache/library-meta/gal/aa/bb';meta.mkdir(parents=True)
+(meta/'item.json').write_text(json.dumps({'source':{'path':'/gal/FaultSA'},'config':{'game':{'id':'ciel::FaultSA'},'adapterOptions':{'ciel::txt':{'sharedResources':{'A':[{'dir':'S'}]}}}},'secret':'DO-NOT-COLLECT'}))
+before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+env.update(GAL_COLLECT_OUT=str(base/'d240'),GAL_COLLECT_RULES='^new-games:faultsa-d240$')
+r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root/'[G]/[]')],env=env,capture_output=True,text=True);assert r.returncode==0,(r.stdout+r.stderr)[-3000:]
+with tarfile.open(next((base/'d240').glob('*.part-*')))as t:
+ names=t.getnames();j=json.load(t.extractfile(next(n for n in names if n.endswith('__fault/index.json'))));why=[r['why']for r in j['ranges']if r['size']==4096]
+ assert 'complete-media-format-sample:CGH10.bmp'in why and 'complete-media-format-sample:CGH11.bmp'in why and not any('NOTNEEDED'in w for w in why)
+ runtime=json.load(t.extractfile(next(n for n in names if n.endswith('__fault/runtime.json'))));assert len(runtime['items'])==1 and 'DO-NOT-COLLECT'not in json.dumps(runtime)
+assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+print('PASS D240 exact static media, saved game config projection, decoy exclusion and read-only source')
