@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.13"
+VERSION="4.14"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:faultsa-detail$'
@@ -3863,7 +3863,7 @@ def collect_publisher_probe():
     amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$')
     publisher_name='FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
     rule=RULES_RE.pattern.strip('^$')if amuse or fault else'publisher:omega-probe'
-    publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n']
+    publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n'];near=[]
     def publisher(name):
         normalized=re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',name).casefold())
         return normalized=='faultsa'if faultsa else normalized in ('faulta','faults') if fault else normalized==('amusecrafterotica'if amuse else'ωstar')
@@ -3876,11 +3876,14 @@ def collect_publisher_probe():
         visited+=1
         if visited>20000:raise RuntimeError('Publisher discovery directory limit')
         rel=os.path.relpath(d,root);depth=0 if rel=='.'else rel.count(os.sep)+1
+        if faultsa and 'fault'in os.path.basename(d).casefold():near.append(os.path.relpath(d,root))
         if publisher(os.path.basename(d)):
             publishers.append(d);ds[:]=[];continue
-        ds[:]=sorted(n for n in ds if depth<3 and not EXCL.search(n+'/') and n.lower()not in('00script','cache','gal-download','arc','node_modules','bundles','runs','repair-backups','data','gamedata','image','images','img','audio','sound','movie','movies'))
-        if any(MARK.search(n)for n in fs):ds[:]=[]
-    if not publishers:raise RuntimeError('未找到 '+publisher_name+' 目录；未采其他游戏')
+        ds[:]=sorted(n for n in ds if depth<(7 if faultsa else 3) and not EXCL.search(n+'/') and n.lower()not in('00script','cache','gal-download','arc','node_modules','bundles','runs','repair-backups','data','gamedata','image','images','img','audio','sound','movie','movies'))
+        if not faultsa and any(MARK.search(n)for n in fs):ds[:]=[]
+    if not publishers:
+        if faultsa:say('Fault邻近目录（仅名称）：'+json.dumps(near,ensure_ascii=False))
+        raise RuntimeError('未找到 '+publisher_name+' 目录；未采其他游戏')
     publishers=list(dict.fromkeys(publishers))
     games=[]
     for folder in publishers:
