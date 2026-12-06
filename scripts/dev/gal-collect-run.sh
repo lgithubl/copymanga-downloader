@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.21"
+VERSION="4.22"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^new-games:faultsa-detail$'
+ROUND_RULES='^publisher:amuse-compat$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -229,7 +229,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -3762,6 +3762,7 @@ def omega_detail_files(items):
 
 def amuse_detail_files(items):
     requested={'g01': ['ev/ev003a01.pgd', 'ev/ev003a03.pgd', 'ev/ev003a02.pgd', 'ev/ev003a06.pgd', 'voice/vo01_0088.ogg', 'voice/vo01_0089.ogg', 'ev/ev011a01.pgd', 'ev/ev011a02.pgd', 'ev/ev011a03.pgd', 'ev/ev011a08.pgd', 'ev/ev011a05.pgd', 'voice/vo02_0087.ogg', 'voice/vo02_0088.ogg', 'bgm/bgm10.ogg', 'se/se99_m045b.ogg'], 'g02': ['ev/ev118b07.pgd', 'etc/etc_ev118b07_x2.pgd', 'bk/bkl009a.jpg', 'etc/etc_effect03.pgd', 'etc/gion_kutyu00.pgd', 'etc/gion_toiki01.pgd', 'etc/gion_toiki00.pgd', 'ev/ev118b08.pgd', 'etc/etc_title.pgd', 'voice/vo02_0001.ogg', 'voice/vo02_0002.ogg', 'bk/bk003b.jpg', 'bk/bk000b.jpg', 'st/st02a_c130.pgd', 'st/st02a_a030.pgd', 'st/st02a_a020.pgd', 'st/st02a_c040.pgd', 'st/st02a_c070.pgd', 'st/st02a_a050.pgd', 'st/st02a_a080.pgd', 'voice/vo02_0075.ogg', 'voice/vo02_0080.ogg', 'se/se99_t010b.ogg', 'bgm/bgm005.ogg', 'se/se05_a017a.ogg', 'se/se02_h004e.ogg']}
+    compat=RULES_RE.pattern=='^publisher:amuse-compat$'
     game_key="g02"if any(e.rel.lower()=="youkashi.exe"for e in items)else"g01"
     payload=[];ranges=[];archives=[];used=0;seen=set()
     def part(e,off,n,why):
@@ -3774,8 +3775,10 @@ def amuse_detail_files(items):
         ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'why':why,'sha256':hashlib.sha256(data).hexdigest()})
         return data
     for e in items:
-        if e.rel.lower()in('koekoi.exe','youkashi.exe','dll/pal.dll'):
-            part(e,0,e.size,'native-call-contract-static-analysis-only');continue
+        if e.rel.lower()in('koekoi.exe','youkashi.exe','dll/pal.dll')or compat and '/'not in e.rel and e.rel.lower().endswith('.exe')and not re.search(r'unins|config|setting',e.rel,re.I):
+            if e.size>24*MB:raise RuntimeError('Native code source limit: '+e.rel)
+            for off in range(0,e.size,8*MB):part(e,off,min(8*MB,e.size-off),'native-call-contract-static-analysis-only')
+            continue
         if '/'in e.rel or not e.rel.lower().endswith('.pac'):continue
         with open(e.path,'rb')as f:head=f.read(12)
         if head[:4]!=b'PAC ':raise RuntimeError('AMUSE PAC signature: '+e.rel)
@@ -3788,16 +3791,19 @@ def amuse_detail_files(items):
             entries.append({'name':name,'offset':offset,'size':size})
         if entries[0]['offset']!=end:raise RuntimeError('AMUSE PAC first offset: '+e.rel)
         archives.append({'source':e.rel,'entries':entries})
-        if e.rel.lower()in('data.pac','csv.pac'):
-            if e.size>4*MB:raise RuntimeError('AMUSE script archive changed size: '+e.rel)
-            part(e,0,e.size,'complete-native-script-and-definition-archive')
+        if e.rel.lower()in('data.pac','csv.pac')or compat and any(re.match(r'^(script\.src|point\.dat|file\.dat|text\.dat|mem\.dat)$',r['name'],re.I)for r in entries):
+            if e.size>(16 if compat else 4)*MB:raise RuntimeError('AMUSE script archive bounds: '+e.rel)
+            for off in range(0,e.size,8*MB):part(e,off,min(8*MB,e.size-off),'complete-native-script-and-definition-archive')
         else:
+            if compat:
+                for row in entries:
+                    if re.search(r'\.(pgd|jpg|jpeg|png|bmp|tga)$',row['name'],re.I):part(e,row['offset'],min(row['size'],128),'complete-native-image-header-coverage')
             picks=entries[:2]+entries[-2:]
             for row in picks:part(e,row['offset'],min(row['size'],128),'native-resource-header')
-            if e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')or any(n.startswith(e.rel.lower()[:-4]+'/')for n in requested[game_key]):
+            if e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')or any(n.startswith(e.rel.lower()[:-4]+'/')for n in ([]if compat else requested[game_key])):
                 # Complete representative resources; never treat header-only evidence as a playable image/audio.
-                selected=entries[:2]if e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')else[]
-                selected += [row for row in entries if e.rel.lower()[:-4]+'/'+row['name'].lower()in requested[game_key]]
+                selected=entries[:2]if not compat and e.rel.lower()in('bk.pac','ev.pac','st.pac','face.pac','voice.pac','bgv.pac','bgm.pac','se.pac')else[]
+                selected += [row for row in entries if e.rel.lower()[:-4]+'/'+row['name'].lower()in ([]if compat else requested[game_key])]
                 for row in list(selected):
                     with open(e.path,'rb')as f:f.seek(row['offset']);h=f.read(min(64,row['size']))
                     if h[:4]in(b'PGD2',b'PGD3'):
@@ -3867,7 +3873,7 @@ def collect_publisher_probe():
     import unicodedata
     faultsa=RULES_RE.pattern=='^new-games:faultsa-detail$'
     fault=RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$')
-    amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$')
+    amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$')
     publisher_name='FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
     rule=RULES_RE.pattern.strip('^$')if amuse or fault else'publisher:omega-probe'
     publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n'];near=[]
@@ -3908,13 +3914,17 @@ def collect_publisher_probe():
             if hit:games.append(d);ds[:]=[]
             else:ds[:]=sorted(n for n in ds if depth<4 and not EXCL.search(n+'/') and n.lower()not in('node_modules','arc'))
     games=list(dict.fromkeys(games))
+    if RULES_RE.pattern=='^publisher:amuse-compat$':
+        targets=('ギャル子ちゃんとしっぽり温泉旅行','緊縛性奴会長','幼なじみお嬢様とHでヒミツな同棲生活','幼なじみのお姉ちゃん先生とHでナイショな関係')
+        games=[g for g in games if any(unicodedata.normalize('NFKC',os.path.basename(g)).startswith(t)for t in targets)]
+        if len(games)!=4:raise RuntimeError('AMUSE four-game compatibility targets missing: '+json.dumps(games,ensure_ascii=False))
 
     if not games or len(games)>(64 if amuse else 32):raise RuntimeError(publisher_name+' game count outside allowed range: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern=='^publisher:amuse-detail$'else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
@@ -3932,7 +3942,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
