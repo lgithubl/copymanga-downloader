@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.05"
+VERSION="4.06"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:amuse-probe$'
+ROUND_RULES='^publisher:amuse-detail$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -229,7 +229,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^publisher:amuse-probe$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -3760,11 +3760,46 @@ def omega_detail_files(items):
     payload.append(('__omega/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
+def amuse_detail_files(items):
+    payload=[];ranges=[];archives=[];used=0;seen=set()
+    def part(e,off,n,why):
+        nonlocal used
+        if (e.rel,off,n)in seen:return
+        if off<0 or n<0 or off+n>e.size or n>8*MB or used+n>16*MB:raise RuntimeError('AMUSE evidence bounds: '+e.rel)
+        with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
+        if len(data)!=n:raise RuntimeError('AMUSE source changed: '+e.rel)
+        name='__amuse/ranges/'+e.rel+'/'+str(off)+'-'+str(n)+'.bin';payload.append((name,data,e.mtime));used+=n;seen.add((e.rel,off,n))
+        ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'why':why,'sha256':hashlib.sha256(data).hexdigest()})
+        return data
+    for e in items:
+        if '/'in e.rel or not e.rel.lower().endswith('.pac'):continue
+        with open(e.path,'rb')as f:head=f.read(12)
+        if head[:4]!=b'PAC ':raise RuntimeError('AMUSE PAC signature: '+e.rel)
+        count=struct.unpack_from('<I',head,8)[0];end=0x804+count*40
+        if not 0<count<=200000 or end>e.size:raise RuntimeError('AMUSE PAC index bounds: '+e.rel)
+        index=part(e,0,end,'complete-pac-index');entries=[]
+        for i in range(count):
+            at=0x804+i*40;name=index[at:at+32].split(b'\0',1)[0].decode('cp932');size,offset=struct.unpack_from('<II',index,at+32)
+            if offset+size>e.size:raise RuntimeError('AMUSE PAC entry bounds: '+name)
+            entries.append({'name':name,'offset':offset,'size':size})
+        if entries[0]['offset']!=end:raise RuntimeError('AMUSE PAC first offset: '+e.rel)
+        archives.append({'source':e.rel,'entries':entries})
+        if e.rel.lower()in('data.pac','csv.pac'):
+            if e.size>4*MB:raise RuntimeError('AMUSE script archive changed size: '+e.rel)
+            part(e,0,e.size,'complete-native-script-and-definition-archive')
+        else:
+            picks=entries[:2]+entries[-2:]
+            for row in picks:part(e,row['offset'],min(row['size'],128),'native-resource-header')
+            for row in entries:
+                if row['name'].upper()=='CATALOG.CSV'and row['size']<=64*1024:part(e,row['offset'],row['size'],'catalog-video-purpose-table')
+    payload.append(('__amuse/index.json',json.dumps({'sourceReadOnly':True,'bytes':used,'archives':archives,'ranges':ranges},ensure_ascii=False,indent=2).encode(),int(time.time())))
+    return payload
+
 def collect_publisher_probe():
     import unicodedata
-    amuse=RULES_RE.pattern=='^publisher:amuse-probe$'
+    amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$')
     publisher_name='AMUSE CRAFT EROTICA'if amuse else'ωstar'
-    rule='publisher:amuse-probe'if amuse else'publisher:omega-probe'
+    rule=RULES_RE.pattern.strip('^$')if amuse else'publisher:omega-probe'
     publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n']
     def publisher(name):return re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',name).casefold())==('amusecrafterotica'if amuse else'ωstar')
     for base in (root,os.path.join(root,'[G]'),os.path.join(root,'Archive')):
@@ -3797,7 +3832,7 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=amuse_detail_files(items)if RULES_RE.pattern=='^publisher:amuse-detail$'else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
@@ -3815,7 +3850,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
