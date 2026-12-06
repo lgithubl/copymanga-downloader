@@ -424,7 +424,7 @@ export function parse(text, ctx = null, meta = {}) {
         if (hit) {
           stats.bgm.resolved += 1
           const row = ctx?.native?.bgm?.[file]
-          const body = row?.timing?.loopMilliseconds > 0 && /_a$/i.test(nativeFile) ? nativeFile.replace(/_a$/i, '_b') : ''
+          const body = row && /_a$/i.test(nativeFile) ? nativeFile.replace(/_a$/i, '_b') : ''
           const loopSrc = body ? find([`${opt.bgmDir}/${body}`], opt.audioExts) || findByName(body, opt.audioExts) : ''
           emit({ op: 'bgm', src: hit, ...(loopSrc ? { loopSrc } : {}) })
         } else { stats.bgm.unresolved += 1; if (hasIndex) count('unresolved', `bgm:${file}`) }

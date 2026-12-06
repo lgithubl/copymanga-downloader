@@ -154,3 +154,8 @@ assert.ok(
   !stateAt(compositing, 1).overlays.some((o) => o.slot === 'native:composite-base' || o.video),
   'clearing additive video also clears its duplicate canvas backdrop',
 )
+
+const savedTiming = ctx.native.bgm.bgm52.timing
+ctx.native.bgm.bgm52.timing = {}
+assert.equal(parse(main,ctx).steps.flatMap(s=>s.commands).find(c=>c.op==='bgm').loopSrc,'sound/bgm/bgm52_b.ogg','later native tables may omit music-room durations but still contain the actual paired loop stream')
+ctx.native.bgm.bgm52.timing = savedTiming
