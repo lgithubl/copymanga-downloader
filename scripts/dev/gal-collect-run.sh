@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.17"
+VERSION="4.18"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:faultsa-detail$'
@@ -2016,7 +2016,7 @@ def nov29_detail_files(items,label):
     def part(e,off,n,name):
         nonlocal used
         if off<0 or n<0 or off+n>e.size:raise RuntimeError('Nov29 range outside source '+e.rel)
-        if used+n>12*MB:raise RuntimeError('Nov29 per-game byte budget exceeded '+label)
+        if used+n>(16 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Nov29 per-game byte budget exceeded '+label)
         with open(e.path,'rb')as f:f.seek(off);b=f.read(n)
         if len(b)!=n:raise RuntimeError('Nov29 source truncated '+e.rel)
         used+=n;report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':off,'bytes':n,'name':name,'sha256':hashlib.sha256(b).hexdigest()})
@@ -3816,7 +3816,7 @@ def fault_detail_files(items):
     def part(e,off,n,why):
         nonlocal used
         if (e.rel,off,n)in seen:return
-        if off<0 or n<0 or off+n>e.size or n>4*MB or used+n>12*MB:raise RuntimeError('Fault evidence bounds: '+e.rel)
+        if off<0 or n<0 or off+n>e.size or n>4*MB or used+n>(16 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Fault evidence bounds: '+e.rel)
         with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
         if len(data)!=n:raise RuntimeError('Fault source changed: '+e.rel)
         name='__fault/ranges/'+e.rel+'/'+str(off)+'-'+str(n)+'.bin';payload.append((name,data,e.mtime));seen.add((e.rel,off,n));used+=n
@@ -3843,6 +3843,8 @@ def fault_detail_files(items):
         if key==b'inst':continue # installer-only contents: retain index, never copy setup payload
         if all(r['name'].lower().endswith(('.txt','.csv','.ani','.lib'))or r['name']=='鍵.bmp'for r in entries):
             part(e,0,e.size,'complete-native-scripts-and-tables');continue
+        for row in entries:
+            if row['name'].lower().endswith('.bmp'):part(e,row['offset'],min(row['size'],128),'complete-image-header-coverage')
         picks=[r for r in entries if r['name'].lower()in wanted]
         for row in entries[:2]:part(e,row['offset'],min(row['size'],128),'resource-content-header')
         if image_samples<2 and e.rel.lower()in('bg.arc','ev1.arc','std.arc','system.arc'):
