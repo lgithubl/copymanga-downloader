@@ -333,6 +333,26 @@
         "arc-index": 152064
       },
       "resourceID": 152064
+    },
+    {
+      "name": "bg07a1",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 149537
+      },
+      "resourceID": 149537
+    },
+    {
+      "name": "ev_nat_bgst06a01",
+      "type": "image",
+      "kind": "file-iar",
+      "props": {
+        "path": "erondo02_basic.iar",
+        "arc-index": 150439
+      },
+      "resourceID": 150439
     }
   ]
 }
