@@ -114,7 +114,7 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.47"
+VERSION="4.48"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:erondo-media$'
@@ -4011,7 +4011,7 @@ def erondo_detail_files(items):
     payload=[];used=0;report={'sourceReadOnly':True,'files':[],'archives':[],'scriptHashes':[]}
     def keep(e,at,n,kind):
         nonlocal used
-        if n<0 or at<0 or at+n>e.size or used+n>48*MB:raise RuntimeError('eRONDO evidence bounds: '+e.rel)
+        if n<0 or at<0 or at+n>e.size or used+n>(96 if RULES_RE.pattern=='^publisher:erondo-media$'else 48)*MB:raise RuntimeError('eRONDO evidence bounds: '+e.rel)
         with open(e.path,'rb')as f:f.seek(at);data=f.read(n)
         if len(data)!=n:raise RuntimeError('eRONDO source changed: '+e.rel)
         target='__erondo/files/%04d.bin'%len(report['files']);used+=n
@@ -4216,7 +4216,7 @@ def collect_publisher_probe():
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,(160 if erondo or heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
+        if total>min(TOTAL_MAX,(320 if erondo and RULES_RE.pattern=='^publisher:erondo-media$'else 160 if erondo or heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
