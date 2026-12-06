@@ -114,10 +114,10 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.38"
+VERSION="4.39"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:heliodor-followup$'
+ROUND_RULES='^publisher:heliodor-media$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -3909,12 +3909,12 @@ def monako_detail_files(items,label):
 
 def heliodor_detail_files(items):
     """Read complete indexes and bounded AST/native tables, never execute Lua."""
-    payload=[];report={'sourceReadOnly':True,'archives':[],'files':[],'portraitMetadata':[]};used=0
+    payload=[];report={'sourceReadOnly':True,'archives':[],'files':[],'portraitMetadata':[]};used=0;media_used=0
     followup=RULES_RE.pattern=='^publisher:heliodor-followup$'
     def keep(e,offset,data,kind,name=''):
         nonlocal used
         used+=len(data)
-        if used>24*MB:raise RuntimeError('Heliodor detail byte budget exceeded')
+        if used>(56 if RULES_RE.pattern=='^publisher:heliodor-media$'else 24)*MB:raise RuntimeError('Heliodor detail byte budget exceeded')
         target='__heliodor/files/%04d.bin'%len(report['files'])
         report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':offset,'bytes':len(data),'name':target,'nativeName':name,'kind':kind,'sha256':hashlib.sha256(data).hexdigest()})
         payload.append((target,data,e.mtime))
@@ -3983,6 +3983,12 @@ def heliodor_detail_files(items):
                         at+=n+12
                         if kind==b'IEND':break
                     report['portraitMetadata'].append(row)
+            if RULES_RE.pattern=='^publisher:heliodor-media$':
+                media_names=set(['image/anime/bg09_anime.ogv', 'image/bg/bg01c.jpg', 'image/bg/bg01d.jpg', 'image/bg/bg01k.jpg', 'image/bg/bg01m.jpg', 'image/bg/bg01n.jpg', 'image/bg/bg01o.jpg', 'image/bg/bg02c.jpg', 'image/bg/bg02d.jpg', 'image/bg/bg02m.jpg', 'image/bg/bg02n.jpg', 'image/bg/bg03c.jpg', 'image/bg/bg03d.jpg', 'image/bg/bg03m.jpg', 'image/bg/bg03n.jpg', 'image/bg/bg04c.jpg', 'image/bg/bg04d.jpg', 'image/bg/bg04m.jpg', 'image/bg/bg04n.jpg', 'image/bg/bg04p.jpg', 'image/bg/bg05c.jpg', 'image/bg/bg05d.jpg', 'image/bg/bg05m.jpg', 'image/bg/bg05n.jpg', 'image/bg/bg09c.jpg', 'image/bg/bg10c.jpg', 'image/bg/bg12c.jpg', 'image/bg/bg44d.jpg', 'image/bg/black.png', 'image/bg/zbg01o.ipt', 'image/bg/zbg12c.ipt', 'image/bg/zbg33o.ipt', 'image/bg/zbg50c.ipt', 'image/bg/zbg56d.ipt', 'image/cg/chapter_0.png', 'image/cg/ed01_cla.png', 'image/ev/ev_aaa_c23/ev_aaa_c23_02.png', 'image/fg/ale/z1/ale_z1a0500.png', 'image/fg/cla/no/cla_noa0300.png', 'image/fg/cla/no/cla_nob0300.png', 'image/fg/cla/z1/cla_z1a0300.png', 'image/fg/cla/z1/cla_z1b0300.png', 'image/fg/cla/z2/a0018.png', 'image/fg/kom/no/kom_noa0200.png', 'image/fg/kom/no/kom_nob0200.png', 'image/fg/mel/z2/b0011.png', 'image/fg/ruk/no/ruk_noa0500.png', 'image/fg/ryo/no/b0011.png', 'image/fg/ryo/z2/b0010.png', 'image/fg/tam/z1/a0014.png', 'image/fg/tam/z1/b0001.png', 'image/fg/tam/z1/b0002.png', 'image/fg/tam/z1/b0005.png', 'image/fg/war/z1/a0001.png', 'image/fg/war/z1/a0003.png', 'image/fg/war/z1/a0004.png', 'image/fg/war/z1/a0009.png', 'image/fg/war/z1/a0012.png', 'image/fg/war/z2/a0001.png', 'image/fg/war/z2/a0002.png', 'image/fg/war/z2/a0006.png', 'image/fg/yas/z2/a0001.png', 'image/fg/yas/z2/a0002.png', 'image/fg/yas/z2/a0004.png', 'sound/bgm/bgm57_catch.ogg', 'sound/se/se_0052.ogg', 'sound/se/se_0186.ogg', 'sound/vo/ale/man_ale_00186.ogg', 'sound/vo/ale/man_ale_00187.ogg', 'sound/vo/ale/man_ale_00188.ogg', 'sound/vo/ale/man_ale_00189.ogg', 'sound/vo/ale/man_ale_00190.ogg', 'sound/vo/cla/fem_cla_00670.ogg', 'sound/vo/cla/fem_cla_00671.ogg', 'sound/vo/cla/fem_cla_00672.ogg', 'sound/vo/cla/fem_cla_00673.ogg', 'sound/vo/man/man_bor_00001.ogg', 'sound/vo/man/man_bor_00002.ogg', 'sound/vo/man/man_bor_00003.ogg', 'sound/vo/man/man_bor_00004.ogg', 'sound/vo/man/man_bor_00005.ogg'])
+                selected=[r for r in entries if r['name'].endswith('.ast')]
+                for r in entries:
+                    if r['name']in media_names and media_used+r['bytes']<=18*MB:
+                        selected.append(r);media_used+=r['bytes']
             seen=set()
             for r in selected:
                 if r['name']in seen:continue
@@ -3991,13 +3997,13 @@ def heliodor_detail_files(items):
                 keep(e,r['offset'],data,'complete-native-entry',r['name'])
     report['sampleBytes']=used
     encoded=json.dumps(report,ensure_ascii=False,indent=2).encode()
-    if len(encoded)+used>32*MB:raise RuntimeError('Heliodor total detail budget exceeded')
+    if len(encoded)+used>60*MB:raise RuntimeError('Heliodor total detail budget exceeded')
     payload.append(('__heliodor/index.json',encoded,int(time.time())))
     return payload
 
 def collect_publisher_probe():
     import unicodedata
-    heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$')
+    heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$')
     monako=RULES_RE.pattern in('^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$')
     casket=RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$')
     faultsa=RULES_RE.pattern=='^new-games:faultsa-detail$'
@@ -4053,11 +4059,11 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,(96 if heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
+        if total>min(TOTAL_MAX,(160 if heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
@@ -4071,7 +4077,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
