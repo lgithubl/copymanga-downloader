@@ -4,7 +4,7 @@ import { softpalRead } from './softpal-assets.mjs'
 import { lzssDecode } from './tomoe.mjs'
 import { encodePng } from './bgi.mjs'
 const MAX = 128 * 1024 * 1024
-export async function cielIndex(file, { encoding = 'shift_jis', keys = ['FaultSA', 'while'] } = {}) {
+export async function cielIndex(file, { encoding = 'shift_jis', keys = ['FaultSA', 'while', 'inst'] } = {}) {
   const length = (await stat(file)).size,
     head = await softpalRead(file, 0, 8)
   const count = head.readUInt32LE(0),

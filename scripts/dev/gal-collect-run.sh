@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.15"
+VERSION="4.16"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:faultsa-detail$'
@@ -3829,15 +3829,17 @@ def fault_detail_files(items):
         count,compressed=struct.unpack('<II',head)
         if not 0<count<100000 or compressed not in(0,1):raise RuntimeError('Fault RPM header: '+e.rel)
         length=8+44*count;raw=part(e,0,length,'complete-RPM-index')
-        key=next((key for key in(b'FaultSA',b'while')if struct.unpack_from('<I',bytes((v+key[i%len(key)])&255 for i,v in enumerate(raw[8:52])),40)[0]==length),None)
-        if key is None:raise RuntimeError('Fault RPM scheme unknown: '+e.rel)
+        key=next((key for key in(b'FaultSA',b'while',b'inst')if struct.unpack_from('<I',bytes((v+key[i%len(key)])&255 for i,v in enumerate(raw[8:52])),40)[0]==length),None)
+        if key is None:
+            archives.append({'source':e.rel,'compressed':compressed,'entries':[],'unsupported':'index scheme unknown; complete encrypted index retained'});say('未识别归档索引，已保留加密索引：'+e.rel);continue
         table=bytes((v+key[i%len(key)])&255 for i,v in enumerate(raw[8:]));entries=[]
         for i in range(count):
             at=i*44;name=table[at:at+32].split(b'\0',1)[0].decode('cp932');orig,n,off=struct.unpack_from('<III',table,at+32)
-            if not name or off<length or off+n>e.size or orig>128*MB:raise RuntimeError('Fault RPM index mismatch: '+e.rel)
+            if not name or off<length or off+n>e.size or (key!=b'inst'and orig>128*MB):raise RuntimeError('Fault RPM index mismatch: '+e.rel)
             entries.append({'name':name,'offset':off,'size':n,'originalSize':orig})
         if entries[0]['offset']!=length:raise RuntimeError('Fault first payload offset')
         archives.append({'source':e.rel,'compressed':compressed,'entries':entries})
+        if key==b'inst':continue # installer-only contents: retain index, never copy setup payload
         if all(r['name'].lower().endswith(('.txt','.csv','.ani','.lib'))or r['name']=='鍵.bmp'for r in entries):
             part(e,0,e.size,'complete-native-scripts-and-tables');continue
         picks=[]
