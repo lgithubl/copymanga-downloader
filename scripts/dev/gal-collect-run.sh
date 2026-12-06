@@ -111,10 +111,10 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.25"
+VERSION="4.26"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:casket-probe$'
+ROUND_RULES='^publisher:casket-detail$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -3874,7 +3874,7 @@ def fault_detail_files(items):
 
 def collect_publisher_probe():
     import unicodedata
-    casket=RULES_RE.pattern=='^publisher:casket-probe$'
+    casket=RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$')
     faultsa=RULES_RE.pattern=='^new-games:faultsa-detail$'
     fault=RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$')
     amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$')
@@ -3928,7 +3928,7 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
@@ -3946,7 +3946,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:casket-probe$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return

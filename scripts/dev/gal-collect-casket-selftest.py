@@ -27,3 +27,25 @@ for archive in(base/'out').glob('*.part-*'):
     assert hashlib.sha256(data).hexdigest()==part['sha256']
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS Casket exact publisher, all child games, bounded SHA evidence, save exclusion, source unchanged:',base)
+
+import struct
+for game in ['Game A','Game B']:
+ d=root/'[G]/Casket'/game
+ for name in ['ysbin.ypf','cg.ypf']:
+  header=bytearray(32);header[:4]=b'YPF\0';struct.pack_into('<III',header,4,466,1,32)
+  (d/name).write_bytes(header+bytes(32)+b'X'*1024)
+before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+env.update(GAL_COLLECT_RULES='^publisher:casket-detail$',GAL_COLLECT_OUT=str(base/'detail'))
+r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
+assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
+for archive in(base/'detail').glob('*.part-*'):
+ with tarfile.open(archive)as t:
+  names=t.getnames();j=json.load(t.extractfile(next(n for n in names if n.endswith('__yuris_audit/index.json'))))
+  assert len(j['archives'])==2 and j['sourceReadOnly']
+  assert any(p['kind']=='script-archive'and p['bytes']==1088 for p in j['files'])
+  assert any(p['kind']=='archive-index'and p['bytes']==64 for p in j['files'])
+  for p in j['files']:
+   data=t.extractfile(next(n for n in names if n.endswith('/'+p['name']))).read()
+   assert hashlib.sha256(data).hexdigest()==p['sha256']
+assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
+print('PASS Casket complete script packs and archive indexes only, bounded SHA evidence, source unchanged')
