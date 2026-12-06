@@ -51,6 +51,8 @@ for (const [game, family, id, count, replay] of cases.filter(
     })
   assert.equal(index.scripts.length, count, game + ' story count')
   assert.equal(ctx.special.length, replay, game + ' replay count')
+  if (ctx.special.some((s) => s.script.includes('::')))
+    assert.equal(adapter.sceneInPath, true, game + ' catalog scene paths must be declared by the adapter')
   const first =
     family === 'fvp'
       ? index.scripts.find((s) => s.data.entry === 802471)

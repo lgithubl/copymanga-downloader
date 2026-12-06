@@ -512,6 +512,7 @@ export function parse(text, ctx, meta = {}) {
 export const qlieSceneAdapter = {
   id: ADAPTER_ID,
   label: 'QLIE / FilePack / ImoScripter',
+  sceneInPath: true,
   DEFAULT_OPTIONS,
   sniff,
   prepare,

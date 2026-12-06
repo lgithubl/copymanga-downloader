@@ -5,7 +5,7 @@ import {
   contextFiles,
   contextDirs,
   contextTextFilter,
-  catalog,
+  catalog as nativeCatalog,
   scriptBuilder,
 } from './jitaku-common.mjs'
 import { nativeExpression, nativeAssignment, nativeSetCommand, nativeTest } from '../native-expression.mjs'
@@ -19,7 +19,15 @@ export const DEFAULT_OPTIONS = {
 }
 const optionsOf = createOptionsReader(DEFAULT_OPTIONS),
   variableNames = new WeakMap()
-export { contextFiles, contextDirs, contextTextFilter, catalog }
+export { contextFiles, contextDirs, contextTextFilter }
+export function catalog(ctx) {
+  const tree = nativeCatalog(ctx)
+  for (const group of tree.children.find((n) => n.id === 'special')?.children || []) {
+    const thumbs = [...new Set(group.children.map((n) => n.thumb).filter(Boolean))].slice(0, 6)
+    if (thumbs.length) Object.assign(group, { thumb: thumbs[0], thumbs })
+  }
+  return tree
+}
 export const sniff = (text) => /^\s*\{\s*"format"\s*:\s*"ast-adv\/1"/.test(String(text))
 export const prepare = (args) => prepareContext(args, DEFAULT_OPTIONS, 'ast')
 export function astTokens(source) {
