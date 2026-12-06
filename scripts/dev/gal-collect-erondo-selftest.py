@@ -36,7 +36,7 @@ for game in ['Game A','Group/Game B']:
  d=root/'[G]/eRONDO'/game
  (d/'native.sec5').write_bytes(b'SEC5'+struct.pack('<I',1)+b'CODE'+struct.pack('<I',4)+b'TEST'+b'ENDS'+bytes(4))
  (d/'native_basic.iar').write_bytes(b'iar '+struct.pack('<H',3)+bytes(18)+struct.pack('<IIQQ',2,2,48,112)+bytes(128))
- (d/'native_voice.war').write_bytes(b'war '+bytes(4)+struct.pack('<II',1,24)+struct.pack('<II',40,32)+bytes(12)+bytes([2,0,0,0])+b'OggS'+bytes(28))
+ (d/'native_voice.war').write_bytes(b'war '+bytes(4)+struct.pack('<II',2,24)+struct.pack('<II',64,32)+bytes(12)+bytes([2,0,0,0])+struct.pack('<II',0xffffffff,1)+bytes(12)+bytes([2,0,0,0])+b'OggS'+bytes(28))
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env.update(GAL_COLLECT_OUT=str(base/'detail'),GAL_COLLECT_RULES='^publisher:erondo-detail$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
@@ -46,6 +46,7 @@ for p in(base/'detail').glob('*.part-*'):
   j=json.load(t.extractfile(next(n for n in t.getnames()if n.endswith('__erondo/index.json'))))
   assert j['sourceReadOnly']and len(j['scriptHashes'])==1 and len(j['archives'])==2
   assert any(r['kind']=='complete-sec5'for r in j['files'])
+  assert next(a for a in j['archives']if a['format'].startswith('war'))['invalidEntries']==1
   for row in j['files']:
    data=t.extractfile(next(n for n in t.getnames()if n.endswith('/'+row['name']))).read()
    assert len(data)==row['bytes']and hashlib.sha256(data).hexdigest()==row['sha256']
