@@ -25,10 +25,6 @@ export { contextFiles, contextDirs, contextTextFilter }
 export const prepare = (args) => prepareContext(args, DEFAULT_OPTIONS, 'ciel')
 export const sniff = (t) => /^\s*\{\s*"format"\s*:\s*"ciel-scene\/1"/.test(String(t))
 export function catalog(ctx) {
-  const nodes = (rows, profile) =>
-    rows
-      .filter((s) => s.profile === profile.id)
-      .map((s) => ({ id: s.id, title: s.title, script: s.script, ...(s.thumbnail ? { thumb: s.thumbnail } : {}) }))
   const children = []
   for (const [id, title, key] of [
     ['special', '特殊场景', 'special'],
@@ -37,14 +33,14 @@ export function catalog(ctx) {
     ['girls', 'GirlsSide', 'girls'],
     ['story', '剧情', 'scenes'],
   ]) {
-    const groups = ctx.profiles
-      .map((p) => {
-        const children = nodes(ctx[key] || [], p)
-        const thumbs = [...new Set(children.map((c) => c.thumb).filter(Boolean))].slice(0, 6)
-        return { id: id + ':' + p.id, title: p.title, children, thumb: thumbs[0] || '', thumbs }
-      })
-      .filter((g) => g.children.length)
-    if (groups.length) children.push({ id, title, children: groups })
+    const scenes = (ctx[key] || []).map((s) => ({
+      id: s.id,
+      title: s.title,
+      script: s.script,
+      ...(s.thumbnail ? { thumb: s.thumbnail } : {}),
+    }))
+    const thumbs = [...new Set(scenes.map((s) => s.thumb).filter(Boolean))].slice(0, 6)
+    if (scenes.length) children.push({ id, title, children: scenes, thumb: thumbs[0] || '', thumbs })
   }
   return { children }
 }

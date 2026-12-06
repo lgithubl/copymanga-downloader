@@ -43,18 +43,25 @@ const cfg = layout.itemPatch.gal.config,
     encoding: 'shift_jis',
   }),
   capture = JSON.parse(await readFile(path.join(evidence, 'g01/__fault/index.json')))
-for (const [game, category, profile, match] of [
-  ['ordinary', '剧情', 'フォルト！！Ｓ', 'FS_A01'],
-  ['movie', '动态 CG', 'フォルト！！Ａ', 'M_CGH25'],
+for (const [game, category, match] of [
+  ['ordinary', '剧情', 'FS_A01'],
+  ['movie', '动态 CG', 'M_CGH25'],
 ]) {
   const home = await h.getReaderContent(item.itemId, 'main'),
     group = home.node.items.find((c) => c.title === category)
   assert.ok(group)
-  const profiles = (await h.getReaderContent(item.itemId, 'main', { sectionId: group.node })).node.items,
-    p = profiles.find((c) => c.title === profile)
-  assert.ok(p)
-  const cards = (await h.getReaderContent(item.itemId, 'main', { sectionId: p.node })).node.items,
-    card = cards.find((c) => c.title.toLowerCase().startsWith(match.toLowerCase() + '.txt'))
+  let listing = await h.getReaderContent(item.itemId, 'main', { sectionId: group.node }),
+    card
+  for (let page = 1; page <= listing.node.pageCount; page++) {
+    if (page > 1)
+      listing = await h.getReaderContent(item.itemId, 'main', { sectionId: listing.node.viewBase + '#' + page })
+    assert.ok(
+      listing.node.items.every((c) => c.type === 'script'),
+      'flat category pages contain only scenes',
+    )
+    card = listing.node.items.find((c) => c.title.toLowerCase().startsWith(match.toLowerCase() + '.txt'))
+    if (card) break
+  }
   assert.ok(card)
   const scene = (await h.getReaderContent(item.itemId, 'main', { sectionId: card.node })).scene,
     target = scene.steps.findIndex((s) => s.commands.some((c) => c.op === (game === 'movie' ? 'movie' : 'voice')))

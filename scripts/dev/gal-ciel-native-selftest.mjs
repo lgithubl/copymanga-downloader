@@ -84,14 +84,15 @@ for (const [game, replays] of [['FaultSA', 60]]) {
   const home = await h.getReaderContent(item.itemId, 'main'),
     special = home.node.items.find((c) => c.title === '特殊场景')
   assert.ok(special)
-  const groups = (await h.getReaderContent(item.itemId, 'main', { sectionId: special.node })).node.items
-  assert.ok(groups.length)
+  const cards = (await h.getReaderContent(item.itemId, 'main', { sectionId: special.node })).node.items
+  assert.equal(cards.length, 60)
   assert.ok(
-    groups[0].thumb,
-    JSON.stringify({ groups, special: ctx.special.map((s) => [s.id, s.thumbnail]), warnings: ctx.warnings }),
+    cards.every((c) => c.type === 'script'),
+    'category directly contains scenes without A/S subgroups',
   )
-  const cards = (await h.getReaderContent(item.itemId, 'main', { sectionId: groups[0].node })).node.items,
-    card = cards.find((c) => c.type === 'script' && /_H/i.test(c.title))
+  assert.ok(special.thumb)
+  assert.equal(new Set(cards.map((c) => c.node)).size, cards.length, 'scene namespaces remain distinct')
+  const card = cards.find((c) => /_H/i.test(c.title))
   assert.ok(card)
   const reader = await h.getReaderContent(item.itemId, 'main', { sectionId: card.node })
   assert.equal(reader.scene.adapter, 'ciel::txt')
