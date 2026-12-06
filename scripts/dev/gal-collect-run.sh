@@ -111,7 +111,7 @@ set -uo pipefail
 # 2.23 只采 ddd 访问诊断：少量无凭据只读请求与状态/响应头，正文最多读取512字节，不重传程序或资源。
 # 3.26 仅探测 KKC6/WBC2/straysheep1：目录清单及每作4MiB以内的有界引擎证据，源目录只读，不执行程序。
 # 3.42 只采 Sakuranomori2 / WH3 的原生兼容性证据：RLD/EXE/INI、Unity 元数据及脚本对象；不执行程序、不收媒体流或存档。
-VERSION="4.18"
+VERSION="4.19"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:faultsa-detail$'
@@ -2016,7 +2016,7 @@ def nov29_detail_files(items,label):
     def part(e,off,n,name):
         nonlocal used
         if off<0 or n<0 or off+n>e.size:raise RuntimeError('Nov29 range outside source '+e.rel)
-        if used+n>(16 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Nov29 per-game byte budget exceeded '+label)
+        if used+n>(28 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Nov29 per-game byte budget exceeded '+label)
         with open(e.path,'rb')as f:f.seek(off);b=f.read(n)
         if len(b)!=n:raise RuntimeError('Nov29 source truncated '+e.rel)
         used+=n;report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':off,'bytes':n,'name':name,'sha256':hashlib.sha256(b).hexdigest()})
@@ -3816,14 +3816,14 @@ def fault_detail_files(items):
     def part(e,off,n,why):
         nonlocal used
         if (e.rel,off,n)in seen:return
-        if off<0 or n<0 or off+n>e.size or n>4*MB or used+n>(16 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Fault evidence bounds: '+e.rel)
+        if off<0 or n<0 or off+n>e.size or n>4*MB or used+n>(28 if RULES_RE.pattern=='^new-games:faultsa-detail$'else 12)*MB:raise RuntimeError('Fault evidence bounds: '+e.rel)
         with open(e.path,'rb')as f:f.seek(off);data=f.read(n)
         if len(data)!=n:raise RuntimeError('Fault source changed: '+e.rel)
         name='__fault/ranges/'+e.rel+'/'+str(off)+'-'+str(n)+'.bin';payload.append((name,data,e.mtime));seen.add((e.rel,off,n));used+=n
         ranges.append({'source':e.rel,'sourceBytes':e.size,'offset':off,'size':n,'artifact':name,'why':why,'sha256':hashlib.sha256(data).hexdigest()})
         return data
     image_samples=0;voice_samples=0
-    wanted={'bg25d.bmp','mise_n1.bmp','mi04a.bmp','mi04a_w1.bmp','fs_cgh03_01.bmp','fs_mio0001.ogg','ai00000a.ogg'}
+    wanted={'sky_sun.bmp','lens1.bmp','lens2.bmp','lens3.bmp','black.bmp','bgm01_01.ogg','bgm01_03.ogg','bgm05.ogg','cgh25_03.bmp','bg25d.bmp','mise_n1.bmp','mi04a.bmp','mi04a_w1.bmp','fs_cgh03_01.bmp','fs_mio0001.ogg','ai00000a.ogg'}
     for e in items:
         if not e.rel.lower().endswith('.arc'):continue
         with open(e.path,'rb')as f:head=f.read(8)
