@@ -96,7 +96,7 @@ export async function sasArchive(file) {
   } else throw Error('SAS5 unknown archive ' + magic)
   return rows
 }
-export function sasUnpack(b, size) {
+export function sasUnpack(b, size, terminated = false) {
   if (size < 0 || size > MAX) throw Error('IAR unpack limit')
   const r = new SasReader(b),
     out = Buffer.alloc(size)
@@ -108,8 +108,9 @@ export function sasUnpack(b, size) {
     bits >>>= 1
     return v
   }
-  while (p < size) {
+  while (terminated || p < size) {
     if (bit()) {
+      if (p >= size) throw Error('IAR literal output bounds')
       out[p++] = r.byte()
       continue
     }
@@ -143,7 +144,10 @@ export function sasUnpack(b, size) {
       if (bit()) distance = 0x100 + ((bit() << 10) | (bit() << 9) | (bit() << 8) | r.byte())
       else {
         distance = 1 + r.byte()
-        if (distance === 256) throw Error('IAR premature compressed terminator')
+        if (distance === 256) {
+          if (!terminated || p !== size || r.p !== b.length) throw Error('IAR compressed terminator/length mismatch')
+          break
+        }
       }
     }
     if (distance > p || p + count > size) throw Error('IAR backreference bounds')

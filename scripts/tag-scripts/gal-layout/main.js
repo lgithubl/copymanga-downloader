@@ -1907,7 +1907,7 @@ export const LAYOUTS = {
   "avatars": [],
   "expectedDirs": [],
   "notes": [
-    "SAS5 SEC5 110000；主脚本按配套资源前缀选择，图像差分与 WAR/WAR2 按需读取；未知演出保留脚本偏移诊断。SEP5 追加补丁支持开发中。"
+    "SAS5 SEC5 110000；主脚本按配套资源前缀选择，图像差分与 WAR/WAR2 按需读取；未知演出保留脚本偏移诊断。同根 SEP5 累计补丁按编号选择最新，基于原 SEC5 还原；日历 / DLC 独立按角色列出。"
   ]
 },
   "ciel": {

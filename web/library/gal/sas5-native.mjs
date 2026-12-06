@@ -1,7 +1,15 @@
 import path from 'node:path'
+import { sasApplyPatch } from './sas5-patch.mjs'
 import { readFile, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { sasProgram, sasInstruction, sasRecord, sasMacroDefaults, sasValue, sasExpression } from './sas5-data.mjs'
+import {
+  sasProgram,
+  sasInstruction,
+  sasRecord,
+  sasMacroDefaults,
+  sasValue,
+  sasExpression,
+} from './sas5-data.mjs'
 import { sasArchive, sasRange, sasImage, sasRgba, sasImagePng, sasAudioBytes } from './sas5-archive.mjs'
 import { encodePng } from './bgi.mjs'
 import { nativeVideoMp4 } from './native-video.mjs'
@@ -17,7 +25,8 @@ export function sasCompile(p, source) {
       rows.push({ at, error: error.message })
       break
     }
-    if (c.next <= at || c.next > source.end) throw Error('SAS5 instruction crosses source ' + source.name + ' @' + at)
+    if (c.next <= at || c.next > source.end)
+      throw Error('SAS5 instruction crosses source ' + source.name + ' @' + at)
     at = c.next
     if (c.text !== undefined) {
       rows.push({ at: c.at, text: c.text })
@@ -87,7 +96,9 @@ export function sasReplays(p, scenes, resources, warnings) {
       if (target === undefined || seen.has(target)) continue
       const thumb = ops.find(
         (o, i) =>
-          [19, 20, 21, 23, 24, 25].includes(o.op) && ops[i + 1]?.op === 62 && resources[o.value]?.type === 'image',
+          [19, 20, 21, 23, 24, 25].includes(o.op) &&
+          ops[i + 1]?.op === 62 &&
+          resources[o.value]?.type === 'image',
       )?.value
       if (thumb === undefined) continue
       const owner = scenes.find((s) => target >= s.start && target < s.end),
@@ -130,7 +141,13 @@ export function sasFunctions(p, scripts) {
     if (functions[at] || failed[at]) continue
     try {
       if (at < 0 || at >= p.code.length) throw Error('function bounds')
-      const ops = sasExpression(p.code.subarray(at, Math.min(p.code.length, at + 65536)), at, p.types, p.encoding, true)
+      const ops = sasExpression(
+        p.code.subarray(at, Math.min(p.code.length, at + 65536)),
+        at,
+        p.types,
+        p.encoding,
+        true,
+      )
       if (![10, 17].includes(ops.at(-1)?.op)) throw Error('function return absent')
       functions[at] = ops
       discover(ops)
@@ -154,7 +171,9 @@ export async function indexSas5(api) {
     if (o.mainScript && n !== o.mainScript) continue
     const stem = n.slice(0, -5),
       score = nativeNames.filter(
-        (f) => f.toLowerCase().startsWith(stem.toLowerCase() + '_') && /_(?:basic|ui|voice)\.(?:iar|war)$/i.test(f),
+        (f) =>
+          f.toLowerCase().startsWith(stem.toLowerCase() + '_') &&
+          /_(?:basic|ui|voice)\.(?:iar|war)$/i.test(f),
       ).length
     candidates.push({ name: n, score })
   }
@@ -168,12 +187,30 @@ export async function indexSas5(api) {
       return readFile(file)
     })()
   if (raw.length > 32 * 1024 * 1024) throw Error('SAS5 main script limit')
-  const p = sasProgram(raw, encoding),
+  // SEP5 patches are cumulative deltas against OLDF, never against each other.
+  const patches = nativeNames
+    .filter(
+      (n) => n.toLowerCase().startsWith(main.slice(0, -5).toLowerCase() + '_') && /_\d+\.sec5$/i.test(n),
+    )
+    .sort((a, b) => Number(/_(\d+)\.sec5$/i.exec(b)[1]) - Number(/_(\d+)\.sec5$/i.exec(a)[1]))
+  const appliedPatch = patches[0] || null
+  let effective = raw
+  if (appliedPatch) {
+    const file = path.join(root, appliedPatch)
+    if ((await stat(file)).size > 32 * 1024 * 1024) throw Error('SEP5 patch input limit')
+    try {
+      effective = sasApplyPatch(raw, await readFile(file), main).data
+    } catch (error) {
+      throw Error('SAS5 patch ' + appliedPatch + ': ' + error.message)
+    }
+  }
+  const p = sasProgram(effective, encoding),
     stage = [p.options.MainWindow?.ClientWidth, p.options.MainWindow?.ClientHeight]
-  if (!stage.every((n) => Number.isInteger(n) && n > 0 && n <= 8192) || stage[0] * stage[1] > 32 * 1024 * 1024)
+  if (
+    !stage.every((n) => Number.isInteger(n) && n > 0 && n <= 8192) ||
+    stage[0] * stage[1] > 32 * 1024 * 1024
+  )
     throw Error('SAS5 stage invalid')
-  const patches = nativeNames.filter((n) => n.startsWith(main.slice(0, -5) + '_') && /_\d+\.sec5$/i.test(n))
-  if (patches.length) warnings.push('SEP5 差分补丁尚未应用；当前仅基础 SEC5，追加场景不完整：' + patches.join(', '))
   const resources = p.resources.map((r) => ({ name: r.name, type: r.type })),
     entriesById = new Map()
   for (const r of p.resources) {
@@ -191,7 +228,9 @@ export async function indexSas5(api) {
       e =
         r.kind === 'file-gar'
           ? a.find(
-              (e) => e.name?.toLowerCase() === String(r.props['file-name'] || r.props.name || r.name).toLowerCase(),
+              (e) =>
+                e.name?.toLowerCase() ===
+                String(r.props['file-name'] || r.props.name || r.name).toLowerCase(),
             )
           : a[r.props['arc-index']]
     // GAR maps use a filename property; never guess an unrelated video on a miss.
@@ -212,7 +251,7 @@ export async function indexSas5(api) {
     entriesById.set(id, { r, a, e: hit, rel })
     resources[id].src = rel
   }
-  const sources = p.sources.filter((s) => /(?:^|\/)story\//i.test(s.name)),
+  const sources = p.sources.filter((s) => /(?:^|\/)(?:story\/|himekuri\/[^/]+\/)/i.test(s.name)),
     scenes = [],
     special = []
   for (const source of sources) {
@@ -233,7 +272,16 @@ export async function indexSas5(api) {
         if (typeof name === 'string' && name) voices.set(name, (voices.get(name) || 0) + 1)
       }
     const group = [...voices].sort((a, b) => b[1] - a[1])[0]?.[0] || ''
-    const row = { id, title: first?.title || id, script, start: source.offset, end: source.end, labels, group }
+    const row = {
+      id,
+      title: first?.title || id,
+      script,
+      start: source.offset,
+      end: source.end,
+      labels,
+      group,
+      category: /(?:^|\/)himekuri\//i.test(source.name) ? 'calendar' : 'story',
+    }
     scenes.push(row)
     scripts.push({
       name,
@@ -276,9 +324,15 @@ export async function indexSas5(api) {
     types: p.types,
     warnings,
     mainScript: main,
+    appliedPatch,
+    patchCandidates: patches,
     renderPrefix: prefix,
     endpoints: p.sources
-      .filter((s) => /(?:^|\/)(?:extra\/(?:playback|album)|title|app)\.sal$/i.test(s.name))
+      .filter((s) =>
+        /(?:^|\/)(?:extra\/(?:playback|album)|himekuri\/(?:himekuri|himekuri_album)|title|app)\.sal$/i.test(
+          s.name,
+        ),
+      )
       .map((s) => ({ start: s.offset, end: s.end })),
   }
 }
@@ -295,7 +349,8 @@ export async function sasCanvas(im, recipe, stage) {
     top = Math.max(0, y),
     width = Math.min(stage[0], x + w) - left,
     height = Math.min(stage[1], y + h) - top
-  if (width <= 0 || height <= 0) return encodePng(stage[0], stage[1], 4, Buffer.alloc(stage[0] * stage[1] * 4))
+  if (width <= 0 || height <= 0)
+    return encodePng(stage[0], stage[1], 4, Buffer.alloc(stage[0] * stage[1] * 4))
   const sharp = (await import('sharp')).default,
     input = await sharp(sasRgba(im), { raw: { width: im.width, height: im.height, channels: 4 } })
       .resize(w, h)

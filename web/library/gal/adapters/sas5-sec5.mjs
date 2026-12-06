@@ -1,7 +1,13 @@
 // SAS5 native story adapter. Library signatures/parameter names come from DTDE;
 // no game IDs, addresses or numbered resource filenames are hard-coded.
 import { createOptionsReader } from './options-merge.mjs'
-import { contextFiles, contextDirs, contextTextFilter, prepareContext, scriptBuilder } from './jitaku-common.mjs'
+import {
+  contextFiles,
+  contextDirs,
+  contextTextFilter,
+  prepareContext,
+  scriptBuilder,
+} from './jitaku-common.mjs'
 import { sasValue } from '../sas5-data.mjs'
 export const ADAPTER_ID = 'sas5::sec5'
 export const DEFAULT_OPTIONS = {
@@ -18,7 +24,12 @@ export const prepare = (args) => prepareContext(args, DEFAULT_OPTIONS, 'sas5')
 export const sniff = (t) => /^\s*\{\s*"format"\s*:\s*"sas5-scene\/1"/.test(String(t))
 export function catalog(ctx) {
   const groups = new Map(),
-    leaf = (s) => ({ id: s.id, title: s.title, script: s.script, ...(s.thumbnail ? { thumb: s.thumbnail } : {}) })
+    leaf = (s) => ({
+      id: s.id,
+      title: s.title,
+      script: s.script,
+      ...(s.thumbnail ? { thumb: s.thumbnail } : {}),
+    })
   for (const s of ctx.special) {
     if (!groups.has(s.group)) groups.set(s.group, [])
     groups.get(s.group).push(leaf(s))
@@ -30,7 +41,24 @@ export function catalog(ctx) {
         title: '特殊场景',
         children: [...groups].map(([title, children]) => ({ id: title, title, children })),
       },
-      { id: 'story', title: '剧情', children: ctx.scenes.map(leaf) },
+      { id: 'story', title: '剧情', children: ctx.scenes.filter((s) => s.category !== 'calendar').map(leaf) },
+      ...(ctx.scenes.some((s) => s.category === 'calendar')
+        ? [
+            {
+              id: 'calendar',
+              title: '日历 / DLC',
+              children: [
+                ...new Set(ctx.scenes.filter((s) => s.category === 'calendar').map((s) => s.group || '其他')),
+              ].map((group) => ({
+                id: group,
+                title: group,
+                children: ctx.scenes
+                  .filter((s) => s.category === 'calendar' && (s.group || '其他') === group)
+                  .map(leaf),
+              })),
+            },
+          ]
+        : []),
     ],
   }
 }
@@ -145,8 +173,14 @@ export function parse(text, ctx, meta = {}) {
           y,
           sox: a.v_sox ?? old?.sox ?? 0,
           soy: a.v_soy ?? old?.soy ?? 0,
-          sx: a.v_scale !== undefined || a.v_sx !== undefined ? (a.v_scale ?? 1) * (a.v_sx ?? 1) : (old?.sx ?? 1),
-          sy: a.v_scale !== undefined || a.v_sy !== undefined ? (a.v_scale ?? 1) * (a.v_sy ?? 1) : (old?.sy ?? 1),
+          sx:
+            a.v_scale !== undefined || a.v_sx !== undefined
+              ? (a.v_scale ?? 1) * (a.v_sx ?? 1)
+              : (old?.sx ?? 1),
+          sy:
+            a.v_scale !== undefined || a.v_sy !== undefined
+              ? (a.v_scale ?? 1) * (a.v_sy ?? 1)
+              : (old?.sy ?? 1),
           opacity: a.v_opacity ?? old?.opacity ?? 1,
           z: a.v_paintorder ?? old?.z ?? (portrait ? 100 : 0),
           kind,
@@ -178,7 +212,8 @@ export function parse(text, ctx, meta = {}) {
         b.flush(line)
         stopped = true
       } else {
-        if (!(ctx.endpoints || []).some((s) => target >= s.start && target < s.end)) raw('jump-outside-story:' + target)
+        if (!(ctx.endpoints || []).some((s) => target >= s.start && target < s.end))
+          raw('jump-outside-story:' + target)
         stopped = true
       }
     }
@@ -376,7 +411,8 @@ export function parse(text, ctx, meta = {}) {
       }
       if (op === 16) {
         let cond = true
-        for (const arg of r.arguments || Object.entries(r.args).map(([id, ops]) => ({ id: Number(id), ops }))) {
+        for (const arg of r.arguments ||
+          Object.entries(r.args).map(([id, ops]) => ({ id: Number(id), ops }))) {
           if (arg.id === 0) cond = !!value(arg.ops)
           else if (cond) value(arg.ops)
         }
@@ -437,10 +473,21 @@ export function parse(text, ctx, meta = {}) {
       result.stats.warnings.push('SAS5 branch budget reached')
       break
     }
-    const branch = parse(text, ctx, { ...meta, _budget: budget, _internal: true, _choices: f.path, _cutDepth: f.depth })
+    const branch = parse(text, ctx, {
+      ...meta,
+      _budget: budget,
+      _internal: true,
+      _choices: f.path,
+      _cutDepth: f.depth,
+    })
     result.steps.push(...branch.steps)
     pending.push(...branch._forks)
-    for (const [k, v] of Object.entries(branch.stats.raw)) result.stats.raw[k] = (result.stats.raw[k] || 0) + v
+    for (const [k, v] of Object.entries(branch.stats.raw))
+      result.stats.raw[k] = (result.stats.raw[k] || 0) + v
+    for (const [k, v] of Object.entries(branch.stats.unresolved || {}))
+      result.stats.unresolved[k] = (result.stats.unresolved[k] || 0) + v
+    result.stats.warnings.push(...branch.stats.warnings)
+    if (branch.stats.partial) result.stats.partial = true
   }
   result.steps.forEach((s, i) => (s.index = i))
   return result

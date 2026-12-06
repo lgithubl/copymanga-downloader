@@ -16,7 +16,7 @@ const fixture = path.resolve(process.env.GAL_SAS5_FIXTURE || '.cache/erondo-2026
 for (const [gid, replays, count] of [
   ['g01', 49, 146],
   ['g02', 60, 112],
-  ['g03', 94, 102],
+  ['g03', 94, 123],
 ]) {
   const root = path.join(fixture, gid),
     h = createGalHandler({
@@ -28,7 +28,10 @@ for (const [gid, replays, count] of [
     item = (
       await h.importFromSource({
         sourcePath: root,
-        options: { adapters: ['sas5::sec5'], config: { game: { id: 'sas5::custom', title: 'Chosen ' + gid } } },
+        options: {
+          adapters: ['sas5::sec5'],
+          config: { game: { id: 'sas5::custom', title: 'Chosen ' + gid } },
+        },
       })
     ).items[0]
   assert.ok(item)
@@ -40,8 +43,11 @@ for (const [gid, replays, count] of [
   assert.equal(cfg.game.title, 'Chosen ' + gid)
   assert.deepEqual(normalized.warnings, [])
   cfg.thumbRender.enabled = false
-  cfg.pageSize = 2
-  await h.patchItemMetadata(item.itemId, { ...layout.itemPatch, gal: { ...layout.itemPatch.gal, config: cfg } })
+  cfg.pageSize = 10
+  await h.patchItemMetadata(item.itemId, {
+    ...layout.itemPatch,
+    gal: { ...layout.itemPatch.gal, config: cfg },
+  })
   const expanded = await ensureContainers({ mediaDir: root, config: cfg })
   assert.equal(expanded.arcs.native?.error, undefined, JSON.stringify(expanded))
   const idx = await classicNativeIndex(root, {
@@ -52,6 +58,19 @@ for (const [gid, replays, count] of [
     ctx = { ...idx.context, opts: cfg.adapterOptions['sas5::sec5'] }
   assert.equal(ctx.special.length, replays)
   assert.equal(ctx.scenes.length, count)
+  if (gid === 'g03') {
+    assert.equal(ctx.appliedPatch, 'erondo02_007.sec5')
+    const dlc = ctx.scenes.filter((s) => /DLC_add/.test(s.id))
+    assert.equal(dlc.length, 12)
+    for (const entry of dlc) {
+      const script = idx.scripts.find((s) => cfg.containers.dir + '/script/' + s.name === entry.script)
+      const rendered = parse(JSON.stringify(script.data), ctx)
+      assert.ok(!rendered.stats.partial, entry.id + ': ' + JSON.stringify(rendered.stats.warnings))
+      assert.ok(rendered.stats.messages > 10, entry.id)
+      assert.ok(rendered.stats.voices > 0, entry.id + ' voices')
+      assert.deepEqual(rendered.stats.unresolved, {}, entry.id)
+    }
+  }
   const d = idx.scripts[0],
     parsed = parse(JSON.stringify(d.data), ctx)
   assert.ok(parsed.stats.messages > 100)
@@ -60,6 +79,10 @@ for (const [gid, replays, count] of [
   assert.deepEqual(parsed.stats.unresolved, {})
   const home = await h.getReaderContent(item.itemId, 'main')
   assert.ok(home.node.items.some((c) => c.title === '特殊场景'))
+  if (gid === 'g03') {
+    assert.equal(ctx.scenes.filter((s) => s.category === 'calendar').length, 21)
+    assert.ok(home.node.items.some((c) => c.title === '日历 / DLC'))
+  }
   const first = parsed.steps.flatMap((s) => s.commands),
     voice = first.find((c) => c.op === 'voice'),
     image = first.find((c) => c.op === 'overlay'),
