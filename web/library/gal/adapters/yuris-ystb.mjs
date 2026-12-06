@@ -28,6 +28,22 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
       if (d.format === 'yuris-catalog/1') metadata = d
     } catch {}
   }
+  // Native scripts often use a directory suffix (role/CG01) rather than a
+  // basename. Preserve that directory before considering the legacy basename
+  // fallback: several roles deliberately share CG01_01.png.
+  const suffixes = new Map()
+  for (const file of files.map(toResourcePath)) {
+    const parts = String(file).replace(/\\/g, '/').split('/')
+    for (let i = 0; i < parts.length - 1; i++) {
+      const key = parts.slice(i).join('/').toLowerCase()
+      if (!suffixes.has(key)) suffixes.set(key, new Set())
+      suffixes.get(key).add(file)
+    }
+  }
+  const resolveSuffix = (name) => {
+    const hits = suffixes.get(String(name).toLowerCase())
+    return hits?.size === 1 ? [...hits][0] : ''
+  }
   const story = (metadata?.programs || []).map((p) => ({
       id: p.rel,
       title: p.name
@@ -36,10 +52,38 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
         .replace(/\.[^.]+$/, ''),
       script: p.rel,
     })),
-    special = []
+    special = [],
+    groups = new Map(),
+    resolver = createIndexResolver({
+      index: new Set(files.map(toResourcePath)),
+      cfg: { ...resourceResolve, caseInsensitive: true },
+    })
   for (const r of metadata?.replay || []) {
     const p = metadata.programs.find((p) => p.id === r.target.script)
-    if (p) special.push({ id: p.rel + '::' + r.label, title: r.label, script: p.rel + '::' + r.label })
+    if (p) {
+      const thumbName = r.thumb && 'cg/thumb_rp/' + r.thumb + (/\.[a-z0-9]+$/i.test(r.thumb) ? '' : '.png'),
+        thumb =
+          thumbName &&
+          (resolver.resolve(thumbName) || resolveSuffix(thumbName) || resolver.resolveByName(r.thumb + '.png')),
+        entry = {
+          id: p.rel + '::' + r.label,
+          title: r.label,
+          script: p.rel + '::' + r.label,
+          ...(thumb ? { thumb } : {}),
+        }
+      if (Number.isInteger(r.id)) {
+        if (!groups.has(r.id)) {
+          const group = { id: 'role:' + r.id, title: '角色 ' + r.id, children: [] }
+          groups.set(r.id, group)
+          special.push(group)
+        }
+        groups.get(r.id).children.push(entry)
+      } else special.push(entry)
+    }
+  }
+  for (const group of groups.values()) {
+    const thumbs = [...new Set(group.children.map((c) => c.thumb).filter(Boolean))].slice(0, 6)
+    if (thumbs.length) Object.assign(group, { thumb: thumbs[0], thumbs })
   }
   return {
     catalogTree: metadata
@@ -55,10 +99,8 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
     imageOrigins: metadata?.origins || {},
     imageAliases: metadata?.aliases || {},
     opts: opts(options),
-    resolver: createIndexResolver({
-      index: new Set(files.map(toResourcePath)),
-      cfg: { ...resourceResolve, caseInsensitive: true },
-    }),
+    resolver,
+    resolveSuffix,
     hasIndex: files.length > 0,
   }
 }
@@ -110,16 +152,31 @@ export function parse(text, ctx = {}, meta = {}) {
     file = String(file || '').replace(/\\/g, '/')
     if (!file) return ''
     const alias = o.aliases[file] || ctx.imageAliases?.[file] || file
-    for (const n of [alias, ...exts.map((e) => alias + '.' + e)]) {
-      const hit = ctx.resolver?.resolve(n) || ctx.resolver?.resolveByName(n)
+    const candidates = [alias, ...exts.map((e) => alias + '.' + e)]
+    for (const n of candidates) {
+      const hit = ctx.resolver?.resolve(n) || ctx.resolveSuffix?.(n)
       if (hit) return hit
     }
+    // A directory-qualified reference must not silently pick another role's
+    // same-named asset when the requested directory is missing.
+    if (!alias.includes('/'))
+      for (const n of candidates) {
+        const hit = ctx.resolver?.resolveByName(n)
+        if (hit) return hit
+      }
     if (ctx.hasIndex) stats.unresolved[file] = (stats.unresolved[file] || 0) + 1
     return ctx.hasIndex ? '' : file
   }
   const emitLayer = (slot, spec) => {
     const body = bodies.get(slot)
-    if (body) emit({ ...spec, ...body, slot: spec.slot + ':body', z: spec.z - 0.001 })
+    if (body)
+      for (const [i, part] of (Array.isArray(body) ? body : [body]).entries())
+        emit({
+          ...spec,
+          ...part,
+          slot: spec.slot + (i ? ':part' + i : ':body'),
+          z: spec.z - 0.001 * ((Array.isArray(body) ? body.length : 1) - i),
+        })
     emit(spec)
   }
   const removeLayer = (slot) => {
@@ -180,8 +237,22 @@ export function parse(text, ctx = {}, meta = {}) {
     poses.set(slot, next)
     return out
   }
+  const imageOrigin = (file) => {
+    const lower = String(file).toLowerCase(),
+      origins = ctx.imageOrigins || {},
+      key = Object.keys(origins)
+        .filter((k) => lower.startsWith(k.toLowerCase()))
+        .sort((a, b) => b.length - a.length)[0]
+    return key ? origins[key] : undefined
+  }
   const layer = (slot, file, kind, placement = {}) => {
-    const src = find(file, o.imageExts)
+    const parts =
+      kind === 'stand'
+        ? String(file || '')
+            .split('>')
+            .filter(Boolean)
+        : [file]
+    const src = find(parts.at(-1), o.imageExts)
     if (!src) return
     if (slot === 'BG' && primaryBackground) {
       emit({ op: 'bgoff' })
@@ -197,13 +268,7 @@ export function parse(text, ctx = {}, meta = {}) {
           src,
           stage,
           fit: 'none',
-          ...(() => {
-            const origins = ctx.imageOrigins || {},
-              key = Object.keys(origins)
-                .filter((k) => file === k || file.startsWith(k + '_'))
-                .sort((a, b) => b.length - a.length)[0]
-            return { origin: key ? origins[key] : undefined }
-          })(),
+          origin: imageOrigin(parts.at(-1)) || imageOrigin(parts[0]),
           z: previous?.z ?? (kind === 'stand' ? 10 + state.size : 1),
           kind,
           cg: kind === 'cg',
@@ -222,10 +287,19 @@ export function parse(text, ctx = {}, meta = {}) {
         )
         .sort((a, b) => b.length - a.length)[0]
     const bodySrc = base ? find(base, o.imageExts) : ''
-    if (bodySrc && bodySrc !== src) {
-      bodies.set(slot, { src: bodySrc, origin: ctx.imageOrigins?.[base] || spec.origin })
+    if (parts.length > 1) {
+      emit({ op: 'overlayOff', prefix: spec.slot + ':' })
+      bodies.set(
+        slot,
+        parts
+          .slice(0, -1)
+          .map((part) => ({ src: find(part, o.imageExts), origin: imageOrigin(part) || spec.origin }))
+          .filter((part) => part.src),
+      )
+    } else if (bodySrc && bodySrc !== src) {
+      bodies.set(slot, { src: bodySrc, origin: imageOrigin(base) || spec.origin })
     } else {
-      if (bodies.has(slot)) emit({ op: 'overlayOff', slot: spec.slot + ':body' })
+      if (bodies.has(slot)) emit({ op: 'overlayOff', prefix: spec.slot + ':' })
       bodies.delete(slot)
     }
     state.set(slot, spec)
@@ -249,6 +323,23 @@ export function parse(text, ctx = {}, meta = {}) {
     }
     if (c.name === 'WORD') {
       let body = Object.values(args).join('')
+      // ERIS emits interpolated names as WORD, _, WORD within one native
+      // line. They must not create extra pages or lose the expression token.
+      if (d.commands[pc + 1]?.name === '_') {
+        while (['_', 'WORD'].includes(d.commands[pc + 1]?.name)) {
+          const fragment = d.commands[++pc]
+          if (fragment.name === 'WORD')
+            body += fragment.args.map((a) => sjis.decode(Buffer.from(a.hex, 'hex'))).join('')
+          else
+            for (const a of fragment.args) {
+              try {
+                body += String(yurisExpr(a.hex, variables) ?? '')
+              } catch {
+                raw(fragment, 'unresolved-inline-text')
+              }
+            }
+        }
+      }
       const m = /^【([^】]+)】/.exec(body)
       speaker = m ? m[1] : ''
       if (m) body = body.slice(m[0].length)
@@ -297,21 +388,38 @@ export function parse(text, ctx = {}, meta = {}) {
         raw(c, 'invalid-if-target')
         break
       }
-      if (condition) branches.push(stop)
+      if (condition) branches.push({ stop, taken: true })
       else if (otherwise) {
-        branches.push(stop)
-        pc = otherwise
+        branches.push({ stop, taken: false })
+        pc = otherwise - 1
       } else pc = stop
     } else if (c.name === 'ELSE') {
-      const stop = branches.pop()
-      if (!Number.isInteger(stop)) {
+      const branch = branches.at(-1)
+      if (!branch) {
         raw(c, 'unmatched-else')
         break
       }
-      pc = stop
+      if (branch.taken) {
+        branches.pop()
+        pc = branch.stop
+      } else {
+        let condition = true
+        try {
+          if (c.args[0]?.hex) condition = yurisExpr(c.args[0].hex, variables)
+        } catch {
+          raw(c, 'unresolved-condition')
+          break
+        }
+        if (condition) branch.taken = true
+        else if (c.args[1]?.size) pc = c.args[1].size - 1
+        else {
+          branches.pop()
+          pc = branch.stop
+        }
+      }
     } else if (c.name === 'IFEND') {
-      if (branches.at(-1) === pc) branches.pop()
-    } else if (['LABEL', 'RETURNCODE', 'PREP'].includes(c.name)) continue
+      if (branches.at(-1)?.stop === pc) branches.pop()
+    } else if (['LABEL', 'RETURNCODE', 'PREP', 'IFBLEND'].includes(c.name)) continue
     else if (c.name === 'RETURN') {
       if (stack.length) pc = stack.pop()
       else break
@@ -391,9 +499,9 @@ export function parse(text, ctx = {}, meta = {}) {
         for (const [n, key] of [
           [4, 'x'],
           [5, 'y'],
-          [6, 'z'],
+          [6, 'depth'],
         ])
-          if (Number.isFinite(v(n))) placement[key] = v(n)
+          if (Number.isFinite(v(n)) && v(n) !== -999999999) placement[key] = v(n)
         layer(selected, v(2), 'stand', placement)
         clearProperties()
       } else if (o.runtime === 'eris' && label === 'es.SP.SET.SET') {
@@ -403,14 +511,18 @@ export function parse(text, ctx = {}, meta = {}) {
         // person when two characters are present (RP_012 line 786 onward).
         const old = state.get(selected)
         if (imageRequest) {
-          const kind = /^char/i.test(selected) ? 'stand' : /^BG(?:F)?$/i.test(selected) ? 'bg' : 'cg'
-          layer(selected, imageRequest.file, kind, properties)
+          const kind =
+            imageRequest.kind || (/^char/i.test(selected) ? 'stand' : /^BG(?:F)?$/i.test(selected) ? 'bg' : 'cg')
+          if (imageRequest.kind === 'stand' && imageRequest.file === '') removeLayer(selected)
+          else layer(selected, imageRequest.file, kind, properties)
         } else if (old && Object.keys(properties).length) {
           const spec = place(selected, old, properties)
           state.set(selected, spec)
           emitLayer(selected, spec)
         }
         clearProperties()
+      } else if (o.runtime === 'eris' && label === 'es.SP.ST.SET' && Number(v(1)) === 5) {
+        imageRequest = { file: v(2), kind: 'stand' }
       } else if (o.runtime === 'eris' && label === 'es.SP.CG.SET') {
         imageRequest = { file: v(2) }
       } else if (o.runtime === 'eris' && label === 'es.SP.DEL.SET') {
@@ -420,6 +532,24 @@ export function parse(text, ctx = {}, meta = {}) {
         const keep = new Set([v(1), v(2), v(3), v(4)].filter((x) => typeof x === 'string' && x))
         for (const slot of state.keys()) if (!keep.has(slot)) removeLayer(slot)
         if (primaryBackground && !keep.has('BG')) removeLayer('BG')
+      } else if (o.runtime === 'eris' && /^es\.SP\.(XY|XZ|YZ|BXY)\.SET$/.test(label)) {
+        const kind = label.split('.')[2],
+          keys = { XY: ['x', 'y'], XZ: ['x', 'depth'], YZ: ['y', 'depth'], BXY: ['scaleX', 'scaleY'] }[kind],
+          convert = (n) => (kind === 'BXY' ? n / 100 : n)
+        for (let i = 0; i < 2; i++) {
+          const value = v(i + 3),
+            from = v(i + 1)
+          if (!Number.isFinite(value)) {
+            raw(c, 'dynamic-layer-property')
+            continue
+          }
+          properties[keys[i]] = convert(value)
+          propertyMotions[keys[i]] = {
+            from: Number.isFinite(from) && from !== -999999999996 ? convert(from) : undefined,
+            seconds: Math.min(120, Math.max(0, Number(v(5)) || 0) / 1000),
+            ease: Number(v(6)) || 0,
+          }
+        }
       } else if (o.runtime === 'eris' && /^es\.SP\.(X|Y|A|Z|BX|BY)\.SET$/.test(label)) {
         const k = label.split('.')[2],
           value = v(2)
@@ -433,7 +563,7 @@ export function parse(text, ctx = {}, meta = {}) {
           if (first) {
             try {
               const value = yurisExpr(first.hex)
-              if (Number.isFinite(value)) from = convert(value)
+              if (Number.isFinite(value) && value !== -999999999996) from = convert(value)
             } catch {
               if (Number(v(3)) > 0) raw(c, 'motion-start-from-current')
             }

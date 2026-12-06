@@ -4,7 +4,7 @@ import { readNativeIndex, readNativeEntry } from './native-vn-archives.mjs'
 import { decodeNekoScript } from './nekosdk.mjs'
 import { decodeYurisScript, yurisExpr } from './yuris.mjs'
 export function yurisReplayRows(programs, labels) {
-  const replay = []
+  const replay = new Map()
   let thumb = '',
     label = ''
   for (const d of programs)
@@ -24,12 +24,19 @@ export function yurisReplayRows(programs, labels) {
           break
         case 'es.RPMODE.DEF.SET': {
           const target = labels.find((l) => l.name === label)
-          if (target) replay.push({ label, thumb, id: args.PINT, group: args.PINT2, target })
+          if (target) {
+            const row = { label, thumb, id: args.PINT, group: args.PINT2, target }
+            const slot =
+              Number.isInteger(row.id) && Number.isInteger(row.group)
+                ? row.id + ':' + row.group
+                : row.target.script + ':' + row.label
+            replay.set(slot, row)
+          }
           break
         }
       }
     }
-  return replay
+  return [...replay.values()]
 }
 // Only straight-line forwarding macros are safe to collapse. Complex game
 // functions retain their unsupported-call diagnostics instead of being guessed.
@@ -133,6 +140,15 @@ export function yurisImageDefinitions(programs) {
         try {
           a[p.name] = yurisExpr(p.hex)
         } catch {}
+      // Older ERIS signatures start with the resource name; newer ones have
+      // an integer selector before PSTR2. Both are declared by native YSCM.
+      if (
+        a['#'] === 'es.CGCXY.DEF.SET' &&
+        typeof a.PSTR === 'string' &&
+        Number.isFinite(a.PINT2) &&
+        Number.isFinite(a.PINT3)
+      )
+        origins[a.PSTR] = [a.PINT2, a.PINT3]
       if (
         a['#'] === 'es.CGCXY.DEF.SET' &&
         typeof a.PSTR2 === 'string' &&

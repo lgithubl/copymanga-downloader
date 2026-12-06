@@ -32,6 +32,11 @@ export async function nativeIndex(file, format) {
 }
 const allowed = (e, rule) =>
   (!rule.include.length || rule.include.some((r) => r.test(e.name))) && !rule.exclude.some((r) => r.test(e.name))
+// ERIS projects use both userscript/story/... and flat userscript/*.txt.
+// Definitions/macros and engine UI are not narrative candidates.
+export const yurisStorySource = (name = '') =>
+  /(?:^|\/)userscript\//i.test(name) &&
+  !/(?:^|\/)userscript\/(?:macro|system|eris|userdefine|userdesign)(?:\/|\.)/i.test(name)
 export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }) {
   const { entries } = await nativeIndex(file, cfg.format),
     stem = arcName.replace(/\.[^.]+$/, ''),
@@ -65,7 +70,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
     const candidates = entries.filter(
       (e) =>
         /yst\d+\.ybn$/i.test(e.name) &&
-        names.find((n) => n.id === Number(/yst(\d+)\.ybn$/i.exec(e.name)?.[1]) && /\/story\//i.test(n.name)),
+        names.find((n) => n.id === Number(/yst(\d+)\.ybn$/i.exec(e.name)?.[1]) && yurisStorySource(n.name)),
     )
     let common = null,
       sampleBytes = 0
@@ -138,7 +143,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
         const id = Number(/yst(\d+)\.ybn$/i.exec(e.name)[1]),
           source = tables.names.find((n) => n.id === id)
         d = decodeYurisScript(b, tables.defs, { name: source?.name || name, id, key, labels: tables.labels })
-        if (!/\/userscript\/story\//i.test(source?.name || '') || !d.commands.some((c) => c.name === 'WORD')) {
+        if (!yurisStorySource(source?.name) || !d.commands.some((c) => c.name === 'WORD')) {
           result.skipped++
           continue
         }

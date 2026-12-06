@@ -229,7 +229,9 @@ export function yurisExpr(hex, variables = {}, { reference = false } = {}) {
       s.push(t.slice(1, -1).replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\\\/g, '\\'))
     } else if (op === 0x48 && n === 3) {
       const key = v[0] + ':' + v.readUInt16LE(1)
-      if (reference) s.push({ ref: key })
+      // An assignment's array indices are ordinary value expressions. Only a
+      // terminal scalar operand denotes the assignment destination itself.
+      if (reference && p === b.length) s.push({ ref: key })
       else {
         if (!(key in variables)) throw Error('Unresolved YU-RIS variable ' + key)
         s.push(variables[key])
