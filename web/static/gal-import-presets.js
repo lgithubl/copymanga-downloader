@@ -1,6 +1,7 @@
 // Shared source for the import dropdown and its JSON presets.
 // Only registered playback adapters belong here; format probes are not importable adapters.
 export const GAL_PRESETS = {
+  softpal:{label:'Softpal PAC / Sv20（改 id / title）',adapters:['softpal::src'],game:{id:'softpal::game',title:''}},
   qlie:{label:'QLIE 原生归档（改 id / title）',adapters:['qlie::scene'],game:{id:'qlie::game',title:''}},
   fvp:{label:'FVP 原生归档（改 id / title）',adapters:['fvp::hcb'],game:{id:'fvp::game',title:''}},
   ast:{label:'AST 原生归档（改 id / title）',adapters:['ast::adv'],game:{id:'ast::game',title:''}},

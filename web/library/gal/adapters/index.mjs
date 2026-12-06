@@ -1,3 +1,4 @@
+import {softpalSrcAdapter} from './softpal-src.mjs'
 import {qlieSceneAdapter} from './qlie-scene.mjs'
 import {fvpHcbAdapter} from './fvp-hcb.mjs'
 import {astAdvAdapter} from './ast-adv.mjs'
@@ -146,6 +147,7 @@ export function sniffGalAdapter(text, allowed = null, adapterOptions = null) {
   return ''
 }
 
+registerGalAdapter(softpalSrcAdapter)
 registerGalAdapter(qlieSceneAdapter)
 registerGalAdapter(fvpHcbAdapter)
 registerGalAdapter(astAdvAdapter)

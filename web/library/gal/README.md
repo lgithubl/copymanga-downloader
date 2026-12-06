@@ -1539,3 +1539,9 @@ NEKOPACK4A / YPF / BSA 容器按需读取图片和声音，脚本转换后进入
 Import presets include `qlie::scene`, `fvp::hcb`, and `ast::adv`. Choose the family, set this game's `config.game.id` (for example `qlie::mygame`) and optional title, then run `gal-layout`. These are three independent families; `ast::adv` is not `artemis::ast`. Original archives stay in place, normalized scripts go to `arc/script`, and decoded images/audio/video use the existing on-demand cache. The configured title takes priority. Per-game text encoding uses `config.encoding`.
 
 Native replay lists feed the special-scene catalog, and normal thumbnail/scene-marker settings remain available. QLIE 3.0/3.1, FVP BIN/HCB/NVSG, AST ARC1/ARC2 and ANM codecs run in Node with existing Sharp/ffmpeg only. No runtime installation or network decoder fetch. AST numbered archive mounts can be overridden in this game's `adapterOptions["ast::adv"].mounts`. Unsupported native instructions are reported with source locations; compound QLIE ABMP object timelines and some engine-specific effects still require additional rendering support. See `scripts/dev/gal-omega-20261206.md` for captured game coverage and verification.
+
+### Softpal PAC / Sv20
+
+导入方案的“刷新 JSON”下拉选择 **Softpal PAC / Sv20**（`softpal::src`）。已用 AMUSE CRAFT EROTICA 下两作「声に恋して、恋こがれ」「養花師の背徳愛」验证原生导入、回想目录、PGD 差分及 Ogg 配音。修改生成配置的 rootDir、game.id/title，执行 gal-layout（2.98.0 及以后）。图片和音频按请求从 PAC 读取，不执行 EXE/DLL，不下载外部运行时。
+
+`config.adapterOptions["softpal::src"]` 可设 `encoding`、`maxCommands`、`maxWait`、`standingHeight`。`standingHeight` 默认1.5，控制超高人物图的阅读器展示高度，设0保留原尺寸；该归一化尚未与原游戏逐帧对照。复杂 ANI/遮罩等演出仍有不等价部分，未实现指令显示原生偏移诊断。两作的 OP/其他作品宣传视频不计为动态回想 CG。实现边界及证据见 `scripts/dev/gal-amuse-20261206.md`。

@@ -59,6 +59,7 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 //   · 只能写数据：数组 / 对象 / 字符串（正则写成源码字符串）/ 数字 / 布尔 / null。
 // ======================================================================
 export const ADAPTER_RULES = {
+  "softpal::src": {"dir":"arc","stage":[1280,720],"encoding":"shift_jis","profile":"registered","maxCommands":1000000,"maxWait":3,"standingHeight":1.5},
   "qlie::scene": {"dir":"arc","stage":[1280,720],"maxCommands":300000,"maxWait":5,"initialVariables":{}},
   "fvp::hcb": {"dir":"arc","stage":[800,600],"maxCommands":20000000,"bodyTextSlot":0,"speakerTextSlot":5},
   "ast::adv": {"dir":"arc","stage":[800,600],"maxCommands":300000,"frameRate":60,"initialVariables":{"本編":0}},
@@ -1784,6 +1785,125 @@ export const RULE_DEVIATIONS = {}
 // 所有「列表」字段都是数组；探测函数里没有任何写死的目录名（数据依赖的判断除外）。
 // ======================================================================
 export const LAYOUTS = {
+  "softpal": {
+  "title": "Softpal / PAC / Sv20",
+  "kind": "softpal",
+  "detector": "classicNative",
+  "family": "softpal::",
+  "bases": [
+    ""
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "data.pac"
+  ],
+  "siblings": [],
+  "markers": [],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "softpal::src"
+  ],
+  "adapterOptions": {
+    "softpal::src": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "softpal::src"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "softpal",
+      "mode": "hybrid",
+      "format": "softpal",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "softpal-src"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "softpal"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [
+      {
+        "label": "场景切换",
+        "kind": "cmd",
+        "op": "overlay",
+        "match": "softpal:",
+        "pick": "each",
+        "max": 24
+      }
+    ],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".softpal",
+      "depth": 8
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "Sv20 原生剧本；图像和声音按需读取，源档案不变。未支持命令记录原脚本偏移。"
+  ]
+},
   "qlie": {
   "title": "QLIE / FilePack",
   "kind": "qlie",
@@ -5148,8 +5268,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致

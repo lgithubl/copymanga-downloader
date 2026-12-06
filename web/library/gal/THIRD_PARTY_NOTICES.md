@@ -29,3 +29,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 QLIE / FVP / AST additions (2026-12-06): GARbro `ArcFormats/Qlie/{ArcQLIE,Encryption,QlieMersenneTwister,ImageDPNG,ImageARGB,ArcABMP,ImageABMP}.cs`, `Favorite/{ArcBIN,ImageHZC}.cs` and `ArcAST.cs` are MIT format/decoding references. Copyright (C) 2015-2017 by morkt; the MIT permission and disclaimer above apply to these adaptations as well.
 
 The independent bounded HCB VM and scene translation were checked against the opcode/syscall facts documented in akerou/fvp, PaperBoat258/jfvp and xmoezzz/rfvp. These tools are development references and are not fetched, bundled as runtimes, or executed by the application.
+
+Softpal additions (2026-12-06): GARbro `ArcFormats/Softpal/ArcPAC.cs` and `ImagePGD.cs` are MIT-licensed format/decoding references for PAC/AMUSE, PGD/GE and difference images. Copyright (C) 2014-2017 by morkt; the MIT permission and disclaimer above apply to these adaptations as well.
+
+`softpal-calls.mjs` contains call-name/argument-count ABI facts adapted from Project-Shinkirou/sena-rs (shinki), `crates/pal-script/src/extsig*.rs`, under MPL-2.0, with corrections checked against collected native call handlers. Its source is distributed alongside the application and is explicitly marked MPL-2.0. The license is included in `licenses/softpal-calls-MPL-2.0.txt`. Reference: https://github.com/Project-Shinkirou/sena-rs . No external engine, executable, DLL or Rust runtime is bundled or downloaded by this integration.
