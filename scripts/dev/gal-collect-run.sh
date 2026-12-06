@@ -114,10 +114,10 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
-VERSION="4.36"
+VERSION="4.37"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:heliodor-probe$'
+ROUND_RULES='^publisher:heliodor-detail$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -2784,7 +2784,7 @@ def new_game_probe_files(items, max_bytes=8*MB, binary_limit=24, text_limit=24):
     total = 0; binaries = 0; texts = 0
     for e in sorted(items, key=lambda e: (not bool(re.search(r'(^|/)(system\.json|plugins\.js|package\.json)$',e.rel,re.I)),not bool(re.search(r'(^|/)[^/]+\.exe$',e.rel,re.I) and e.rel.count('/')<=1),e.rel.casefold())):
         rel=e.rel.replace('\\','/'); low=rel.lower(); base=low.rsplit('/',1)[-1]
-        if re.search(r'(^|/)(save|savedata|userdata|backup|node_modules)(/|$)|(^|/)(save[^/]*\.(dat|bak|sav)|unins[^/]*|setup[^/]*|config\.exe)$',low): continue
+        if re.search(r'(^|/)(save|savedata|userdata|backup|node_modules|[^/]*存档[^/]*|セーブデータ)(/|$)|(^|/)(save[^/]*\.(dat|bak|sav)|unins[^/]*|setup[^/]*|config\.exe)$',low): continue
         small = bool(re.search(r'(^|/)(system\.json|plugins\.js|package\.json|systeminfo\.json|fileinfo\.xml|bg[i]\.gdb|readme[^/]*\.txt|[^/]*\.(ini|cfg|cf))$',low))
         binary = bool(re.search(r'\.(xp3|arc|pfs|xfl|agf|alf|dat|bin|pak|pack|dsm|mhp|wolf|ldb|lmt|rgssad|rgss2a|rgss3a|asar|rpa|rpyc|mes|mjo|pck|int|scn|ws2|lua|ks|assets|paz|rld|npk|ypf|cpk|gpk|pac|bsa|asb|ystb)$',low)) or low.endswith('.exe') and rel.count('/')<=1 or bool(re.search(r'(^|/)Managed/(?:Assembly-CSharp[^/]*|spine-unity)\.dll$',rel,re.I))
         core = bool(re.search(r'(^|/)(rmmz_core|rpg_core|tyrano)\.js$',low))
@@ -3907,9 +3907,64 @@ def monako_detail_files(items,label):
     payload.append(('__monako_native/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
+def heliodor_detail_files(items):
+    """Read complete indexes and bounded AST/native tables, never execute Lua."""
+    payload=[];report={'sourceReadOnly':True,'archives':[],'files':[]};used=0
+    def keep(e,offset,data,kind,name=''):
+        nonlocal used
+        used+=len(data)
+        if used>24*MB:raise RuntimeError('Heliodor detail byte budget exceeded')
+        target='__heliodor/files/%04d.bin'%len(report['files'])
+        report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':offset,'bytes':len(data),'name':target,'nativeName':name,'kind':kind,'sha256':hashlib.sha256(data).hexdigest()})
+        payload.append((target,data,e.mtime))
+    for e in sorted(items,key=lambda e:e.rel):
+        if e.rel=='arc/.stamp.json' and e.size<=256*1024:
+            with open(e.path,'rb')as f:keep(e,0,f.read(),'existing-container-status')
+        if not re.fullmatch(r'[^/]+\.pfs(?:\.\d+)?',e.rel,re.I):continue
+        with open(e.path,'rb')as f:
+            head=f.read(11)
+            if len(head)<11 or head[:3]not in(b'pf6',b'pf8'):
+                keep(e,0,head,'non-pf-segment-header');continue
+            size,count=struct.unpack_from('<II',head,3)
+            if not 4<=size<=4*MB or size+7>e.size or count>200000 or count*16>size:raise RuntimeError('Heliodor invalid PFS index bounds: '+e.rel)
+            f.seek(0);raw=f.read(size+7)
+            if len(raw)!=size+7:raise RuntimeError('Heliodor truncated PFS index')
+            keep(e,0,raw,'complete-pfs-index')
+            entries=[];q=11
+            for _ in range(count):
+                if q+4>len(raw):raise RuntimeError('Heliodor truncated PFS name size')
+                length=struct.unpack_from('<I',raw,q)[0]
+                if not 0<length<=1024 or q+16+length>len(raw):raise RuntimeError('Heliodor invalid PFS name bounds')
+                name=raw[q+4:q+4+length].decode('utf-8').replace('\\','/')
+                offset,n=struct.unpack_from('<II',raw,q+8+length);q+=16+length
+                if offset+n>e.size:raise RuntimeError('Heliodor PFS entry outside file')
+                entries.append({'name':name,'offset':offset,'bytes':n})
+            report['archives'].append({'source':e.rel,'sourceBytes':e.size,'format':head[:3].decode(),'indexBytes':size,'entries':entries})
+            scripts=[r for r in entries if r['name'].lower().endswith('.ast')]
+            wrappers=[r for r in scripts if r['bytes']<=8192]
+            stories=[r for r in scripts if 8192<r['bytes']<=768*1024]
+            selected=wrappers[:64]+[stories[i]for i in sorted(set([0,len(stories)//2,len(stories)-1]))if 0<=i<len(stories)]
+            adult=next((r for r in stories if re.search(r'_r18|(?:^|/)h\d',r['name'],re.I)),None)
+            if adult:selected.append(adult)
+            tablebytes=0
+            for r in entries:
+                if re.search(r'\.(lua|tbl|ini|csv|ipt)$',r['name'],re.I)and r['bytes']<=256*1024 and tablebytes+r['bytes']<=2*MB:
+                    selected.append(r);tablebytes+=r['bytes']
+            seen=set()
+            for r in selected:
+                if r['name']in seen:continue
+                seen.add(r['name']);f.seek(r['offset']);data=f.read(r['bytes'])
+                if len(data)!=r['bytes']:raise RuntimeError('Heliodor PFS sample truncated')
+                keep(e,r['offset'],data,'complete-native-entry',r['name'])
+    report['sampleBytes']=used
+    encoded=json.dumps(report,ensure_ascii=False,indent=2).encode()
+    if len(encoded)+used>32*MB:raise RuntimeError('Heliodor total detail budget exceeded')
+    payload.append(('__heliodor/index.json',encoded,int(time.time())))
+    return payload
+
 def collect_publisher_probe():
     import unicodedata
-    heliodor=RULES_RE.pattern=='^publisher:heliodor-probe$'
+    heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$')
     monako=RULES_RE.pattern in('^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$')
     casket=RULES_RE.pattern in('^publisher:casket-probe$','^publisher:casket-detail$')
     faultsa=RULES_RE.pattern=='^new-games:faultsa-detail$'
@@ -3965,11 +4020,11 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=heliodor_detail_files(items)if RULES_RE.pattern=='^publisher:heliodor-detail$'else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,(160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
+        if total>min(TOTAL_MAX,(96 if heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
@@ -3983,7 +4038,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
