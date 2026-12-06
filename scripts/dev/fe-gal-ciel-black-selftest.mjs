@@ -1,6 +1,7 @@
 // Real FaultSA D210A_H display regression. Full SHA-covered native visual inputs only.
 // GAL_CIEL_COLD=1 delays video HTTP by 4s; combine GAL_CIEL_SEQUENTIAL=1 for normal Next.
 // GAL_CIEL_VIDEO_FAIL=1 tests failure fallback; GAL_CIEL_NO_POSTER=1 tests legacy movie commands.
+// GAL_CIEL_ROOT / GAL_CIEL_SCENE / GAL_CIEL_STEPS select another SHA-covered real scene.
 // Deliberately uncollected dialogue audio is aborted: this test verifies presentation only.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -13,7 +14,7 @@ import net from 'node:net'
 import { createGalHandler } from '../../web/library/types/gal.mjs'
 import { classicNativeIndex } from '../../web/library/gal/classic-native.mjs'
 import { generateTags } from '../tag-scripts/gal-layout/main.js'
-import { stateAt } from '../../web/static/gal-engine.js'
+import { stateAt, activePath } from '../../web/static/gal-engine.js'
 const sharp = createRequire(new URL('../../web/package.json', import.meta.url))('sharp')
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '@playwright/test'),
   fixture = path.resolve(process.env.GAL_CIEL_FIXTURE || '.cache/faultsa-20261206/fixture'),
@@ -25,7 +26,8 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH 
   cases = [],
   errors = [],
   missing = []
-const root = path.join(fixture, 'FaultSA'),
+const sceneName = process.env.GAL_CIEL_SCENE || 'D210A_H',
+  root = path.resolve(process.env.GAL_CIEL_ROOT || path.join(fixture, 'FaultSA')),
   h = createGalHandler({
     dataDir: path.join(work, 'data'),
     safeSegment: String,
@@ -52,7 +54,7 @@ const cfg = layout.itemPatch.gal.config,
 const home = await h.getReaderContent(item.itemId, 'main'),
   group = home.node.items.find((c) => c.title === '特殊场景'),
   cards = (await h.getReaderContent(item.itemId, 'main', { sectionId: group.node })).node.items,
-  card = cards.find((c) => c.title.startsWith('D210A_H.txt'))
+  card = cards.find((c) => c.title.toLowerCase().startsWith(sceneName.toLowerCase() + '.txt'))
 assert.ok(card)
 const scene = (await h.getReaderContent(item.itemId, 'main', { sectionId: card.node })).scene
 if (process.env.GAL_CIEL_NO_POSTER === '1')
@@ -61,8 +63,9 @@ if (process.env.GAL_CIEL_NO_POSTER === '1')
       const { poster, ...rest } = c
       return rest
     })
-const targets =
-  process.env.GAL_CIEL_COLD === '1' || process.env.GAL_CIEL_VIDEO_FAIL === '1'
+const targets = process.env.GAL_CIEL_STEPS
+  ? JSON.parse(process.env.GAL_CIEL_STEPS)
+  : process.env.GAL_CIEL_COLD === '1' || process.env.GAL_CIEL_VIDEO_FAIL === '1'
     ? [167]
     : process.env.GAL_CIEL_NO_POSTER === '1'
       ? [167, 182]
@@ -85,11 +88,24 @@ for (const src of wanted) {
   assert.ok(end >= native.offset + native.size, 'Uncollected visual ' + src)
   const resource = await h.getResource(item.itemId, src),
     body = await readFile(resource.file)
-  assets.set('D210/' + src, { body, contentType: resource.contentType })
+  assets.set(sceneName + '/' + src, { body, contentType: resource.contentType })
 }
-for (const target of targets)
-  cases.push({ game: 'D210', id: 'step-' + (target + 1), scene, target, wanted, voice: null })
-console.log('Covered real D210 visuals', wanted.length)
+for (const target of targets) {
+  const path = activePath(scene),
+    at = path.indexOf(target)
+  if (process.env.GAL_CIEL_SEQUENTIAL === '1')
+    assert.ok(at >= 0, 'Sequential target is outside the selected branch: ' + target)
+  cases.push({
+    game: sceneName,
+    id: 'step-' + (target + 1),
+    scene,
+    target,
+    previous: path[Math.max(0, at - 1)] || 0,
+    wanted,
+    voice: null,
+  })
+}
+console.log('Covered real visuals', sceneName, wanted.length)
 const probe = net.createServer()
 await new Promise((r) => probe.listen(0, '127.0.0.1', r))
 const port = probe.address().port
@@ -162,7 +178,7 @@ try {
               steps: c.scene.steps.slice(0, c.target + 1),
             },
           },
-          startStep: sequential ? Math.max(0, c.target - 1) : c.target,
+          startStep: sequential ? c.previous : c.target,
         })
       },
       { c, base, sequential: process.env.GAL_CIEL_SEQUENTIAL === '1' },
@@ -185,7 +201,10 @@ try {
       await page.waitForFunction(() => [...document.querySelectorAll('video')].some((v) => v.error))
       const shot = await page.locator('.gal-stage').screenshot(),
         st = await sharp(shot).stats()
-      assert.ok(st.channels.slice(0, 3).reduce((n, c) => n + c.mean, 0) / 3 > 30, 'Static CG survives video failure')
+      assert.ok(
+        st.channels.slice(0, 3).reduce((n, c) => n + c.mean, 0) / 3 > 30,
+        'Static CG survives video failure',
+      )
       console.log('PASS native fallback visible after failed video')
       continue
     }
@@ -221,7 +240,11 @@ try {
   await writeFile(
     path.join(work, 'report.json'),
     JSON.stringify(
-      { cases: cases.map((c) => ({ game: c.game, id: c.id, target: c.target, wanted: c.wanted })), errors, missing },
+      {
+        cases: cases.map((c) => ({ game: c.game, id: c.id, target: c.target, wanted: c.wanted })),
+        errors,
+        missing,
+      },
       null,
       2,
     ),

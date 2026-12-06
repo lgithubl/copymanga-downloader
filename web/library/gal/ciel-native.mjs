@@ -1,6 +1,13 @@
 import path from 'node:path'
 import { stat } from 'node:fs/promises'
-import { cielIndex, cielRead, cielBitmapInfo, cielBitmapPng, cielMovie, cielAnimation } from './ciel-assets.mjs'
+import {
+  cielIndex,
+  cielRead,
+  cielBitmapInfo,
+  cielBitmapPng,
+  cielMovie,
+  cielAnimation,
+} from './ciel-assets.mjs'
 import { softpalRead } from './softpal-assets.mjs'
 import { lzssDecode } from './tomoe.mjs'
 import { omegaHeaders } from './omega-archives.mjs'
@@ -80,13 +87,19 @@ export async function indexCiel({ root, cfg, names, scripts, media, add }) {
                 ? (head[info.offset + 2] << 16) | (head[info.offset + 1] << 8) | head[info.offset]
                 : null,
             colorKey = transparent && [0x00ff00, 0xff00ff].includes(pixel) ? pixel : null
-          const rel = add(profile.id + '/' + archive + '/' + e.name + '.png', e.file, e.offset, e.size, async () =>
-            cielBitmapPng(await cielRead(e), { colorKey }),
+          const rel = add(
+            profile.id + '/' + archive + '/' + e.name + '.png',
+            e.file,
+            e.offset,
+            e.size,
+            async () => cielBitmapPng(await cielRead(e), { colorKey }),
           )
           map[key] = rel
           context.imageInfo[rel] = info
         } else if (/\.(?:ogg|wav|mp3)$/i.test(key)) {
-          const rel = add(profile.id + '/' + archive + '/' + e.name, e.file, e.offset, e.size, () => cielRead(e))
+          const rel = add(profile.id + '/' + archive + '/' + e.name, e.file, e.offset, e.size, () =>
+            cielRead(e),
+          )
           map[key] = rel
           context.audioKinds[profile.id + '/' + key] = /^vo/i.test(archive)
             ? 'voice'
@@ -103,8 +116,12 @@ export async function indexCiel({ root, cfg, names, scripts, media, add }) {
       const file = path.join(root, name),
         size = (await stat(file)).size,
         key = path.posix.basename(name).toLowerCase()
-      videos[key] = add(profile.id + '/movies/' + path.posix.basename(name) + '.mp4', file, 0, size, async () =>
-        nativeVideoMp4(cielMovie(await softpalRead(file, 0, size))),
+      videos[key] = add(
+        profile.id + '/movies/' + path.posix.basename(name) + '.mp4',
+        file,
+        0,
+        size,
+        async () => nativeVideoMp4(cielMovie(await softpalRead(file, 0, size))),
       )
     }
   }
@@ -122,7 +139,8 @@ export async function indexCiel({ root, cfg, names, scripts, media, add }) {
         resolved.get(p.id)[prefix + k] ??= v
       }
       for (const [k, v] of Object.entries(videoMaps.get(target.id))) videoMaps.get(p.id)[prefix + k] ??= v
-      for (const [k, v] of Object.entries(animationMaps.get(target.id))) animationMaps.get(p.id)[prefix + k] ??= v
+      for (const [k, v] of Object.entries(animationMaps.get(target.id)))
+        animationMaps.get(p.id)[prefix + k] ??= v
     }
   for (const p of context.profiles) {
     for (const [k, v] of Object.entries(resolved.get(p.id))) media[p.id + '/' + k] = v
@@ -173,9 +191,17 @@ export async function indexCiel({ root, cfg, names, scripts, media, add }) {
       }
     }
   }
-  for (const row of [...context.special, ...context.movies, ...context.cinematics, ...context.girls]) {
+  for (const row of [
+    ...context.scenes,
+    ...context.special,
+    ...context.movies,
+    ...context.cinematics,
+    ...context.girls,
+  ]) {
     const result = parseScene(JSON.stringify(row.data), { ...context, opts: { ...opts, maxMessages: 80 } }),
-      images = result.steps.flatMap((s) => s.commands).filter((c) => c.op === 'overlay' && c.src),
+      images = result.steps
+        .flatMap((s) => s.commands)
+        .filter((c) => c.op === 'overlay' && c.src && !/(?:^|\/)(?:black|white)\.bmp\.png$/i.test(c.src)),
       first = images.find((c) => c.cg) || images.find((c) => /\/(?:bg|ev)/i.test(c.src)) || images[0]
     if (first) row.thumbnail = first.src
     else {
@@ -186,6 +212,5 @@ export async function indexCiel({ root, cfg, names, scripts, media, add }) {
     }
     delete row.data
   }
-  for (const row of context.scenes) delete row.data
   return context
 }

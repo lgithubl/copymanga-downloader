@@ -2030,7 +2030,7 @@ export const LAYOUTS = {
   ],
   "sharedRules": [
     {
-      "path": "(^|/)FaultSA/?$",
+      "path": "(^|/)(?:FaultSA|フォルト[!！]{2}[SＳ][AＡ])/?$",
       "sources": {
         "フォルト！！Ａ": [
           {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { readFile, mkdtemp, writeFile } from 'node:fs/promises'
+import { readFile, mkdtemp, writeFile, mkdir, readdir, link } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { createRequire } from 'node:module'
@@ -9,13 +9,38 @@ import { classicNativeIndex } from '../../web/library/gal/classic-native.mjs'
 import { ensureContainers } from '../../web/library/gal/containers.mjs'
 import { normalizeGalConfigWithWarnings } from '../../web/library/gal/config.mjs'
 import { galAdapter } from '../../web/library/gal/adapters/index.mjs'
-import { generateTags } from '../tag-scripts/gal-layout/main.js'
+import { generateTags, LAYOUTS } from '../tag-scripts/gal-layout/main.js'
 const fixture = path.resolve(process.env.GAL_CIEL_FIXTURE || '.cache/faultsa-20261206/fixture'),
   work = await mkdtemp(path.join(os.tmpdir(), 'ciel-native-')),
   report = []
+const sharedRule = new RegExp(LAYOUTS.ciel.sharedRules[0].path, 'i')
+for (const name of ['FaultSA', 'フォルト！！ＳＡ', 'フォルト!!SA'])
+  assert.ok(sharedRule.test('/Ciel/' + name))
+for (const name of ['FaultA', 'FaultS', 'FaultSA-extra', 'フォルト！！Ａ', 'フォルト！！Ｓ'])
+  assert.ok(!sharedRule.test('/Ciel/' + name), name + ' must not enable cross-game sharing')
 for (const [game, replays] of [['FaultSA', 60]]) {
-  const root = path.join(fixture, game),
-    h = createGalHandler({
+  let root = path.join(fixture, game)
+  if (process.env.GAL_CIEL_JAPANESE === '1') {
+    // Real directory name, not a root symlink canonicalized back to FaultSA.
+    const localized = path.join(work, 'Ciel', 'フォルト！！ＳＡ')
+    await mkdir(localized, { recursive: true })
+    for (const name of (await readdir(root)).filter((n) => /\.exe$/i.test(n)))
+      await link(path.join(root, name), path.join(localized, name))
+    for (const profile of ['フォルト！！Ａ', 'フォルト！！Ｓ']) {
+      const copyLinks = async (from, to) => {
+        await mkdir(to, { recursive: true })
+        for (const entry of await readdir(from, { withFileTypes: true })) {
+          if (entry.isDirectory() && entry.name.toLowerCase() === 'movie')
+            await copyLinks(path.join(from, entry.name), path.join(to, entry.name))
+          else if (entry.isFile() && /\.(?:arc|bmp)$/i.test(entry.name))
+            await link(path.join(from, entry.name), path.join(to, entry.name))
+        }
+      }
+      await copyLinks(path.join(root, profile), path.join(localized, profile))
+    }
+    root = localized
+  }
+  const h = createGalHandler({
       dataDir: path.join(work, game),
       safeSegment: String,
       pathExists: async (p) => existsSync(p),
@@ -24,18 +49,52 @@ for (const [game, replays] of [['FaultSA', 60]]) {
     item = (
       await h.importFromSource({
         sourcePath: root,
-        options: { adapters: ['ciel::txt'], config: { game: { id: 'ciel::custom', title: 'Chosen ' + game } } },
+        options: {
+          adapters: ['ciel::txt'],
+          config: { game: { id: 'ciel::custom', title: 'Chosen ' + game } },
+        },
       })
     ).items[0],
     layout = await generateTags({ item, script: { version: 'ciel-test', options: {} } })
   assert.ok(layout.itemPatch?.gal?.config, layout.logs.join('\n'))
+  const stale = structuredClone(layout.itemPatch.gal.config)
+  stale.adapterOptions['ciel::txt'].sharedResources = {}
+  stale.thumbRender.enabled = false
+  const rerun = await generateTags({
+    item: { ...item, gal: { ...item.gal, config: stale } },
+    script: {
+      version: 'ciel-rerun-test',
+      options: { overrides: [{ path: '*', config: { thumbRender: { enabled: false } } }] },
+    },
+  })
+  assert.deepEqual(
+    rerun.itemPatch?.gal?.config?.adapterOptions['ciel::txt'].sharedResources,
+    layout.itemPatch.gal.config.adapterOptions['ciel::txt'].sharedResources,
+    'rerunning layout repairs an already-saved empty sharing map',
+  )
+  assert.equal(
+    rerun.itemPatch.gal.config.thumbRender.enabled,
+    false,
+    'keep the configured automatic rendering switch off',
+  )
   const normalized = normalizeGalConfigWithWarnings(layout.itemPatch.gal.config),
     cfg = normalized.config
   assert.equal(cfg.containers.format, 'ciel')
   assert.equal(cfg.game.title, 'Chosen ' + game)
   assert.deepEqual(normalized.warnings, [])
+  assert.deepEqual(
+    cfg.adapterOptions['ciel::txt'].sharedResources,
+    {
+      'フォルト！！Ａ': [{ dir: 'フォルト！！Ｓ' }],
+      'フォルト！！Ｓ': [{ dir: 'フォルト！！Ａ', prefix: 'FA_' }],
+    },
+    'FaultSA sharing follows the directory alias, independently of game.id',
+  )
   cfg.thumbRender.enabled = false
-  await h.patchItemMetadata(item.itemId, { ...layout.itemPatch, gal: { ...layout.itemPatch.gal, config: cfg } })
+  await h.patchItemMetadata(item.itemId, {
+    ...layout.itemPatch,
+    gal: { ...layout.itemPatch.gal, config: cfg },
+  })
   const expanded = await ensureContainers({ mediaDir: root, config: cfg })
   assert.equal(expanded.arcs.native?.error, undefined, JSON.stringify(expanded))
   const index = await classicNativeIndex(root, {
@@ -49,6 +108,11 @@ for (const [game, replays] of [['FaultSA', 60]]) {
       options: cfg.adapterOptions['ciel::txt'],
     })
   assert.equal(ctx.special.length, replays)
+  const d240Story = ctx.scenes.find((s) => /story_d240b_h$/i.test(s.id)),
+    d240Replay = ctx.special.find((s) => /replay_d240b_h$/i.test(s.id))
+  assert.ok(d240Story?.thumbnail, 'ordinary D240 story has an explicit cover even with thumbRender disabled')
+  assert.equal(d240Story.thumbnail, d240Replay.thumbnail)
+
   const failures = []
   for (const scene of index.scripts) {
     const result = adapter.parse(JSON.stringify(scene.data), ctx)
@@ -91,6 +155,12 @@ for (const [game, replays] of [['FaultSA', 60]]) {
     'category directly contains scenes without A/S subgroups',
   )
   assert.ok(special.thumb)
+  const storyGroup = home.node.items.find((c) => c.title === '剧情'),
+    storyCards = (await h.getReaderContent(item.itemId, 'main', { sectionId: storyGroup.node })).node.items
+  assert.ok(
+    storyCards.some((c) => c.thumb),
+    'ordinary catalog exposes explicit covers without auto-rendering',
+  )
   assert.equal(new Set(cards.map((c) => c.node)).size, cards.length, 'scene namespaces remain distinct')
   const card = cards.find((c) => /_H/i.test(c.title))
   assert.ok(card)
