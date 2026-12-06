@@ -35,3 +35,15 @@ for archive in(base/'detail').glob('*.part-*'):
    data=t.extractfile(next(n for n in names if n.endswith('/'+part['artifact']))).read();assert hashlib.sha256(data).hexdigest()==part['sha256']
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 print('PASS native detail: both RPM keys/index bounds, full script ranges, one movie sample, bounded SHA evidence, source read-only')
+for game in ['FaultA','FaultS']:
+ source=root/'Archive'/game;target=root/'Archive/FaultSA'/game
+ for p in source.rglob('*'):
+  if p.is_file():dest=target/p.relative_to(source);dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(p.read_bytes())
+env.update(GAL_COLLECT_OUT=str(base/'combined'),GAL_COLLECT_RULES='^new-games:faultsa-detail$')
+r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root/'[G]/[]')],env=env,capture_output=True,text=True);assert r.returncode==0,(r.stdout+r.stderr)[-3000:]
+assert(base/'combined/games.tsv').read_text().count('\n')==2
+assert 'FaultSA'in(base/'combined/games.tsv').read_text()
+archives=list((base/'combined').glob('*.part-*'));assert len(archives)==1
+with tarfile.open(archives[0])as t:
+ idx=next(n for n in t.getnames()if n.endswith('__fault/index.json'));report=json.load(t.extractfile(idx));assert len(report['archives'])==8
+print('PASS FaultSA collected as one root with both nested parts; no sibling standalone games included')
