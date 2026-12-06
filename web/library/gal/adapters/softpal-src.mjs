@@ -9,7 +9,12 @@ import {
   scriptBuilder,
 } from './jitaku-common.mjs'
 import { softpalProgram, softpalRun } from '../softpal-vm.mjs'
-import { SOFTPAL_CALLS, SOFTPAL_REGISTERED_CALLS, SOFTPAL_ALIASES } from '../softpal-calls.mjs'
+import {
+  SOFTPAL_CALLS,
+  SOFTPAL_REGISTERED_CALLS,
+  SOFTPAL_ALIASES,
+  SOFTPAL_DIALOGUE_CALLS,
+} from '../softpal-calls.mjs'
 import { kaijuCsv } from '../kaiju-data.mjs'
 export const ADAPTER_ID = 'softpal::src'
 export const DEFAULT_OPTIONS = {
@@ -50,7 +55,8 @@ export function parse(text, ctx, meta = {}) {
     )
     programs.set(ctx, p)
   }
-  const signatures = o.profile === 'registered' ? { ...SOFTPAL_CALLS, ...SOFTPAL_REGISTERED_CALLS } : SOFTPAL_CALLS,
+  const signatures =
+      o.profile === 'registered' ? { ...SOFTPAL_CALLS, ...SOFTPAL_REGISTERED_CALLS } : SOFTPAL_CALLS,
     drawn = new Map(),
     faces = new Map(),
     dynamic = new Map(),
@@ -61,6 +67,7 @@ export function parse(text, ctx, meta = {}) {
     buttonGroups = new Map()
   let serial = 0,
     profile = 0,
+    bgmSlot = 0,
     line = 0,
     lane = 0,
     actionBank = 0,
@@ -74,7 +81,8 @@ export function parse(text, ctx, meta = {}) {
         .replace(/<br\s*\/?\s*>/gi, '\n')
         .replace(/<ruby\s+[^>]*>(.*?)<\/ruby>/gi, '$1')
         .replace(/<[^>]+>/g, ''),
-    str = (n) => (dynamic.has(n) ? dynamic.get(n) : n === 0xfffffff || n < 0 ? '' : (p.names[n] ?? p.text(n))),
+    str = (n) =>
+      dynamic.has(n) ? dynamic.get(n) : n === 0xfffffff || n < 0 ? '' : (p.names[n] ?? p.text(n)),
     resource = (n) => (dynamic.has(n) ? dynamic.get(n) : p.names[n] || ''),
     stringId = (s) => {
       const id = (0x10000000 + ++serial) | 0
@@ -302,18 +310,23 @@ export function parse(text, ctx, meta = {}) {
         }
         let count = signature[1]
         // Native strlen accepts an eight-operand padded form used by generated helper calls.
-        if (id === 0x12000c && vm.state.stack.length >= 8 && vm.state.stack.slice(-8, -1).every((v) => v === 0xfffffff))
+        if (
+          id === 0x12000c &&
+          vm.state.stack.length >= 8 &&
+          vm.state.stack.slice(-8, -1).every((v) => v === 0xfffffff)
+        )
           count = 8
         const a = Array.from({ length: count }, () => vm.pop())
         if (typeof meta.onCall === 'function') meta.onCall(id, a, ins.pc, p)
         const cat = (SOFTPAL_ALIASES[id] || id) >>> 16,
           index = (SOFTPAL_ALIASES[id] || id) & 65535,
           name = signature[0]
-        if ([0x20002, 0x2000f, 0x20010, 0x20011, 0x20012, 0x20013].includes(id)) {
+        if (SOFTPAL_DIALOGUE_CALLS.includes(id)) {
           const body = clean(p.text(a[2])),
             speaker = clean(p.text(a[1])),
             voiceName = resource(a[0]),
-            names = ctx.voiceMix?.[voiceName.toLowerCase().replace(/\.mix$/, '')] || (voiceName ? [voiceName] : []),
+            names =
+              ctx.voiceMix?.[voiceName.toLowerCase().replace(/\.mix$/, '')] || (voiceName ? [voiceName] : []),
             voices = names
               .map((name) => {
                 const src = find(name, ['ogg', 'wav', 'mp3'])
@@ -373,7 +386,14 @@ export function parse(text, ctx, meta = {}) {
                 return 1
               }
               const info = imageInfo(find(n, ['pgd', 'png', 'jpg']))
-              return place(n, f.slot, (f.x === -1 ? info.x : f.x) + a[2], (f.y === -1 ? info.y : f.y) + a[3], f.z, true)
+              return place(
+                n,
+                f.slot,
+                (f.x === -1 ? info.x : f.x) + a[2],
+                (f.y === -1 ? info.y : f.y) + a[3],
+                f.z,
+                true,
+              )
             }
             case 23:
               clear(faces.get(a[0])?.slot ?? a[0])
@@ -404,7 +424,10 @@ export function parse(text, ctx, meta = {}) {
               raw('0x30020:sp_create')
               return 1
             case 37:
-              return mutate(a[0], (s) => (s.tint = '#' + ((a[1] >>> 0) & 0xffffff).toString(16).padStart(6, '0')))
+              return mutate(
+                a[0],
+                (s) => (s.tint = '#' + ((a[1] >>> 0) & 0xffffff).toString(16).padStart(6, '0')),
+              )
             case 41:
             case 57:
               return animate(a[0], resource(a[1]))
@@ -490,10 +513,17 @@ export function parse(text, ctx, meta = {}) {
             const src = find(resource(a[1]), ['ogg', 'wav', 'mp3'])
             if (src) b.emit({ op: 'bgm', src, loop: !!(a[2] & 1) })
             else b.missing('bgm:' + resource(a[1]), line)
+            bgmSlot = a[0]
             return a[0]
           }
           if (index === 1) {
             b.emit({ op: 'bgmStop' })
+            return 1
+          }
+          if (index === 7) {
+            if (a[0] === -1 || a[0] === bgmSlot) b.emit({ op: 'bgmPause', paused: !!a[1] })
+            else raw('bgm-pause-other-slot:' + a[0])
+            if (a[2]) raw('bgm-pause-fade:' + a[2])
             return 1
           }
           return 0
@@ -533,7 +563,8 @@ export function parse(text, ctx, meta = {}) {
           if (index === 8) {
             const n = resource(a[1]),
               src = find(n, ['ogg', 'wav', 'mp3'])
-            if (src) b.emit({ op: 'bgvoice', slot: 'softpal-bgv:' + Math.max(0, a[0]), src, loop: !!(a[2] & 1) })
+            if (src)
+              b.emit({ op: 'bgvoice', slot: 'softpal-bgv:' + Math.max(0, a[0]), src, loop: !!(a[2] & 1) })
             else if (n) b.missing('bgv:' + n, line)
             return a[0]
           }
@@ -572,7 +603,11 @@ export function parse(text, ctx, meta = {}) {
             if (selections[depth] === undefined && choiceItems.length > 1) {
               for (let i = 1; i < choiceItems.length; i++)
                 forks.push({
-                  path: [...selections.slice(0, depth), ...Array(Math.max(0, depth - selections.length)).fill(0), i],
+                  path: [
+                    ...selections.slice(0, depth),
+                    ...Array(Math.max(0, depth - selections.length)).fill(0),
+                    i,
+                  ],
                   depth,
                 })
             }
@@ -648,7 +683,8 @@ export function parse(text, ctx, meta = {}) {
             if (!group?.size) buttonGroups.delete(a[0])
             return 0
           }
-          if (buttonEvent && a[0] === buttonEvent.group && [17, 23, 25].includes(index)) return buttonEvent.index
+          if (buttonEvent && a[0] === buttonEvent.group && [17, 23, 25].includes(index))
+            return buttonEvent.index
           return 0
         }
         if (id === 0x90017 && buttonEvent) {
@@ -677,7 +713,10 @@ export function parse(text, ctx, meta = {}) {
             if (depth === meta._cutDepth) branchStart = b.steps.length
             if (selections[depth] === undefined)
               for (let i = 1; i < items.length; i++)
-                forks.push({ path: [...Array.from({ length: depth }, (_, n) => selections[n] ?? 0), i], depth })
+                forks.push({
+                  path: [...Array.from({ length: depth }, (_, n) => selections[n] ?? 0), i],
+                  depth,
+                })
             conditions.push({ var: key, op: '==', value: selected })
             b.setWhen(conditions)
             const oldLine = line
@@ -791,7 +830,8 @@ export function parse(text, ctx, meta = {}) {
               return 1
             case 8:
               return +(
-                !!find(resource(a[0]), ['pgd', 'ogg']) || Object.hasOwn(ctx.sources || {}, resource(a[0]).toLowerCase())
+                !!find(resource(a[0]), ['pgd', 'ogg']) ||
+                Object.hasOwn(ctx.sources || {}, resource(a[0]).toLowerCase())
               )
             case 10:
               return 1
@@ -844,7 +884,9 @@ export function parse(text, ctx, meta = {}) {
             case 34: {
               const f = handles.get(a[0])
               if (!f) return 0
-              const value = dynamic.has(a[1]) ? dynamic.get(a[1]) : str(f.values[a[1] & 0x7fffffff] || 0xfffffff)
+              const value = dynamic.has(a[1])
+                ? dynamic.get(a[1])
+                : str(f.values[a[1] & 0x7fffffff] || 0xfffffff)
               dynamic.set(a[2], value)
               return 1
             }
@@ -874,7 +916,12 @@ export function parse(text, ctx, meta = {}) {
     b.stats.incomplete = true
   }
   if (result?.halt === 'unsupported-call') b.stats.incomplete = true
-  b.stats.native = { entry: d.entry, executed: result?.executed || 0, halt: result?.halt || 'error', messages }
+  b.stats.native = {
+    entry: d.entry,
+    executed: result?.executed || 0,
+    halt: result?.halt || 'error',
+    messages,
+  }
   if (!messages && !b.stats.images)
     throw Error('Softpal scene has no text; ' + (b.stats.warnings.at(-1) || 'entry ' + d.entry))
   const output = b.result()

@@ -197,12 +197,17 @@ export function applyCommand(state, command, choices = null) {
     case 'text':
       state.text = variableSegments(command.segments, state.vars)
       break
+    case 'bgmPause':
+      state.bgmPaused = !!command.paused
+      break
     case 'bgm':
+      state.bgmPaused = false
       state.bgm = command.src
       state.bgmLoopSrc = typeof command.loopSrc === 'string' ? command.loopSrc : ''
       state.bgmLoop = Array.isArray(command.loopRegion) && command.loopRegion.length === 2 && command.loopRegion.every(Number.isFinite) && command.loopRegion[0] >= 0 && command.loopRegion[1] > command.loopRegion[0] ? command.loopRegion.slice() : null
       break
     case 'bgmStop':
+      state.bgmPaused = false
       state.bgm = ''
       state.bgmLoopSrc = ''
       state.bgmLoop = null
@@ -365,7 +370,7 @@ export function commandDuration(command) {
 
 // 动画速度（播放器「设置 → 动画速度」）：把指令里的动画时长（seconds / fade / delay）除以倍速，返回新指令（不改原指令；倍速 1 原样返回）。
 // 音频（bgm / se / voice / 视频 / bgvoice）和不是时长的字段不动；wait 也算「动画」一起缩放
-const NO_SCALE_OPS = new Set(['bgm', 'bgmStop', 'bgse', 'bgseStop', 'voice', 'se', 'movie', 'movieOff', 'bgvoice', 'bgvoiceOff'])
+const NO_SCALE_OPS = new Set(['bgm', 'bgmStop', 'bgmPause', 'bgse', 'bgseStop', 'voice', 'se', 'movie', 'movieOff', 'bgvoice', 'bgvoiceOff'])
 export function scaleCommandTime(command, speed) {
   const k = Number(speed)
   if (!(k > 0) || k === 1 || NO_SCALE_OPS.has(command.op)) return command

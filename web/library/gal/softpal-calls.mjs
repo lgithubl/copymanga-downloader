@@ -529,3 +529,12 @@ SOFTPAL_REGISTERED_CALLS[0x0a000b] = ['savepoint', 1]
 // galonsen.exe 0x41f5b0 / kinbaku_s.exe 0x4209d0 lowercase both buffers, then
 // call strstr (0x45bc50 / 0x460e80) and return whether a substring was found.
 SOFTPAL_REGISTERED_CALLS[0x120003] = ['string_contains_ignore_case', 2]
+
+// Keep catalog discovery and playback on the same supported dialogue contract.
+export const SOFTPAL_DIALOGUE_CALLS = Object.freeze([0x20002, 0x2000f, 0x20010, 0x20011, 0x20012, 0x20013])
+
+// Native registered wrappers: galonsen.exe 0x42dc20 / 0x40ff10.
+// sp_cls_transition pops slot, transition and duration; the published legacy
+// two-operand contract leaves a value above the caller's frame marker.
+SOFTPAL_REGISTERED_CALLS[0x03000d] = ['sp_cls_transition', 3]
+SOFTPAL_REGISTERED_CALLS[0x040007] = ['bgm_pause', 3]

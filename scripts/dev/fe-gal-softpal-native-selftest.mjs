@@ -20,12 +20,14 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH 
   cases = [],
   errors = [],
   missing = []
-for (const [game, replay] of process.env.GAL_SOFTPAL_COMPAT === '1'
-  ? ['g01', 'g02', 'g03', 'g04'].map((g) => [g, 'REP_LABEL00'])
-  : [
-      ['g01', 'REP_LABEL00'],
-      ['g02', 'REP_LABEL01'],
-    ]) {
+for (const [game, replay] of process.env.GAL_SOFTPAL_CASES
+  ? JSON.parse(process.env.GAL_SOFTPAL_CASES)
+  : process.env.GAL_SOFTPAL_COMPAT === '1'
+    ? ['g01', 'g02', 'g03', 'g04'].map((g) => [g, 'REP_LABEL00'])
+    : [
+        ['g01', 'REP_LABEL00'],
+        ['g02', 'REP_LABEL01'],
+      ]) {
   if (process.env.GAL_SOFTPAL_GAME && process.env.GAL_SOFTPAL_GAME !== game) continue
   const root = path.join(fixture, game),
     h = createGalHandler({
@@ -37,7 +39,10 @@ for (const [game, replay] of process.env.GAL_SOFTPAL_COMPAT === '1'
     item = (
       await h.importFromSource({
         sourcePath: root,
-        options: { adapters: ['softpal::src'], config: { game: { id: 'softpal::custom', title: 'Chosen ' + game } } },
+        options: {
+          adapters: ['softpal::src'],
+          config: { game: { id: 'softpal::custom', title: 'Chosen ' + game } },
+        },
       })
     ).items[0],
     layout = await generateTags({ item, script: { version: 'softpal-browser', options: {} } })
@@ -237,7 +242,8 @@ try {
       // Ordinary reading mode advances native wait/text steps with Next.
       for (
         let i = 0;
-        i < 4 && !(await page.evaluate((expected) => document.body.textContent.includes(expected), c.expected));
+        i < 4 &&
+        !(await page.evaluate((expected) => document.body.textContent.includes(expected), c.expected));
         i++
       ) {
         await page.locator('.gal-next-btn').click()
@@ -278,12 +284,96 @@ try {
     }
     console.log('PASS browser rendered/voice', c.game, pixels)
   }
+  if (process.env.GAL_SOFTPAL_TEST_BGM_PAUSE === '1') {
+    const sample = cases.find((c) =>
+      c.scene.steps.some((s) =>
+        s.commands.some((command) => command.op === 'bgm' && c.wanted.includes(command.src)),
+      ),
+    )
+    assert.ok(sample, 'collected real BGM for pause/resume')
+    const src = sample.scene.steps
+      .flatMap((s) => s.commands)
+      .find((c) => c.op === 'bgm' && sample.wanted.includes(c.src)).src
+    await page.evaluate(
+      async ({ game, src, base }) => {
+        window.player?.destroy()
+        document.body.replaceChildren()
+        const NativeAudio = window.Audio
+        window.bgmSamples = []
+        window.Audio = function (...args) {
+          const a = new NativeAudio(...args)
+          window.bgmSamples.push(a)
+          return a
+        }
+        window.Audio.prototype = NativeAudio.prototype
+        const host = document.createElement('div')
+        host.style.cssText = 'width:1280px;height:850px'
+        document.body.append(host)
+        const { createGalPlayer } = await import('/gal-player.js')
+        window.player = createGalPlayer({
+          container: host,
+          reader: {
+            node: {},
+            resourceBase: base + '/softpal-resource/' + game,
+            scene: {
+              steps: [
+                {
+                  index: 0,
+                  sourceLine: 0,
+                  commands: [
+                    { op: 'bgm', src },
+                    { op: 'text', segments: [{ text: 'BGM playing' }] },
+                  ],
+                },
+                {
+                  index: 1,
+                  sourceLine: 1,
+                  commands: [
+                    { op: 'bgmPause', paused: true },
+                    { op: 'text', segments: [{ text: 'BGM paused' }] },
+                  ],
+                },
+                {
+                  index: 2,
+                  sourceLine: 2,
+                  commands: [
+                    { op: 'bgmPause', paused: false },
+                    { op: 'text', segments: [{ text: 'BGM resumed' }] },
+                  ],
+                },
+              ],
+              stats: {},
+            },
+          },
+        })
+      },
+      { game: sample.game, src, base },
+    )
+    await page.waitForFunction(() => window.bgmSamples[0]?.currentTime > 0.15)
+    await page.evaluate(() => window.player.next())
+    await page.waitForFunction(() => window.bgmSamples[0]?.paused)
+    const pausedAt = await page.evaluate(() => window.bgmSamples[0].currentTime)
+    await page.waitForTimeout(200)
+    assert.ok(Math.abs((await page.evaluate(() => window.bgmSamples[0].currentTime)) - pausedAt) < 0.03)
+    await page.evaluate(() => window.player.next())
+    await page.waitForFunction((t) => window.bgmSamples[0].currentTime > t + 0.15, pausedAt)
+    assert.equal(
+      await page.evaluate(() => window.bgmSamples.length),
+      1,
+      'resume the same audio without restarting',
+    )
+    console.log('PASS actual BGM pause/resume preserves playback position and Audio instance')
+  }
   assert.deepEqual(errors, [])
   assert.deepEqual(missing, [])
   await writeFile(
     path.join(work, 'report.json'),
     JSON.stringify(
-      { cases: cases.map((c) => ({ game: c.game, id: c.id, target: c.target, wanted: c.wanted })), errors, missing },
+      {
+        cases: cases.map((c) => ({ game: c.game, id: c.id, target: c.target, wanted: c.wanted })),
+        errors,
+        missing,
+      },
       null,
       2,
     ),
@@ -306,7 +396,11 @@ try {
                 cls: c.className,
                 parts: c.dataset.parts,
               })),
-              images: [...document.images].map((i) => ({ src: i.src, loaded: i.complete, width: i.naturalWidth })),
+              images: [...document.images].map((i) => ({
+                src: i.src,
+                loaded: i.complete,
+                width: i.naturalWidth,
+              })),
             }))
             .catch(() => null),
         },

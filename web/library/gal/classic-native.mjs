@@ -68,7 +68,7 @@ async function buildClassicNativeIndex(root, cfg) {
     source.push([name, s.size, s.mtimeMs])
   }
   const sig = createHash('sha256')
-      .update(JSON.stringify([cfg.format==='sas5'?'sas5-native-v6':cfg.format==='ciel'?'ciel-native-v2':cfg.format==='softpal'?'softpal-native-v4':['qlie','fvp','ast'].includes(cfg.format)?'omega-native-v2':cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
+      .update(JSON.stringify([cfg.format==='sas5'?'sas5-native-v6':cfg.format==='ciel'?'ciel-native-v2':cfg.format==='softpal'?'softpal-native-v5':['qlie','fvp','ast'].includes(cfg.format)?'omega-native-v2':cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
       .digest('hex'),
     key = root + '|' + cfg.dir + '|' + sig
   if (pending.has(key)) return pending.get(key)

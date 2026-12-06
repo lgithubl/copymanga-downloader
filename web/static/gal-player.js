@@ -901,6 +901,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     root.classList.toggle('gal-clear', boxOpacity < 0.45)
   }
   applyOpacity()
+  let bgmPaused = false
   let bgmAudio = null
   let bgmSrc = ''
   let bgmLoopKey = ''
@@ -986,12 +987,20 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     for (const [audio, raf] of fadingBgm) { cancelAnimationFrame(raf); audio.pause() }
     fadingBgm.clear()
   }
-  function setBgm(src, fade = 0, region = null, loopSrc = '') {
+  function setBgm(src, fade = 0, region = null, loopSrc = '', paused = false) {
+    const pauseChanged = bgmPaused !== !!paused
+    bgmPaused = !!paused
     // A previous fade already detached its Audio from bgmAudio. A later
     // immediate stop must still silence it, including when bgmSrc is empty.
     if (!src && !fade) stopBgmFades()
     const loopKey = JSON.stringify([region, loopSrc])
-    if (src === bgmSrc && loopKey === bgmLoopKey) return
+    if (src === bgmSrc && loopKey === bgmLoopKey) {
+      if (pauseChanged && bgmAudio) {
+        if (bgmPaused || !wantBgm) bgmAudio.pause()
+        else bgmAudio.play().catch(() => {})
+      }
+      return
+    }
     bgmLoopKey = loopKey
     const old = bgmAudio
     bgmSrc = src
@@ -1007,12 +1016,12 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       audio.addEventListener('ended', () => {
         if (body || audio !== bgmAudio || destroyed) return
         body = true; playingSrc = loopSrc; audio.src = url(loopSrc); audio.loop = true; audio.load()
-        if (wantBgm) audio.play().catch(() => {})
+        if (wantBgm && !bgmPaused) audio.play().catch(() => {})
       })
     }
     if (interval) {
       const repeat = () => {
-        if (audio !== bgmAudio || destroyed || !wantBgm) return
+        if (audio !== bgmAudio || destroyed || !wantBgm || bgmPaused) return
         if (audio.ended || audio.currentTime >= interval[1]) { audio.currentTime = interval[0]; audio.play().catch(() => {}) }
       }
       audio.addEventListener('timeupdate', repeat)
@@ -1021,7 +1030,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     audio.volume = volumeGain(bgmVolume)
     audio.addEventListener('error', () => markMissing(playingSrc))
     bgmAudio = audio
-    if (wantBgm) audio.play().catch(() => {})   // 没有用户手势时浏览器会拒绝，第一次点击后下一次切换就能响
+    if (wantBgm && !bgmPaused) audio.play().catch(() => {})   // 没有用户手势时浏览器会拒绝，第一次点击后下一次切换就能响
   }
   function fadeOut(audio, seconds) {
     if (!seconds) { audio.pause(); return }
@@ -1569,7 +1578,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     paintStand()
     paintOverlays(false, true)
     paintCamera(false)
-    setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc)
+    setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc, state.bgmPaused)
     setBgse(state.bgse)
     setBgVoices(state.bgvoices)
     paintUi(true)
@@ -1603,7 +1612,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
       paintBg(state.bg, 0, true); paintBgFx(false); paintBlack(true); paintWhite(true)
       paintStand(); paintOverlays(); paintCamera(false); paintUi(true)
       if (step.interactionChoice) paintSpines(false)
-      setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc); setBgse(state.bgse); setBgVoices(state.bgvoices)
+      setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc, state.bgmPaused); setBgse(state.bgse); setBgVoices(state.bgvoices)
     }
     const replyChoice=sceneChoices.get(step.interactionReplyFor)
     singleInteractionContinue=Boolean(replyChoice?.autoSingle&&visibleChoiceOptions(replyChoice,state.vars).filter(o=>o.interaction).length===1)
@@ -1671,7 +1680,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           if(command.state){
             paintBg(state.bg,0,true);paintBgFx(false);paintBlack(true);paintWhite(true)
             paintStand();paintOverlays();paintCamera(false);paintSpines(false);paintMovie(true);paintLive2d()
-            setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
+            setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc, state.bgmPaused);setBgse(state.bgse);setBgVoices(state.bgvoices);paintUi(true)
           }
           break
         case 'rpgText':
@@ -1718,6 +1727,9 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
           break
         case 'bgm':
           setBgm(command.src, 0, command.loopRegion, command.loopSrc)
+          break
+        case 'bgmPause':
+          setBgm(state.bgm, 0, state.bgmLoop, state.bgmLoopSrc, command.paused)
           break
         case 'bgmStop':
           setBgm('', command.fade)
@@ -2604,7 +2616,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     wantBgm = visible
     spineEventAudio.setPaused(!visible)
     rpgMapLayer?.setPaused(!visible)
-    if (visible) { tr?.pause(!transOn || fast); ttsClient?.pause(!ttsOn || fast); spineLayer?.setPaused(false); live2dLayer?.setPaused(false); overlayLayer?.setPaused(false); underLayer?.setPaused(false); for (const v of bgVoices.values()) v.audio.play().catch(() => {}); bgseAudio?.play().catch(() => {}); bgmAudio?.play().catch(() => {}); if (!movie.hidden) movie.play().catch(() => {}); if (voiceAudio && !voiceAudio.ended && voiceAudio.paused) voiceAudio.play().catch(() => {}); scheduleAuto() }
+    if (visible) { tr?.pause(!transOn || fast); ttsClient?.pause(!ttsOn || fast); spineLayer?.setPaused(false); live2dLayer?.setPaused(false); overlayLayer?.setPaused(false); underLayer?.setPaused(false); for (const v of bgVoices.values()) v.audio.play().catch(() => {}); bgseAudio?.play().catch(() => {}); if (!bgmPaused) bgmAudio?.play().catch(() => {}); if (!movie.hidden) movie.play().catch(() => {}); if (voiceAudio && !voiceAudio.ended && voiceAudio.paused) voiceAudio.play().catch(() => {}); scheduleAuto() }
     else { tr?.pause(true); ttsClient?.pause(true); ttsRecord?.audio?.pause(); spineLayer?.setPaused(true); live2dLayer?.setPaused(true); overlayLayer?.setPaused(true); underLayer?.setPaused(true); for (const v of bgVoices.values()) v.audio.pause(); bgseAudio?.pause(); bgmAudio?.pause(); voiceAudio?.pause(); movie.pause(); stopAuto() }
   })
   visibility.observe(stage)

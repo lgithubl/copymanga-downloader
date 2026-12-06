@@ -1,4 +1,6 @@
 import { kaijuCsv } from './kaiju-data.mjs'
+import { SOFTPAL_DIALOGUE_CALLS } from './softpal-calls.mjs'
+import { softpalCheckpoints } from './softpal-checkpoints.mjs'
 import { encodePng } from './bgi.mjs'
 import path from 'node:path'
 import {
@@ -15,8 +17,7 @@ import { omegaHeaders } from './omega-archives.mjs'
 import { parse as parseScene } from './adapters/softpal-src.mjs'
 export function softpalScenes(program, replayLabels = []) {
   const rows = [...program.instructions.values()],
-    functions = [],
-    checkpoints = []
+    functions = []
   let current
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]
@@ -25,33 +26,39 @@ export function softpalScenes(program, replayLabels = []) {
       functions.push(current)
     }
     current?.rows.push(r)
-    if (r.op === 23 && r.args[0] === 0x20002 && current) current.texts++
-    if (r.op === 23 && r.args[0] === 0x12000d && rows[i - 1]?.op === 31) {
-      const name = program.names[rows[i - 1].args[0]]
-      if (/^REP_LABEL\d+$/.test(name || '')) {
-        const hit = { name, pc: r.pc, fn: current, previousCalls: current.rows.slice(0, -1).filter((n) => n.op === 11) }
-        checkpoints.push(hit)
-        current?.checkpoints.push(hit)
-      }
-    }
+    if (r.op === 23 && SOFTPAL_DIALOGUE_CALLS.includes(r.args[0]) && current) current.texts++
   }
+
+  const functionsByEntry = new Map(functions.map((f) => [f.entry, f])),
+    callTarget = (call) => functionsByEntry.get(program.points[call.args[0] - 1]),
+    narrative = (f) => f?.texts >= 2,
+    reachableTexts = (fn, seen = new Set(), depth = 0) => {
+      if (!fn || seen.has(fn.entry) || depth > 32 || seen.size > 4096) return 0
+      seen.add(fn.entry)
+      let count = fn.texts
+      for (const call of fn.rows) {
+        if (count >= 2) break
+        if (call.op === 11) count += reachableTexts(callTarget(call), seen, depth + 1)
+      }
+      return count
+    },
+    callableNarrative = (f) => reachableTexts(f) >= 2
+  const checkpoints = softpalCheckpoints(program, functions, callableNarrative)
+  for (const hit of checkpoints) hit.fn.checkpoints.push(hit)
   const special = []
   for (const hit of checkpoints) {
     if (special.some((s) => s.id === hit.name)) continue
     // Older scripts set replay flags in the dispatcher AFTER calling the scene.
     // Newer scripts place the checkpoint at the end of the scene procedure itself.
     if (replayLabels.length && !replayLabels.includes(hit.name)) continue
-    const narrative = (f) => f?.texts >= 2
     const fn = narrative(hit.fn)
       ? hit.fn
-      : hit.previousCalls
-          .map((call) => functions.find((f) => f.entry === program.points[call.args[0] - 1]))
-          .findLast(narrative) ||
+      : hit.previousCalls.map(callTarget).findLast(callableNarrative) ||
         (hit.fn?.checkpoints.length === 1
           ? hit.fn.rows
               .filter((r) => r.pc > hit.pc && r.op === 11)
-              .map((call) => functions.find((f) => f.entry === program.points[call.args[0] - 1]))
-              .find(narrative)
+              .map(callTarget)
+              .find(callableNarrative)
           : null)
     // Bulk unlock/reset routines mention every label but are not playable scenes.
     if (!fn) continue
@@ -77,12 +84,19 @@ export function softpalScenes(program, replayLabels = []) {
       label = title(fn)
     if (label) s.title = s.id + ' · ' + label
   }
-  if (replayLabels.length) {
-    special.sort((a, b) => replayLabels.indexOf(a.id) - replayLabels.indexOf(b.id))
-    const missing = replayLabels.filter((name) => !special.some((s) => s.id === name))
-    if (missing.length) throw Error('Softpal replay body unresolved: ' + missing.join(', '))
-  }
-  return { special, scenes }
+  if (replayLabels.length) special.sort((a, b) => replayLabels.indexOf(a.id) - replayLabels.indexOf(b.id))
+  const unresolvedReplays = replayLabels
+    .filter((name) => !special.some((s) => s.id === name))
+    .map((id) => ({
+      id,
+      reason: checkpoints.some((hit) => hit.name === id)
+        ? 'no-supported-narrative-body'
+        : 'checkpoint-not-found',
+      checkpoints: checkpoints
+        .filter((hit) => hit.name === id)
+        .map((hit) => ({ script: 'SCRIPT.SRC', offset: hit.pc, function: hit.fn?.entry })),
+    }))
+  return { special, scenes, unresolvedReplays }
 }
 export async function indexSoftpal({ root, cfg, names, scripts, media, add }) {
   const opts = cfg.nativeOptions || {},
@@ -158,9 +172,11 @@ export async function indexSoftpal({ root, cfg, names, scripts, media, add }) {
       ),
     order = profiles[0] || [...archives.keys()],
     all = new Map()
-  for (const [archive, entries] of archives) for (const e of entries) all.set(archive + '/' + e.name.toLowerCase(), e)
+  for (const [archive, entries] of archives)
+    for (const e of entries) all.set(archive + '/' + e.name.toLowerCase(), e)
   const baseRead = async (archive, name) => {
-    const e = all.get(archive + '/' + name.toLowerCase()) || all.get(archive + '/' + name.toLowerCase() + '.pgd')
+    const e =
+      all.get(archive + '/' + name.toLowerCase()) || all.get(archive + '/' + name.toLowerCase() + '.pgd')
     if (!e) throw Error('Softpal PGD base missing: ' + name)
     return entryRead(e)
   }
@@ -234,8 +250,18 @@ export async function indexSoftpal({ root, cfg, names, scripts, media, add }) {
     encoding,
     scenes: [],
     special: [],
+    unresolvedReplays: catalog.unresolvedReplays,
     warnings: ['Softpal: 未支持的原生命令会保留脚本偏移诊断；ANI 演出与游戏 UI 不等同完整引擎仿真。'],
   }
+  for (const item of catalog.unresolvedReplays)
+    context.warnings.push(
+      'Softpal 回想未解析 ' +
+        item.id +
+        ': ' +
+        item.reason +
+        '; SCRIPT.SRC ' +
+        (item.checkpoints.map((hit) => '@0x' + hit.offset.toString(16)).join(', ') || '无直接标签调用'),
+    )
   const graphics = native['graphic.dat']
   if (graphics && graphics.length >= 0x808) {
     context.graphics = {}
@@ -278,10 +304,13 @@ export async function indexSoftpal({ root, cfg, names, scripts, media, add }) {
   context.special = catalog.special.map((s) => {
     const row = addScene(s)
     try {
-      const result = parseScene(JSON.stringify({ format: 'softpal-scene/1', source: nativeName, entry: s.entry }), {
-          ...context,
-          opts: { ...opts, maxMessages: 30 },
-        }),
+      const result = parseScene(
+          JSON.stringify({ format: 'softpal-scene/1', source: nativeName, entry: s.entry }),
+          {
+            ...context,
+            opts: { ...opts, maxMessages: 30 },
+          },
+        ),
         images = result.steps.flatMap((s) => s.commands).filter((c) => c.op === 'overlay' && c.src),
         first = images.find((c) => c.cg) || images[0]
       if (first) {
