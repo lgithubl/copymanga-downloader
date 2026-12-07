@@ -114,12 +114,13 @@ set -uo pipefail
 # 4.28 仅探测 MONAKO：完整子游戏目录清单 + 每作最多4MiB引擎证据；不执行程序、不收完整媒体包或存档。
 # 4.29 MONAKO 第二轮：完整小型剧本包 + YPF 索引；NEKOPACK 只收脚本及补丁/资源包头，不收整包媒体。
 # 4.30 MONAKO 验证：按已核对偏移只取系统宏/补丁剧本和少量真实图片语音，附长度/SHA，不收完整媒体包。
+# 4.59 仅探测 minori：完整子游戏目录及每作4MiB有界引擎证据，源只读，不执行程序、不收完整媒体包或存档。
 # 4.55 仅探测 pcm：完整子游戏目录清单与每作最多4MiB引擎证据；源只读，不执行程序、不收完整媒体包或存档。
 # 4.56 pcm 原生CatSystem2：根目录KIF索引、小型剧本/配置包及PE头/资源段；每作20MiB，总量128MiB，不执行游戏、不收大媒体包。
-VERSION="4.58"
+VERSION="4.59"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:pcm-media$'
+ROUND_RULES='^publisher:minori-probe$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -234,7 +235,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^publisher:minori-probe$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -4276,6 +4277,7 @@ def pcm_detail_files(items):
 
 def collect_publisher_probe():
     import unicodedata
+    minori=RULES_RE.pattern=='^publisher:minori-probe$'
     pcm=RULES_RE.pattern in('^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$')
     kumanomi=RULES_RE.pattern=='^publisher:kumanomi-detail$'
     erondo=RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')
@@ -4285,12 +4287,12 @@ def collect_publisher_probe():
     faultsa=RULES_RE.pattern in('^new-games:faultsa-detail$','^new-games:faultsa-d240$')
     fault=RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')
     amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$')
-    publisher_name='pcm'if pcm else'くまのみそふと'if kumanomi else'eRONDO'if erondo else'Heliodor'if heliodor else'MONAKO'if monako else'Casket'if casket else'FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
-    rule=RULES_RE.pattern.strip('^$')if pcm or kumanomi or erondo or heliodor or monako or amuse or fault or casket else'publisher:omega-probe'
+    publisher_name='minori'if minori else'pcm'if pcm else'くまのみそふと'if kumanomi else'eRONDO'if erondo else'Heliodor'if heliodor else'MONAKO'if monako else'Casket'if casket else'FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
+    rule=RULES_RE.pattern.strip('^$')if minori or pcm or kumanomi or erondo or heliodor or monako or amuse or fault or casket else'publisher:omega-probe'
     publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n'];near=[]
     def publisher(name):
         normalized=re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',name).casefold())
-        return normalized=='pcm'if pcm else normalized=='くまのみそふと'if kumanomi else normalized=='erondo'if erondo else normalized=='heliodor'if heliodor else normalized=='monako'if monako else normalized=='casket'if casket else normalized=='faultsa'if faultsa else normalized in ('faulta','faults') if fault else normalized==('amusecrafterotica'if amuse else'ωstar')
+        return normalized=='minori'if minori else normalized=='pcm'if pcm else normalized=='くまのみそふと'if kumanomi else normalized=='erondo'if erondo else normalized=='heliodor'if heliodor else normalized=='monako'if monako else normalized=='casket'if casket else normalized=='faultsa'if faultsa else normalized in ('faulta','faults') if fault else normalized==('amusecrafterotica'if amuse else'ωstar')
     for base in (root,os.path.join(root,'[G]'),os.path.join(root,'Archive'),*([os.path.join(root,'[G]','[]')]if faultsa else [])):
         if not os.path.isdir(base):continue
         if publisher(os.path.basename(base)):publishers.append(base)
@@ -4320,7 +4322,7 @@ def collect_publisher_probe():
             games.append(folder);directory_rows.append('%s\t1\n'%os.path.relpath(folder,root));continue
         for d,ds,fs in walk_follow(folder):
             rel=os.path.relpath(d,folder);depth=0 if rel=='.'else rel.count(os.sep)+1
-            hit=any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)for n in fs)
+            hit=any(MARK.search(n)or re.search(r'\.(pack|pak)$',n,re.I)or(minori and re.search(r'\.paz$',n,re.I))for n in fs)
             directory_rows.append('%s\t%d\n'%(os.path.relpath(d,root),hit))
             if hit:games.append(d);ds[:]=[]
             else:ds[:]=sorted(n for n in ds if depth<4 and not EXCL.search(n+'/') and n.lower()not in('node_modules','arc'))
@@ -4344,7 +4346,7 @@ def collect_publisher_probe():
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,(128 if pcm else 320 if erondo and RULES_RE.pattern=='^publisher:erondo-media$'else 160 if erondo or heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
+        if total>min(TOTAL_MAX,(128 if pcm or minori else 320 if erondo and RULES_RE.pattern=='^publisher:erondo-media$'else 160 if erondo or heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
@@ -4358,7 +4360,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:minori-probe$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
