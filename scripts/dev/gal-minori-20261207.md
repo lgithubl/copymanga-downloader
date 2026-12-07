@@ -1,52 +1,76 @@
-# minori 目录与接入方案（2026-12-07）
+# minori / Musica 接入与验证（2026-12-07）
 
-本轮只做采集与分析，没有新增可选适配器，没有发布新镜像。实际目录有 8 个 G，均具有 Musica 风格的 PAZ 资源组；包头已经去除外层 XOR 并逐包核对签名、目录长度及分卷边界，内部加密目录与剧本尚未解密，不能据此宣称八作脚本方言和运行语义完全一致。
+新增共享适配器 `musica::sc`，配套 gal-layout **2.107.0**。导入方案 → 刷新 JSON 左侧新增 **Musica / minori 原生 PAZ / SC**。八作共 64 个 PAZ 索引、699 个剧本/包含文件已用原始采集数据解密验证；识别出 830 个剧情/回想入口，其中 253 个为原生回想及其子入口。这里只表示这些入口可以解析并浏览，不表示已还原原引擎所有演出效果。
 
-## 实际目录
+## 实际目录与入口
 
-| gid | minori 下目录 | 作品 | PAZ 头签名 | scr.paz 字节 |
-| --- | --- | --- | --- | ---: |
-| g01 | 12eve | 12の月のイヴ | 12eve | 3035252 |
-| g02 | beast | その日の獣には、 | beast | 2114836 |
-| g03 | genesis | トリノライン：ジェネシス | genesis | 1349324 |
-| g04 | perseus | 夏空のペルセウス | perseus | 1914452 |
-| g05 | rendezvous | 罪ノ光ランデヴー | rendezvous | 2677660 |
-| g06 | trinoline | トリノライン | trinoline | 2840532 |
-| g07 | yorino | ソレヨリノ前奏詩 | yorino | 2952268 |
-| g08 | ソレヨリノ前奏詩　アペンドH | ソレヨリノ前奏詩 アペンドH | yorino_bugbug | 70812 |
+| minori 下目录 | 作品 | 签名 | 剧本/包含文件 | 列表入口 | 特殊场景入口 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 12eve | 12の月のイヴ | 12eve | 97 | 126 | 47 |
+| beast | その日の獣には、 | beast | 86 | 110 | 40 |
+| genesis | トリノライン：ジェネシス | genesis | 66 | 63 | 8 |
+| perseus | 夏空のペルセウス | perseus | 89 | 83 | 14 |
+| rendezvous | 罪ノ光ランデヴー | rendezvous | 121 | 152 | 48 |
+| trinoline | トリノライン | trinoline | 135 | 162 | 50 |
+| yorino | ソレヨリノ前奏詩 | yorino | 102 | 131 | 45 |
+| ソレヨリノ前奏詩　アペンドH | ソレヨリノ前奏詩 アペンドH | yorino_bugbug | 3 | 3 | 1 |
 
-八作均有 scr / bg / st / sys / voice / bgm / se / mov 八组 PAZ。七个本体有部分图片组分卷；追加 H 目录自带上述资源组，先作为独立 G 接入，不自动与 yorino 合并。
+追加 H 自带独立资源组，作为单独的 G；不自动合并进 yorino。本体回想来自 `mem*.sc` 的 include/label，perseus 来自禁止存取档的 `fb_*.sc` 原生包装。追加 H 没有上述回想包装，使用其原始 `test.sc` 唯一 chain 指向的 `AP01H.sc` 作为独立入口。没有按所有文件名带 H 就直接猜回想。角色分组取实际有声对白的说话人；回想子入口保留原始标签，不补造剧情名。
 
-12eve 的 bg.paz + bg.pazA…N 合计 4,452,273,828 字节，超过 4 GiB；st 也有 A…F 分卷。其他本体同样有分卷。因此读取器必须按逻辑偏移定位多个物理文件，保留 64 位文件偏移并校验跨卷读取，不能只认基础 .paz，也不能把 A/B 文件误作单独的完整包。
+## 配置
 
-## 当前仓库情况与参考
+八作都选同一个适配器，改 rootDir、game.id、title 即可。用户设置的 title 优先。
 
-当前 adapter 注册表、导入下拉和容器格式表均没有 Musica / PAZ 对应入口。不能选择 Artemis、CatSystem2 或 SAS5 伪装兼容；可以复用的是现有 Gal 播放器、图片/语音/视频读取缓存、分组、收藏、中途开始与缩略图机制。
+```json
+{
+  "rootDir": "/data/library/gal/[G]/minori/12eve",
+  "adapters": ["musica::sc"],
+  "defaultMetadataActions": ["gal-layout"],
+  "dryRun": false,
+  "config": {
+    "game": { "id": "musica::12eve", "title": "12の月のイヴ" }
+  }
+}
+```
 
-- [GARbro ArcPAZ](https://github.com/morkt/GARbro/blob/master/ArcFormats/Musica/ArcPAZ.cs) 提供 PAZ 目录、分卷、分组密钥及不同代加密流程的格式参考；同目录 ArcANI / ArcSQZ 可供帧图格式核对。
-- [ReMinori](https://github.com/luoyily/ReMinori) 有 PAZ、脚本 IR、渲染与虚拟机参考，但其 README 明确实际测试对象为 eden* 零售版，其他作的密钥等并不能直接套用。本目录不包含 eden*，不能把工具“有代码”当作八作可直接运行的验证结果。
-- 参考源码仅留在 `/tmp/gal-minori-reminori-20261207`；没有安装或执行 Rust 引擎，也没有加入应用运行时依赖。
+每个 G 可单独修改 `config.adapterOptions["musica::sc"]` 的 `encoding`、`stage`、`animation`、`initialVariables`、`maxCommands`、`maxVisits`、`maxBranches`、`maxWait`、`fade`、`followChain`。默认逻辑舞台 1280×720；八作的图片样本与原始影片/剧本坐标一致。默认编码 shift_jis。未知签名不会套别作密钥，可通过该 G 的 `profile` 明确提供 v2 的分组 index/data keys 和 png/ogg/sc/avi 密码。
 
-## 建议实现结构
+新增服务端解析器，需更新**镜像和统一 tag 脚本包**，然后导入并执行 gal-layout。没有增加 npm/Python/Rust 运行时依赖，也不会在容器运行时下载解码器；影片转换使用镜像现有 FFmpeg。
 
-1. **新增共享 Musica 家族**。适配器拟名 `musica::sc`（仅方案，尚未注册；解密后再确认实际脚本格式）。PAZ 容器层和剧本解释层分开；根据实际包头/脚本方言选择版本 profile，各 G 的编码、密钥来源、舞台尺寸、补丁覆盖和标题均由自己的 layout/config 管理，不通过改旧适配器匹配范围接入。
-2. **只读包与按需媒体**。先验证每作密钥并建立八组包的完整目录；EXE 只静态读取必要节区，不执行 EXE、DLL、补丁或安装程序。分卷的大小、mtime、顺序以及密钥来源参与缓存指纹。图声按脚本引用解包到现有缓存，不全量展开数 GB 包，不运行时下载依赖。
-3. **原生场景解释**。核对真实剧本的正文、说话人、语音绑定、舞台/图层、坐标、透明度、清除、差分、选项、条件、调用与跳转。不能只提文字和图片文件名。执行有界，未知指令保留源文件和源行/偏移；中断场景标为 partial。
-4. **列表与特殊场景**。优先从原生回想入口、配置和控制流提取场景，按原生角色信息分组；不能仅凭文件名中有 h 就当全部特殊场景。补上封面、合成缩略图、中途开始标记和 `<文件>::<入口>`（若脚本确有可用入口）的访问。同步导入方案刷新 JSON 的通用下拉与 gal-layout 默认参数守卫。
-5. **动态内容单独验收**。ANI / SQZ 或连续切图、视频的存在不等于特殊场景动态 CG；需要结合实际引用、帧序、时间与循环判断，区分 UI/立绘/OP/ED 和事件 CG，最终给出具体场景与句数。本轮尚未确认这八作特殊场景动态 CG 的有无。
+## 已实现
 
-## 实施顺序与下一轮证据
+- PAZ v2 目录、XOR、Blowfish、RC4、压缩、音频无扩展名键、AVI 视频分组算法；图声按需读取。追加 H 的 PNG/对白密码分别用真实 PNG/Ogg 签名验证，未照抄未经验证的候选。
+- `.pazA`…分卷和跨卷读取，保留 64 位偏移。12eve 背景组 **4,452,273,828** 字节；真实合成样本含 4 GiB 以上的资源。所有物理分卷大小、mtime、配置进入缓存指纹。
+- SC 的空字段、正文、说话人、逐句语音、BGM、分通道音效、include、label、goto、chain、条件、位掩码变量和有界选项分支。空 voice 不会错吃角色名或正文。
+- stage 背景/立绘/前景顺序、前景冒号/逗号/加号组合、screen/add 混合；人物原始 PNG 的 ol/ot/or/ob 几何与原生裁剪，char 槽位、保留、清除、宏 define/load/update/finish；常用切换渐变。
+- 原生回想按角色组织，回想子入口可进入；CG 变化中途开始按钮，人物/CG 合成缩略图及角色列表封面。
+- SQZ 同名 PNG 动画采用独立帧 URL 和现有画布动画机制；按 header 的帧对数计算周期，避免把动画 WebP 当成画布静态图。索引只补读每个 SQZ 的 **24 字节**时序头，不提前解密完整动画资源。
+- 原生剧情内引用的 AVI 转换为浏览器 MP4；原始文件保持不变，不执行 EXE/DLL。
+- 未支持命令在场景诊断中记录原脚本、源行、当前句和参数；有解析/分支上限，不 eval 游戏脚本。
 
-先补采每作必要的 EXE 静态节区、完整小型 scr.paz、PAZ 完整索引；只采有明确边界和预算的字节，不重采全部媒体。原始 EXE、修改版 EXE、安装补丁存在多个候选，必须用同一 G 的多个资源目录验证，不能直接认首个文件或执行安装器。
+## 实际验证及边界
 
-优先用最小的アペンドH做端到端验证，再选另一个年代/签名不同的本体验证 profile 差异，然后逐作检查其余包与脚本。共享解析器通过后，定向补采真实背景、立绘组合、CG、对白音频及动画候选，逐作实际导入、执行 layout、浏览列表、渲染场景和播放声音，不能用纯解包成功代替显示验证。
+本地证据位于 `.cache/minori-20261207/`，游戏资源与解密剧本不提交到 Git。
 
-新增后端适配器意味着最终实施时需要更新镜像及配套统一 tag 包；本次分析/采集改动不需要用户更新镜像。
+- `native-check.json`：八作实际导入、执行 layout、进入首页/角色/回想列表及实际场景 reader；253 个回想入口都有正文及语音命令。八个选定 CG/对白检查点与八个原始 stand/char 组合实际读取、解密、合成成功。
+- `browser-check.json`：使用仓库真实 Gal 播放器，不用假图片替代；八作 CG/对白样本显示并实际播放 Ogg，八个 stand/char 组合显示；另验 SQZ 帧序列及剧情 AVI。截图保留在该报告标出的本地工作目录。选定检查点通过，不等于逐句玩完八作。
+- `animation-check.json`：独立检查原始 SQZ 帧像素有变化、解析器输出的帧时长及动态 URL；四个剧情 AVI 样本完成原始 RIFF/AVI 校验、FFmpeg 转换及浏览器播放。这是组件/选定检查点验证，不称作全部原生动态演出已验收。
+- `gal-musica-format-selftest.mjs`：标准 RC4/CRC 向量、超过 4 GiB 的跨卷读取、无扩展名语音、空字段、include/label/chain/位掩码状态、保留图层、损坏/越界输入。
+- 导入下拉实际浏览器守卫、layout 参数漂移守卫，以及原 CatSystem2 的真实格式/VM 回归通过。旧适配器的匹配范围不变。
 
-## 采集证据
+**仍未完整还原**：WScroll/WScrollST 等复合演出、原生滚动/缩放时序、粒子、特殊滤镜及遮罩转场、char parent 和部分移动时序。移动目前主要采用终点状态配合切换；未知内容显示源行诊断，不声称与原生逐帧一致。ANI 当前使用 PNG 基态/开眼补丁，尚未连接原生随机眨眼和随语音口型时序。影片槽位按原生位置与静态角色一起叠放，复杂父子层与裁剪尚未完整还原；没有做游戏操作或存档系统。
 
-- 采集器 4.59；批次 `gal-collect-20261206-174430-90f6197a`，上报时间 2026-12-07 UTC。
-- 本地 `.cache/minori-20261207/probe/extracted`，包含 games.tsv、完整每作目录、引擎文件头尾和每段 SHA256。全部已校验长度和 SHA256，源只读。
-- 八作原始证据合计 19,869,334 字节（约 18.95 MiB，含目录元数据），未采完整大媒体包、用户存档或执行游戏程序。
-- 本地分析 `analysis.json` 记录每组 PAZ 签名、加密目录字节数、所有分卷与逻辑长度；`indexesDecrypted=false` 明确保留未完成状态，不填造条目/场景数量。
-- 采集器自测验证精确厂商匹配、嵌套目录、4MiB 单作预算、排除存档与源目录不变；原 eRONDO 采集回归通过。
+SQZ、ANI 和影片的存在不等于“特殊场景有动态 CG”。本轮 H 剧本没有发现 `.movie` / `.char movie` 引用；已确认的影片样本属于普通剧情。SQZ 中有背景、天气、立绘/前景序列，ANI 多为眼口差分；不据资源扩展名把八作回想统称成动态 HCG。
+
+## 采集与格式参考
+
+所有轮次均校验 SHA256、原包大小及索引签名，只读源目录；不采存档、不执行原生程序、不全量展开图声包。
+
+- 4.59：`gal-collect-20261206-174430-90f6197a`，目录和引擎头尾。
+- 4.60：`gal-collect-20261206-221141-e33494cd`，64 个索引、完整小型 scr.paz、EXE 的静态数据/资源节。没有执行 EXE。
+- 4.62：`gal-collect-20261206-222839-854b39f1`，八作定向 CG/立绘/对白。
+- 4.63：`gal-collect-20261206-223556-0f2063ec`，明确引用的动画与影片检查点。
+- 4.64：`gal-collect-20261206-223941-84fe825e`，398 个 SQZ 的 24 字节头。
+- 4.65：`gal-collect-20261206-224650-ffeb4374`，补齐较大 SQZ 及 Trinoline 原始人物检查点；仍分段、有预算，源只读。
+
+参考：[GARbro Musica](https://github.com/morkt/GARbro/tree/master/ArcFormats/Musica)（MIT）、[ShinkiEMU Musica](https://github.com/Project-Shinkirou/shinki-emu-musica)（MIT/Apache-2.0）；相关署名见 `web/library/gal/MUSICA-NOTICES.txt`。使用已有独立实现的 Blowfish，不引入 GARbro GPL 的 Blowfish 源码。早期研究也查看过 [ReMinori](https://github.com/luoyily/ReMinori)，未复制其 AGPL 引擎实现或将其加入运行时。

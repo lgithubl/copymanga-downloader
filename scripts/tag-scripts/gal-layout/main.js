@@ -138,6 +138,7 @@ export const ADAPTER_RULES = {
   'kaiju::unity':{dir:'arc',language:'cn',voiceLanguage:'ja',maxCommands:200000},
   'unityspine::gallery':{dir:'arc',skin:'default',language:'zh-CN',interactionLimit:8,maxCommands:200000},
   'wadv::table':{dir:'arc',maxRows:20000},
+  'musica::sc':{dir:'arc',encoding:'shift_jis',stage:[1280,720],profile:null,maxCommands:200000,maxVisits:32,maxBranches:32,maxWait:3,fade:0.2,initialVariables:{},followChain:true,animation:true},
   'catsystem2::cst':{dir:'arc',keySources:[],patches:null,encoding:'shift_jis',maxCommands:300000,maxVisits:128,initialVariables:{},initialStrings:{},stage:[]},
   'catsystem::cstx':{dir:'arc',maxCommands:300000,stage:[1920,1080]},
   'systemc::act':{dir:'arc',maxRows:100000,stage:[1280,720]},
@@ -2787,6 +2788,14 @@ export const LAYOUTS = {
     engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptDecoder:'unity-utage',scriptExt:'json',mode:'hybrid',format:'unity-native',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
     config:{scriptExtensions:['json'],namesFiles:[],thumbsDirs:[],hiddenDirs:[],labels:{},merge:[],views:[],groups:[],dirThumbs:[],scriptThumbs:[],scriptIndex:[],thumbFallback:{overlays:true,prefer:['cg','stand','bg'],scanSteps:300,max:3},sceneMarkers:[{label:'CG 切换',kind:'cmd',op:'overlay',match:'(?:hcg|eventcg)',pick:'each',max:8}],pageSize:100},
     count:[{dir:'arc/script',ext:'.json',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['读取原生 Utage 工作簿和 ResourceManager 精确路径；原生回想表生成特殊场景；Cubism 纹理和动作按预制体引用匹配'],
+  },
+  musica:{
+    title:'Musica 原生 PAZ / SC',kind:'musica',detector:'classicNative',family:'musica::',
+    bases:[''],searchDepth:3,anchors:['scr.paz'],siblings:[],markers:[],
+    scriptRoots:[{id:'native',dir:'arc/script',label:'Musica 剧情'}],resourceRoots:[''],adapters:['musica::sc'],adapterOptions:{'musica::sc':{dir:{path:['arc']}}},ruleTables:['musica::sc'],ruleOverrides:{},
+    engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptDecoder:'musica',scriptExt:'musica',mode:'hybrid',format:'musica',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
+    config:{scriptExtensions:['musica'],namesFiles:[],thumbsDirs:[],hiddenDirs:[],labels:{},merge:[],views:[],groups:[],dirThumbs:[],scriptThumbs:[],scriptIndex:[],thumbFallback:{overlays:true,prefer:['cg','stand','bg'],scanSteps:300,max:3},sceneMarkers:[{label:'CG 切换',kind:'cmd',op:'overlay',match:'/Stages/' ,pick:'each',max:8}],pageSize:100},
+    count:[{dir:'arc/script',ext:'.musica',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['PAZ 分卷只读，图声按请求解密；回想入口来自原生 include/label；复杂效果记录源脚本及行号，无运行时依赖下载'],
   },
   catsystem2:{
     title:'CatSystem2 原生 INT / CST / HG3 / E-mote',kind:'catsystem2',detector:'classicNative',family:'catsystem2::',
@@ -5655,8 +5664,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'catsystem2'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'catsystem2'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'musica','catsystem2'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'musica','catsystem2'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致
