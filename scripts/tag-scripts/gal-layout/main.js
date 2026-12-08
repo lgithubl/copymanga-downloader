@@ -2798,7 +2798,7 @@ export const LAYOUTS = {
     count:[{dir:'arc/script',ext:'.musica',depth:2}],cover:[{dir:'.',match:'\\.(?:png|jpe?g|webp|ico)$',flags:'i',pick:'first',fromMedia:true}],avatars:[],expectedDirs:[],notes:['PAZ 分卷只读，图声按请求解密；回想入口来自原生 include/label；复杂效果记录源脚本及行号，无运行时依赖下载'],
   },
   catsystem2:{
-    title:'CatSystem2 原生 INT / CST / HG3 / E-mote',kind:'catsystem2',detector:'classicNative',family:'catsystem2::',autoOrder:137.3,autoAdapters:['catsystem2::cst'],
+    title:'CatSystem2 原生 INT / CST / HG3 / E-mote',kind:'catsystem2',detector:'classicNative',family:'catsystem2::',
     bases:[''],searchDepth:3,anchors:['scene.int'],siblings:[],markers:[],
     scriptRoots:[{id:'native',dir:'arc/script',label:'CatSystem 剧情'}],resourceRoots:[''],adapters:['catsystem2::cst'],adapterOptions:{'catsystem2::cst':{dir:{path:['arc']}}},ruleTables:['catsystem2::cst'],ruleOverrides:{},
     engine:{classify:[],containers:{enabled:true,dir:'arc',scan:['.'],scriptDecoder:'catsystem2',scriptExt:'catsystem2',mode:'hybrid',format:'catsystem2',flat:false,rules:[],maxEntries:200000,maxTotalMB:8192}},
@@ -5442,8 +5442,6 @@ export async function generateTags(ctx) {
     }
   } else {
     for (const handler of handlers.filter((g) => g.autoOrder !== null).sort((a, b) => a.autoOrder - b.autoOrder)) {
-      const autoAdapters = LAYOUTS[handler.id]?.autoAdapters
-      if (autoAdapters?.length && !autoAdapters.some(id => ctx.item?.adapters?.includes(id))) continue
       if (['pac','edo','sakana'].includes(handler.detector) && Array.isArray(ctx.item?.adapters) && ctx.item.adapters.length) {
         const entry = resolveLayout(handler.id, options.layouts, [])
         if (!entry?.adapters.some(id => ctx.item.adapters.includes(id))) continue
@@ -6360,15 +6358,7 @@ async function detectCielNative(scope){
 }
 async function detectClassicNative(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
- const config=await buildConfig(scope.media,loc.entry,loc.base)
- config.containers.dir=join(loc.base,'arc')
- config.containers.scan=[loc.base||'.']
- const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)})
- const name=path.basename(scope.media).normalize('NFC')
- const suffix=name.toLowerCase().replace(/[^a-z0-9]/g,'')||createHash('sha1').update(name).digest('hex').slice(0,12)
- found.id=scope.gameId||loc.entry.family+suffix
- for(const note of loc.entry.notes)scope.logs.push(note)
- return found
+ const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[loc.base||'.'];const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||loc.entry.family+path.basename(scope.media).toLowerCase().replace(/[^a-z0-9]/g,'');for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
 async function detectNativeVn(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
