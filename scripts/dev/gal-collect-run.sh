@@ -120,7 +120,7 @@ set -uo pipefail
 # 4.72 Liquid / WASABI：仅原生剧本载荷、档案索引和代表资源头，每作32MiB封顶；源只读，不执行程序。
 # 4.71 Liquid / シルキーズプラス WASABI：精确目录探测，完整清单及每作最多4MiB引擎证据，源只读。
 # 4.68 sprite 定向探测：每作完整文件清单及最多4MiB引擎样本，不执行游戏，源只读。
-VERSION="4.74"
+VERSION="4.75"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:liquid-wasabi-media$'
@@ -4510,7 +4510,7 @@ def liquid_wasabi_media_files(items,label):
     for row in plan:
         e=lookup.get(row['source']);off=row['offset'];n=row['bytes']
         if not e or e.size!=row['sourceBytes']:raise RuntimeError('Liquid/WASABI source version mismatch: '+row['source'])
-        if not 0<=off<=off+n<=e.size or n>16*MB or used+n>64*MB:raise RuntimeError('Liquid/WASABI media budget')
+        if not 0<=off<=off+n<=e.size or n>32*MB or used+n>64*MB:raise RuntimeError('Liquid/WASABI media budget')
         with open(e.path,'rb')as f:f.seek(off);b=f.read(n)
         if len(b)!=n:raise RuntimeError('Liquid/WASABI media truncated')
         name='__liquid_wasabi_media/%04d.bin'%len(report['files']);used+=n
