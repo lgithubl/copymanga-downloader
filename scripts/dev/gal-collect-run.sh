@@ -120,7 +120,7 @@ set -uo pipefail
 # 4.72 Liquid / WASABI：仅原生剧本载荷、档案索引和代表资源头，每作32MiB封顶；源只读，不执行程序。
 # 4.71 Liquid / シルキーズプラス WASABI：精确目录探测，完整清单及每作最多4MiB引擎证据，源只读。
 # 4.68 sprite 定向探测：每作完整文件清单及最多4MiB引擎样本，不执行游戏，源只读。
-VERSION="4.76"
+VERSION="4.77"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:liquid-wasabi-media$'
@@ -4504,7 +4504,7 @@ def liquid_wasabi_detail_files(items):
 
 
 def liquid_wasabi_media_files(items,label):
-    plan=json.loads('{"きまぐれテンプテーション2 ゆうやみ廻奇譚":[{"source":"layer.arc","sourceBytes":298574093,"offset":60624425,"bytes":1636504,"name":"BG130001.AKB","kind":"portrait-video-validation"},{"source":"movie.arc","sourceBytes":439676025,"offset":437509193,"bytes":447500,"name":"SLASH.VSD","kind":"portrait-video-validation"}],"リルカは幾重に夜を彩る":[{"source":"image/layer.arc","sourceBytes":1174505833,"offset":424603831,"bytes":1613978,"name":"BG_08A3.AKB","kind":"portrait-video-validation"},{"source":"image/movie.arc","sourceBytes":181979356,"offset":15731872,"bytes":22279180,"name":"BG_07A.VSD","kind":"portrait-video-validation"}],"Holy Maid Academy_R18":[],"聖奴隷学園3":[],"黒獣2改 ～淫欲に染まる背徳の都、再び～":[]}').get(label)
+    plan=json.loads('{"Holy Maid Academy_R18":[],"聖奴隷学園3":[],"黒獣2改 ～淫欲に染まる背徳の都、再び～":[],"きまぐれテンプテーション2 ゆうやみ廻奇譚":[{"source":"voice.arc","sourceBytes":644068281,"offset":1397048,"bytes":200373,"name":"K2A0010.OGG","kind":"exact-displayed-step-audio"},{"source":"voice.arc","sourceBytes":644068281,"offset":241986126,"bytes":94361,"name":"K2A1803.OGG","kind":"exact-displayed-step-audio"}],"リルカは幾重に夜を彩る":[{"source":"image/layer.arc","sourceBytes":1174505833,"offset":169843398,"bytes":1503077,"name":"BG_02A.AKB","kind":"exact-displayed-step-audio"},{"source":"image/voice.arc","sourceBytes":1504885146,"offset":3199411,"bytes":71155,"name":"A0033.OGG","kind":"exact-displayed-step-audio"},{"source":"image/voice.arc","sourceBytes":1504885146,"offset":3780785,"bytes":69256,"name":"A0040.OGG","kind":"exact-displayed-step-audio"}]}').get(label)
     if plan is None:raise RuntimeError('Liquid/WASABI media game unknown: '+label)
     lookup={e.rel:e for e in items};payload=[];used=0;report={'sourceReadOnly':True,'files':[]}
     for row in plan:
