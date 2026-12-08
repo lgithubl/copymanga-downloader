@@ -3,8 +3,9 @@
 // 过滤（白名单 / 黑名单正则 + 匹配路径 / 说话人 / 台词）存 localStorage，发请求前先在这里校验（规则和后端 voice.mjs 一致，后端还会再校验）。
 // 全部用 textContent 写入后端给的文字，不拼 innerHTML。
 
+import { GAL_VOLUME_KEYS, loadGalVoiceVolume, volumeGain } from './gal-volume.js'
+
 const KEYS = { include: 'copymanga.gal.voiceInclude', exclude: 'copymanga.gal.voiceExclude', target: 'copymanga.gal.voiceTarget' }
-const SE_VOLUME_KEY = 'copymanga.gal.seVolume'   // 和播放器共用的音效 / 语音音量（0–1 的滑块值）
 export const MAX_REGEX_LENGTH = 200
 const TARGETS = [{ id: 'path', label: '路径' }, { id: 'speaker', label: '说话人' }, { id: 'text', label: '台词' }]
 
@@ -17,9 +18,10 @@ const el = (tag, className = '', text = '') => {
 const read = (key, fallback = '') => { try { return localStorage.getItem(key) ?? fallback } catch { return fallback } }
 const write = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key) } catch { /* 隐私模式 */ } }
 
-// 感知音量曲线：滑块值 p（0–1）→ 增益 p²（人耳对响度近似对数，线性滑块在低端太灵敏）。播放器里是同一个公式，这里单独写一份，不从 gal-player.js 引
-export const voiceGain = (p) => { const v = Number(p); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) ** 2 : 1 }
-const savedVolume = () => { const raw = read(SE_VOLUME_KEY, ''); return raw === '' ? 1 : voiceGain(raw) }
+// Keep the existing public helper's invalid-value fallback; persisted settings
+// use the same preference loader and gain curve as the text player.
+export const voiceGain = p => volumeGain(Number.isFinite(Number(p)) ? p : 1)
+const savedVolume = () => volumeGain(loadGalVoiceVolume())
 
 // ---------- 正则校验（和 web/library/gal/voice.mjs 的 compileVoiceRegex 同一套规则）----------
 // 量词：返回 { end, repeat }；{n} 固定次数不算重复
@@ -137,6 +139,10 @@ export function createGalVoice({ reader, host }) {
     }
   }
   listeners.add(refresh)
+  const onVolumeStorage = event => {
+    if (audio && (event.key === null || event.key === GAL_VOLUME_KEYS.voice || event.key === GAL_VOLUME_KEYS.se)) audio.volume = savedVolume()
+  }
+  window.addEventListener('storage', onVolumeStorage)
 
   async function play(key, nodeId) {
     // 点的是正在放 / 正在取的这个按钮：停止
@@ -258,5 +264,5 @@ export function createGalVoice({ reader, host }) {
     return box
   }
 
-  return { attach, filterPopover, stop, destroy: () => { listeners.delete(refresh); toast?.remove(); toast = null; stop() } }
+  return { attach, filterPopover, stop, destroy: () => { window.removeEventListener('storage', onVolumeStorage); listeners.delete(refresh); toast?.remove(); toast = null; stop() } }
 }

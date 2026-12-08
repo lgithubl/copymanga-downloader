@@ -3,7 +3,7 @@
 // 过滤（白 / 黑名单正则，存 localStorage，刷新还在，非法的不发请求）、过滤光 / 没语音的错误提示、键盘可用、音量曲线。
 //   PLAYWRIGHT_PATH=<@playwright/test> node scripts/dev/fe-gal-voice-selftest.mjs        （端口 8163）
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -82,7 +82,7 @@ try {
   await page.goto(home)
   await page.waitForSelector('.gal-card')
   const home0 = page.url()   // 页面把地址规整后的样子
-  const titles = await page.$$eval('.gal-card', (es) => es.map((e) => e.dataset.title))
+  const titles = await page.$$eval('.gal-card:not(.gal-favorites-root)', (es) => es.map((e) => e.dataset.title))
   check('首页：目录卡片 alice / bob / quiet + 脚本卡片 intro', J(titles) === J(['alice', 'bob', 'quiet', 'intro']), J(titles))
   const dice = await page.$$eval('.gal-card .gal-card-voice', (es) => es.map((e) => [e.closest('.gal-card').dataset.title, e.getAttribute('role'), e.tabIndex, e.title, e.getAttribute('aria-label')]))
   check('每张卡片（目录 + 脚本）都有 🎲：role=button、可聚焦、有 title / aria-label 提示', dice.length === 4 && dice.every(([, role, tab, title, label]) => role === 'button' && tab === 0 && /随机/.test(title) && label === title), J(dice))
@@ -133,6 +133,22 @@ try {
   check('音量：localStorage copymanga.gal.seVolume = 0.5 → Audio.volume = 0.25（p²）', Math.abs(s.last.volume - 0.25) < 1e-9, J(s.last))
   await cardDice('intro').click()
   await page.evaluate(() => localStorage.removeItem('copymanga.gal.seVolume'))
+
+  // Current text-mode voice preference must win over the legacy combined slider.
+  for (const [voice, legacy, expected] of [['0.4', '0.9', 0.16], ['0', '1', 0], ['broken', '0.5', 0.25], [null, '0', 0]]) {
+    await page.evaluate(({voice, legacy}) => {
+      localStorage.setItem('copymanga.gal.seVolume', legacy)
+      if (voice === null) localStorage.removeItem('copymanga.gal.voiceVolume')
+      else localStorage.setItem('copymanga.gal.voiceVolume', voice)
+    }, {voice, legacy})
+    const oldCount = (await state()).plays
+    await cardDice('intro').click()
+    await page.waitForFunction(n => window.__plays.length > n, oldCount)
+    const current = await state()
+    check('列表跟随文本语音音量 / 旧值回退：voice=' + voice + ', legacy=' + legacy, Math.abs(current.last.volume - expected) < 1e-9, J(current.last))
+    await cardDice('intro').click()
+  }
+  await page.evaluate(() => { localStorage.removeItem('copymanga.gal.voiceVolume'); localStorage.removeItem('copymanga.gal.seVolume') })
 
   // ---- 没有语音的目录：非阻塞的错误提示 ----
   const before = (await state()).plays
@@ -217,11 +233,37 @@ try {
   // 清空
   await page.locator('.gal-voice-filter .gal-pager-btn').click()
   check('清空：三项都回到默认并从 localStorage 清掉', await page.evaluate(() => localStorage.getItem('copymanga.gal.voiceInclude') === null && localStorage.getItem('copymanga.gal.voiceTarget') === null))
+  // Set the real text-player slider, return to the list and play from a card.
+  await page.locator('.gal-card[data-title="intro"]').click()
+  await page.waitForSelector('.gal-player')
+  await page.locator('[data-audio-group="voice"] input[type="range"]').evaluate(input => { input.value = '0.4'; input.dispatchEvent(new Event('input', { bubbles: true })) })
+  check('文本模式语音滑块写入全游戏共用设置', await page.evaluate(() => localStorage.getItem('copymanga.gal.voiceVolume')) === '0.4')
+  await page.goto(home)
+  await page.waitForLoadState('networkidle')
+  await page.waitForSelector('.gal-card[data-title="intro"]')
+  const textCount = (await state()).plays
+  await cardDice('intro').click()
+  await page.waitForFunction(n => window.__plays.length > n, textCount)
+  check('真实文本模式调音量后，返回列表按钮使用同一增益', Math.abs((await state()).last.volume - 0.16) < 1e-9, J(await state()))
+  await cardDice('intro').click()
+
+  // A second tab changing text-mode settings updates an already-playing preview.
+  const settings = await context.newPage()
+  await settings.goto(base + '/health')
+  const liveCount = (await state()).plays
+  await cardDice('intro').click()
+  await page.waitForFunction(n => window.__plays.length > n, liveCount)
+  await settings.evaluate(() => localStorage.setItem('copymanga.gal.voiceVolume', '0.2'))
+  await page.waitForFunction(() => Math.abs(window.__audios.at(-1).volume - 0.04) < 1e-9)
+  await settings.evaluate(() => localStorage.setItem('copymanga.gal.voiceVolume', '0'))
+  await page.waitForFunction(() => window.__audios.at(-1).volume === 0)
+  check('另一个标签页修改共享语音音量，正在播放的列表语音同步调整并可静音', await page.evaluate(() => window.__audios.at(-1).volume === 0))
+  await settings.close()
   check('整个过程没有页面脚本错误', errors.length === 0, errors.join('; '))
 } finally {
   await browser?.close()
   server.kill()
-  await rm(work, { recursive: true, force: true })
+  console.log('Retained voice fixture:', work)
 }
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -1,4 +1,5 @@
 import {saveGalTransitionFrame,loadGalTransitionFrame,clearGalTransitionFrame} from './gal-transition-frame.js'
+import { GAL_VOLUME_KEYS as VOL_KEY, loadGalVolume as loadVolume } from './gal-volume.js'
 import {saveEntryPresentation,loadEntryPresentation,withEntryPresentation} from './gal-entry-presentation.js'
 import{createInteractionCall,saveInteractionReturn,clearInteractionReturn}from'./gal-interaction-return.js'
 import{createSpineEventAudio}from'/gal-spine-event-audio.js'
@@ -24,7 +25,6 @@ import { adjacentSceneMarker, activeCommandsAt, activePath, applyCommand, visibl
 // se = 旧版「语音/音效」合在一起的那一个（只读：新的几个滑块没存过时拿它当初始值，升级后听感不变）
 // 自动进入下一章时，自动播放 / 快进的状态带给下一章的播放器（每章是新建的播放器实例）
 let carryOver = null
-const VOL_KEY = { bgm: 'copymanga.gal.bgmVolume', se: 'copymanga.gal.seVolume', voice: 'copymanga.gal.voiceVolume', tts: 'copymanga.gal.ttsVolume', sfx: 'copymanga.gal.sfxVolume', bgse: 'copymanga.gal.bgseVolume', bgvoice: 'copymanga.gal.bgvoiceVolume', movie: 'copymanga.gal.movieVolume' }
 // 音频分组（设置 → 音频，每组一个滑块；op = 场景里的音频指令）：脚本里没出现的组，滑块自动隐藏
 const AUDIO_GROUPS = [
   { key: 'voice', label: '语音', ops: ['voice'], title: '语音音量（滑块位置，实际增益 = 位置²）' },
@@ -34,12 +34,6 @@ const AUDIO_GROUPS = [
   { key: 'movie', label: '视频', ops: ['movie'], title: '视频自带声音的音量（滑块位置，实际增益 = 位置²）' },
   { key: 'tts', label: '朗读', ops: [], always: 'tts', title: '朗读（TTS）音量（滑块位置，实际增益 = 位置²）' },
 ]
-// 音量：滑块位置 p（0..1，存进浏览器的就是它）→ 实际增益 volumeGain(p) = p²（感知曲线）。旧版存的是线性值，按滑块位置解释，听起来会比以前小
-const loadVolume = (key, fallback) => {
-  const n = Number(localStorage.getItem(VOL_KEY[key]))
-  return Number.isFinite(n) && localStorage.getItem(VOL_KEY[key]) !== null ? Math.max(0, Math.min(1, n)) : fallback
-}
-
 // 其它界面设置，都按浏览器存（和音量、阅读速度这些一样，不进服务端配置）
 export const GAL_SETTINGS = {
   boxOpacityKey: 'copymanga.gal.boxOpacity',        // 文本框背景不透明度 0..1

@@ -877,9 +877,9 @@ tenkeiprdx / misttrain / girlscreation 的列表原来是适配器里写死的�
 
 **配置**：`config.voiceInclude` / `config.voiceExclude`：默认白 / 黑名单（正则源码，同样的限制，不合格的读取时置空），例如把 `voiceExclude` 设成 `breath|moan` 就默认不放喘息声。界面里填了的（`localStorage`：`copymanga.gal.voiceInclude` / `voiceExclude` / `voiceTarget`）随请求带上、覆盖配置里的；界面留空 = 用配置默认。
 
-**前端**（`static/gal-voice.js` + `gal-browse.js`）：整页只有一个 `Audio`（放新的先停旧的；再点正在放的按钮 = 停止；放完复位）；音量取播放器存的 `copymanga.gal.seVolume`，感知曲线增益 = p²（本地一份，不引 gal-player.js）；提示条显示「脚本标题 · 说话人：台词 · x / total」，错误是红色非阻塞提示；底栏「随机语音」旁的「过滤 ▾」是白 / 黑名单弹层（输入时即时校验，非法的不保存）。卡片上的 🎲 是 `role=button` 的 `span`（卡片本身是 `<button>`，不能嵌套），回车 / 空格可触发，悬停 / 聚焦时显示，触屏常显。
+**前端**（`static/gal-voice.js` + `gal-browse.js`）：整页只有一个 `Audio`（放新的先停旧的；再点正在放的按钮 = 停止；放完复位）；音量与文本播放器共用 `static/gal-volume.js`：优先读取浏览器全游戏共用的 `copymanga.gal.voiceVolume`，未设置或无效时回退旧版 `copymanga.gal.seVolume`，再回退 1；感知曲线增益 = p²，0 保持静音。旧 `seVolume` 是兼容回退值，不是总音量乘数。另一个同源标签页修改音量时，正在播放的列表语音会同步调整；提示条显示「脚本标题 · 说话人：台词 · x / total」，错误是红色非阻塞提示；底栏「随机语音」旁的「过滤 ▾」是白 / 黑名单弹层（输入时即时校验，非法的不保存）。卡片上的 🎲 是 `role=button` 的 `span`（卡片本身是 `<button>`，不能嵌套），回车 / 空格可触发，悬停 / 聚焦时显示，触屏常显。
 
-测试：`scripts/dev/gal-voice-selftest.mjs`（纯 node：各适配器的语音收集 / 正则拒绝 / LRU / 目录多脚本 / 错误）、`scripts/dev/fe-gal-voice-selftest.mjs`（浏览器，端口 8163）。
+测试：`scripts/dev/gal-volume-selftest.mjs`（共享音量优先级 / 回退 / 零值 / 各分组 / 存储不可用）、`scripts/dev/gal-voice-selftest.mjs`（纯 node：各适配器的语音收集 / 正则拒绝 / LRU / 目录多脚本 / 错误）、`scripts/dev/fe-gal-voice-selftest.mjs`（浏览器，端口 8163；包含真实文本滑块 → 返回列表播放、跨标签页音量同步）。
 
 ### 本轮（第 17 轮采集之后）的行为补充
 

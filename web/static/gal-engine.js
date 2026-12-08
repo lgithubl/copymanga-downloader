@@ -411,7 +411,7 @@ export function assetUrl(base, src, version = '') {
 }
 
 // 音量感知曲线：滑块位置 p（0..1，浏览器里存的就是它）→ 实际增益 p²。左端不会一下子就听不见，右端也不那么吵
-export const volumeGain = (p) => { const n = Number(p); return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) ** 2 : 0 }
+export { volumeGain } from './gal-volume.js'
 
 // 服务端下发的这个游戏的播放器默认值（config.player → node.player）：白名单 + 夹范围（不信下发的值）。
 // 只在浏览器里没存过对应设置时才用（存过的优先）。范围和 gal-player.js 的 GAL_SETTINGS 一致（这里是纯函数，node 里也能测）。键：fontScale textOpacity autoDelay cameraMode('auto'|'fixed') zoom minFitScale fastInterval(ms)
