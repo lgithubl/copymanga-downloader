@@ -46,3 +46,6 @@ let offset=0;const nativeCalls=rows=>rows.flatMap(args=>[...args,29].map(arg=>({
 const media=movieRun.events.flatMap(e=>e.commands)
 assert.ok(media.some(c=>c.op==='overlay'&&c.slot==='silky:bg-video'&&c.video===true&&c.under===true));assert.ok(media.some(c=>c.op==='bg'&&c.src==='bg.png'));assert.ok(media.some(c=>c.op==='overlayOff'&&c.slot==='silky:movie:0'));assert.ok(!stateAt({steps:movieRun.events},0).overlays.some(o=>o.slot==='silky:movie:0'))
 console.log('PASS native VSD image substitution uses an animated video layer, retains poster and clears transient effect')
+const creditContext=await prepare({options:{},files:[],texts:{'native-catalog.json':JSON.stringify({format:'yuris-catalog/1',languageVariables:{en:'flag'},programs:[{id:1,name:'userscript/_credit.txt',rel:'_credit.yuris'},{id:2,name:'userscript/story.txt',rel:'story.yuris'}],replay:[]})}})
+assert.deepEqual(creditContext.catalogTree.children.find(c=>c.id==='story').children.map(c=>c.script),['story.yuris'])
+console.log('PASS localized native ending/unlock helper is excluded from dialogue catalog')

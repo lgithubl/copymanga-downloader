@@ -58,7 +58,7 @@ export async function prepare({ options, files = [], texts = {}, toResourcePath 
     const hits = suffixes.get(String(name).toLowerCase())
     return hits?.size === 1 ? [...hits][0] : ''
   }
-  const story = (metadata?.programs || []).map((p) => ({
+  const story = (metadata?.programs || []).filter(p=>!metadata?.languageVariables||!/(?:^|\/)_credit\.txt$/i.test(p.name)).map((p) => ({
       id: p.rel,
       title: p.name
         .split('/')
