@@ -120,7 +120,7 @@ set -uo pipefail
 # 4.72 Liquid / WASABI：仅原生剧本载荷、档案索引和代表资源头，每作32MiB封顶；源只读，不执行程序。
 # 4.71 Liquid / シルキーズプラス WASABI：精确目录探测，完整清单及每作最多4MiB引擎证据，源只读。
 # 4.68 sprite 定向探测：每作完整文件清单及最多4MiB引擎样本，不执行游戏，源只读。
-VERSION="4.79"
+VERSION="4.80"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:pcm-media$'
@@ -4251,7 +4251,7 @@ def pcm_context_files(items,label):
 
 def pcm_media_files(items,label):
     import base64,zlib
-    plans=json.loads(zlib.decompress(base64.b64decode('eNqtlM1uE0kQx18lmisoqarurq7mFmS0cAAhhT2hldVf44zY2Mh2xEeUCxyR9hE47HVfYXmaPACvQE2AMGMnEUb4ND3uqvpN1b/+Z83Fu38v3n+8ePffxft/7jT39s6atvu7rvTp+V9395rZaVyW/nR2fq7H4W36/P+HHQM+fXxal23N670HpVt3i7m+2SnFjwy/nuCo5sW87B3VuPot8VttOGtWi9NlrvrcdCdxVgH2u/m60VSLtl3Vtf4RrEEhMqQv05v1ZSCy11Odr5dv+tC4zAfLujp41KdYHaTZ9NVxt677xzOz/3I+69N9rXP/WzwRoXcBnVfqbQjcgvCIjBScHUCIBBFzC0edLk87dEdPpoe3ogCKM2I2UNLsZAsDOQCBhwGFtcIM12IcnpZucXD/j8fA+4vZNbUtewb2xm6UfplPppOt4hRsEAJnhj1gg3hz7UnfgRc4BT8F83AK2tlrQRw6QAOOfhLEAYs1PAAxSgc7gNBuIDfrglUUnmWsC7q+KVu6mPyCLm7sCQKqGIZbYkOAXaZjftN0yIv4oUyImOwuJG43kj+fTg6fPdD5PHrybARjLYGaB480G9CS/bm9nR5ObpmRzt4Z3T93PvbCkZf151X3to5sR69381Jff8+k9uKgZ1odR3LcQ3lfM3gfiuNgwPoa0bWmerVDn0CKOHI6dKmWVfu2FXC1luhyssSBpOkNeajbMcg3cW2CGO2NyAjECUuOxhgtSpJ0d2xKLUTvog8cxLbVGJ8KBcWTgi0lvY7MkrJ4pEuQ7242gLhyn00GRzxuRUiE2QaALH1e9poVvXVoKNXWxuhTaG21pWRTa8JMYKGyayUXJS2XBD/UOmC4EtRWH5jJ04giuxIMxaDfpWK2Djzm4LJCga6epyBAAXUo1ursjUsVbTaM4KyYil8HMlLqAORKSpsgDIFgxFHAQAq6ZTYJoUBBtULm2GJok1N9ZSq+qOZbipQSi5TcOooxgZMCbXOuvy+OMa34')))
+    plans=json.loads(zlib.decompress(base64.b64decode('eNqtlc9uE0kQxl8lmuuukqrq7upqbomMdpF2I6SwpxUaTf8ZZ7QbG9mOFohygSMSj8CB674CPE0egFegJkCYsRNko/g0Pe6u+s1XX1ddVFev3l+9fnf16v+r129/qR7sXVRt929Z6tPfT3/dq6bnzSL3q4vLS10Od9OnD292PPDx3eOyaEta7T3M3aqbz/TNTiG+R/j5ACclzWd576Q0y3s5vyHDRbWcny9S0eeqO2umBWC/m60qDTVv22VZ6R/BGhQiQ/oyvlhdH0T2uiqz1eJFf7RZpINFWR486kMsD+K0/u+0W5X906nZfzab9uG+5Dn6ep6I0LuAziv1JgRuQHhERgrODiBEgoj5AUepF+cdupPj+vCHKIDijJg1lDg928BADkDgYUBhrTDDrRiH57mbHxz99ifw/nx6S27LnoG9sWupn6WzerKRnIINQuDMUAM2iHfnnvQK/IM1+BrM7zWosreCOHSABhxtCeKAxRoegBilgx1AaDeQu33BagrPMvYF3S7Khi8mP+GLOzVBQDXD8JbYEGCX6pjdRPnr8eTwyUNV5dHxkxGMcYY8IfkBTDBgZAtV/jiuj+5WRdV2Rh3vthWFHFrCAQd5I7sYxd6TYx04FB5Vx5trC29LwvdEQl7EDy8xEZPdxSfunnxiLYG2dh51lKAFs9t11fpwMtnGK+NJNZo0/XrZvSyjoaDbu1kuz79F0ubvoGdanjbkuIfyviTwPmTH6mzrS4OuNcXrsPIRJIs6T6+kFMvamWwr4ErJjUvREgeSqh+Xw64yBvl69ddBjGojMgJxwpIaY4wmJYna2WyMLTTeNT5wENsWY3zMFBRPMrYUdTsyS0zika5Bvs2aAcTNbFhncMRjKUIkTDYAJOnjsteo6K1DQ7G0tml8DK0tNudkSomYCCwUdq2krKT5muC7WwcMN4ba0IFZG8yIIrkcDDVBv0vNbB14TMElhQJtjJ6CAAXUolirtTcuFrTJMIKzYgp+KcjIqQOQGyutgzAEghFHBgMx6C2zUQgFMuqgYm5aDG106q9E2Wf1fEsNxcgiObWOmiaCkwxtdam/zw34Jd0=')))
     if label not in plans:raise RuntimeError('PCM explicit media target absent: '+label)
     plan=plans[label];byname={e.rel:e for e in items};payload=[];report={'sourceReadOnly':True,'files':[]};used=0
     for name,g in plan['guards'].items():
