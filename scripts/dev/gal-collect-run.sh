@@ -120,10 +120,10 @@ set -uo pipefail
 # 4.72 Liquid / WASABI：仅原生剧本载荷、档案索引和代表资源头，每作32MiB封顶；源只读，不执行程序。
 # 4.71 Liquid / シルキーズプラス WASABI：精确目录探测，完整清单及每作最多4MiB引擎证据，源只读。
 # 4.68 sprite 定向探测：每作完整文件清单及最多4MiB引擎样本，不执行游戏，源只读。
-VERSION="4.77"
+VERSION="4.78"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:liquid-wasabi-media$'
+ROUND_RULES='^publisher:sprite-media$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -4390,7 +4390,7 @@ def sprite_detail_files(items):
         payload.append((name,data,e.mtime));used+=n
         report['files'].append({'source':e.rel,'sourceBytes':e.size,'offset':at,'bytes':n,'kind':kind,'name':name,'sha256':hashlib.sha256(data).hexdigest()})
         return data
-    wanted=re.compile(r'^(?:ae1cg02a_a1|ae1cg02a_b01|ae1kcg01_s01|ae1kcg02_s01|ae1kcg03_s01|ae1kcg04_s01|ae1kcg05_s01|ae1kcg06_s01|ae1kcg07_s01|ae1kcg08_s01|ae2cg00_a1|ae2cg00_a2|akcg01_a1|akcg01_a2|akcg01_b1|akcg01_b2|akecg11l_ex02|akkcg01_s01|akkcg02_s01|arika_00001|asuka_00001|asuka_00002|asuka_00003|asuka_00004|bg00k_s01|bg22a_s01|bg22c_s01|bg66a_s01|bg_white|bgm03|bgm06|bgm16|bgm41|botan_00001|frame_w|kc002|kcbg_s57|kcbg_s60|kcbg_s91|kcev01_a1|kcev01_b1|kcev91a_a1|kcev91a_b1|kcev91a_b3|madoka_00001|madoka_00002|masa15s|masaya_00001|masaya_00002|masaya_00003|masaya_00004|masaya_00005|masb15s|mash05sa|mash25sa|mash26sb|mashiro_00001|mashiro_10070|mashiro_10071|mashiro_10072|minori_00001|misa11s|misaki_000001|misaki_000002|misaki_000003|misaki_000004|misaki_000005|misaki_000006|misaki_000007|misaki_000008|misaki_000009|misaki_00001|misaki_000361|misaki_000362|misaki_000363a|misaki_000363b|misb11l|misb11s|mish12lb|mish22sa|mish26sa|mizi01l|mizj19la|mizj29lb|rika04l|rika_00001|rika_40470|rika_40471|rikh13lb|se002_009b|se002_016bl|se007_004|se007_005|sp01_30007|sp01_30008|sp01_30009|sp16_30420|sp16_30421|sp16_30422|sp16_30423)$',re.I)
+    wanted=re.compile(r'^(?:ae1cg16a_a2|ae1cg16a_b02|ae1cg26a_a1|ae1cg26a_b16|ae1ecg25_s01|ae1ecg30_s01|ae1ue02b_a1|ae1ue02b_b01|ae2cg05d_a1|ae2cg16_a1|ae2cg16_b1|ae2cg29_a1|ae2cg29_b03|ae2cg29_c2|ae2cg29_z2|ae2ecgy08_a1|ae2ue01_a1|ae2ue01_b1|ae2ue03b_a1|ae2ue03b_b1|akcg10_a1|akcg10_b2|akcg31_a01|akcg31_b01|akcg33_a1|akcg33_b1|akcg36_a1|akcg36_b06|akcg37_a1|akcg37_b03|akcg39_a2|akcg39_b05|akcg43_a1|akcg43_b01|akcg50_a1|akcg50_b01|akcg50_b09|akcg71_a2|akcg71_b01|akvcgve228_s14|apcg02b_a1|apcg02b_b4|avcg07_a1|avcg07_b06|avcg08_a2|avcg08_b02|avcg09b_a2|avcg09b_b12|vcg01_12@@|vcg12a_11@@|vcg27_11@@|vcg33_11@@|vcg42_111@@|vcg47_11@@|vcg49_11@@|vcg55_12@@|vcg58_110@@|vcg60_11@@|vcg62_11@@|vcg63_1100@@|vcg69_110@@|vcg73_110@@|vcg78_110@@)$',re.I)
     for e in sorted(items,key=lambda e:e.rel.casefold()):
         low=e.rel.lower()
         if '/'in low:continue
