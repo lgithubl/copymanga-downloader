@@ -1,6 +1,10 @@
 // YU-RIS >=300: self-describing command slots (YSCM), script names (YSTL),
 // labels (YSLB) and independently XOR-encrypted YSTB sections.
-const sjis = new TextDecoder('shift-jis')
+const sjis = new TextDecoder('shift-jis'), utf8 = new TextDecoder('utf-8', {fatal:true})
+const decoder = encoding => encoding === 'utf-8' ? utf8 : sjis
+export function yurisEncoding(b) {
+  try { const names=yurisScriptNames(b,'utf-8'); return names.some(n=>/[^\x00-\x7f]/.test(n.name))?'utf-8':'shift_jis' } catch { return 'shift_jis' }
+}
 function z(b, at) {
   const end = b.indexOf(0, at)
   if (end < 0) throw Error('YU-RIS unterminated name')
@@ -27,7 +31,7 @@ export function yurisCommands(b) {
   }
   return out
 }
-export function yurisScriptNames(b) {
+export function yurisScriptNames(b, encoding='shift_jis') {
   if (b.toString('ascii', 0, 4) !== 'YSTL') throw Error('Missing YSTL')
   let p = 12
   const out = [],
@@ -37,7 +41,7 @@ export function yurisScriptNames(b) {
       n = b.readUInt32LE(p + 4)
     p += 8
     if (n > 4096 || p + n + 16 > b.length) throw Error('YSTL bad source path')
-    const name = sjis.decode(b.subarray(p, p + n)).replace(/\\/g, '/')
+    const name = decoder(encoding).decode(b.subarray(p, p + n)).replace(/\\/g, '/')
     p += n + 8
     const vars = b.readInt32LE(p)
     p += 8 + (version >= 477 ? 4 : 0)
@@ -45,14 +49,14 @@ export function yurisScriptNames(b) {
   }
   return out
 }
-export function yurisLabels(b) {
+export function yurisLabels(b, encoding='shift_jis') {
   if (b.toString('ascii', 0, 4) !== 'YSLB') throw Error('Missing YSLB')
   let p = 1036
   const out = []
   for (let i = 0; i < b.readUInt32LE(8); i++) {
     const n = b[p++]
     if (p + n + 12 > b.length) throw Error('YSLB truncated')
-    const name = sjis.decode(b.subarray(p, p + n))
+    const name = decoder(encoding).decode(b.subarray(p, p + n))
     p += n
     out.push({ name, pc: b.readUInt32LE(p + 4), script: b.readUInt16LE(p + 8) })
     p += 12
@@ -207,7 +211,7 @@ export function decodeYurisScript(b, defs, { name = '', id = 0, key, labels = []
   if (p !== a.length) throw Error('YSTB unused descriptor bytes')
   return { format: 'yuris-ystb/1', name, id, key: key.map((n) => n.toString(16).padStart(2, '0')).join(''), commands }
 }
-export function yurisExpr(hex, variables = {}, { reference = false } = {}) {
+export function yurisExpr(hex, variables = {}, { reference = false, encoding = 'shift_jis' } = {}) {
   const b = Buffer.from(hex, 'hex'),
     s = []
   let p = 0
@@ -225,7 +229,7 @@ export function yurisExpr(hex, variables = {}, { reference = false } = {}) {
     else if (op === 0x4c && n === 8) s.push(Number(v.readBigInt64LE(0)))
     else if (op === 0x46 && n === 8) s.push(v.readDoubleLE(0))
     else if (op === 0x4d) {
-      const t = sjis.decode(v)
+      const t = decoder(encoding).decode(v)
       s.push(t.slice(1, -1).replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\\\/g, '\\'))
     } else if (op === 0x48 && n === 3) {
       const key = v[0] + ':' + v.readUInt16LE(1)

@@ -37,6 +37,12 @@ export function decodeAkb(b,baseline=null){
  return{...m,pixels,rgba}
 }
 export function akbPng(image){return encodePng(image.width,image.height,4,image.rgba)}
+// Native actor-face blits treat opaque pure green as 'keep body', even for
+// BGRA32. This is a compositing variant, not a global change to image alpha.
+export function akbFacePng(image){
+ const rgba=Buffer.from(image.rgba);for(let i=0;i<rgba.length;i+=4)if(rgba[i]===0&&rgba[i+1]===255&&rgba[i+2]===0&&rgba[i+3]===255)rgba[i+3]=0
+ return encodePng(image.width,image.height,4,rgba)
+}
 function text(bytes,encrypted){if(!encrypted)return sjis.decode(bytes);const out=[];for(let i=0;i<bytes.length;i++){const c=bytes[i];if(c<0x81){const v=(c-0x7d62)&65535;out.push(v>>8,v&255)}else{if(i+1>=bytes.length)throw Error('Silky text truncated');out.push(c,bytes[++i])}}return sjis.decode(Uint8Array.from(out))}
 const plain=new Set([0,1,2,3,4,5,6,7,8,9,12,13,14,15,16,17,18,19,23,24,...Array.from({length:18},(_,i)=>i+50),250,251,252,253,254,255])
 export function decodeMes(b,name=''){

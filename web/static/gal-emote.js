@@ -93,6 +93,7 @@ export function createEmoteLayer({ parent, url, onChange = () => {} }) {
     if (mine !== seq) return
     if (!ok) return
     const want = new Map((specs || []).filter((s) => s && s.slot && s.src).map((s) => [String(s.slot), s]))
+    EmotePlayerClass.maskMode = [...want.values()].some(s=>s.maskMode==='stencil') ? EmotePlayerClass.MaskMode.STENCIL : EmotePlayerClass.MaskMode.ALPHA
     const nativeStage = [...want.values()].find(s => s.native)?.native?.stage
     if (nativeStage?.length === 2) {
       const k = Math.min(DESIGN_W / nativeStage[0], DESIGN_H / nativeStage[1])

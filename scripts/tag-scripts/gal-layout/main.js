@@ -101,6 +101,7 @@ export const ADAPTER_RULES = {
   "maxInstructions": 200000,
   "maxWait": 5,
   "runtime": "eris",
+  "language": "auto",
   "imageExts": [
     "png",
     "jpg",
@@ -157,6 +158,10 @@ export const ADAPTER_RULES = {
   "resDir": "arc/res",
   "scriptDir": "arc/script",
   "library": "LIBLARY",
+    "profile": "classic",
+    "emoteComposite": "native",
+    "storyPattern": "^FK[0-9_]",
+    "specialPattern": "",
   "entryFrom": {},
   "maxInstructions": 2000000,
   "maxSteps": 20000,
@@ -6396,7 +6401,11 @@ async function detectNativeVn(scope){
  const family=loc.entry.kind,format={nekosdk:'nekopack',nekopack:'nekopack1',yuris:'ypf',bishop:'bishop'}[family],pattern=family==='nekosdk'?/\.pak$/i:family==='nekopack'?/^(?!unins).*\.dat$/i:family==='yuris'?/\.ypf$/i:/^bsxx\.dat$/i
  let source='',scan='';for(const sub of['.','pac','Pac','data']){const names=await listNames(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub))));for(const name of names.filter(n=>pattern.test(n))){const f=await open(path.join(scope.media,...splitRel(join(loc.base,sub==='.'?'':sub,name))),'r').catch(()=>null);if(!f)continue;try{const b=Buffer.alloc(16);await f.read(b,0,16,0);const signature=b.toString('ascii');if(family==='nekosdk'?signature.startsWith('NEKOPACK4A'):family==='nekopack'?(signature.startsWith('NEKOPACK')&&!signature.startsWith('NEKOPACK4A')):family==='yuris'?signature.startsWith('YPF\0'):/^BSXScript\s*3\.[0-3]/.test(signature)){source=name;scan=sub;break}}finally{await f.close()}}if(source)break}
  if(!source)return null
- const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[join(loc.base,scan==='.'?'':scan)||'.'];const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||family+'::'+path.basename(scope.media).toLowerCase().replace(/[^a-z0-9]/g,'');scope.logs.push(family+' 原始容器：'+source);for(const note of loc.entry.notes)scope.logs.push(note);return found
+ const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[join(loc.base,scan==='.'?'':scan)||'.'];const found=makeFound(scope,loc.entry,loc,config,{cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||family+'::'+path.basename(scope.media).toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(family==='yuris'){
+  const dir=path.join(scope.media,...splitRel(join(loc.base,scan==='.'?'':scan))),names=await listNames(dir),external=names.find(n=>/^sc\.ypf$/i.test(n));if(external){const h=await open(path.join(dir,external),'r');try{const b=Buffer.alloc(16);await h.read(b,0,b.length,0);if(b.toString('ascii',0,4)==='YPF\0'&&b.readUInt32LE(4)===500){config.adapterOptions['yuris::ystb'].runtime='eris-text';scope.logs.push('识别 YPF500 外部 scenario TXT 布局：语言目录分派、原生 ERIS 图声与独立剧情入口')}}finally{await h.close()}}
+ }
+ scope.logs.push(family+' 原始容器：'+source);for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
 async function detectSakana(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
@@ -6452,10 +6461,19 @@ async function detectPac(scope){
 async function detectSilky(scope){
  const loc=await locateGame(scope,scope.gameId||scope.id);if(!loc)return null
  const file=path.join(scope.media,...splitRel(join(loc.base,'script.arc')));if(!await arcfamTableOk(file))return null
- const f=await open(file,'r');let count=0
- try{const h=Buffer.alloc(4);await f.read(h,0,4,0);const size=h.readUInt32LE();if(size>64*1024*1024)return null;const table=Buffer.alloc(size);if((await f.read(table,0,size,4)).bytesRead!==size)return null;let p=0,mes=0;while(p<size){const n=table[p++];let name='';for(let i=0;i<n;i++)name+=String.fromCharCode((table[p+i]+n-i)&255);p+=n+12;if(/\.MES$/i.test(name))mes++;if(/^FK[0-9_].*\.MES$/i.test(name))count++}if(!mes)return null}finally{await f.close()}
+ const f=await open(file,'r');let count=0;const names=[]
+ try{const h=Buffer.alloc(4);await f.read(h,0,4,0);const size=h.readUInt32LE();if(size>64*1024*1024)return null;const table=Buffer.alloc(size);if((await f.read(table,0,size,4)).bytesRead!==size)return null;let p=0,mes=0;while(p<size){const n=table[p++];let name='';for(let i=0;i<n;i++)name+=String.fromCharCode((table[p+i]+n-i)&255);p+=n+12;names.push(name);if(/\.MES$/i.test(name))mes++;if(/^FK[0-9_].*\.MES$/i.test(name))count++}if(!mes)return null}finally{await f.close()}
  const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[loc.base||'.']
- const found=makeFound(scope,loc.entry,loc,config,{count:async()=>count,cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||'silky::fuyukuru';for(const note of loc.entry.notes)scope.logs.push(note);return found
+ const chapter=names.some(n=>/^CHAPTER_.*\.MES$/i.test(n)),modern=chapter||names.some(n=>/^A01\.MES$/i.test(n))
+ if(modern){
+  count=names.filter(n=>(chapter?/^CHAPTER_.*\.MES$/i:/^(?:A[0-9]|H[0-9]).*\.MES$/i).test(n)).length
+  Object.assign(config.adapterOptions['silky::mes'],{profile:chapter?'azurite-modern':'azurite-emote',emoteComposite:chapter?'native':'legacy-stencil',storyPattern:chapter?'^CHAPTER_':'^(?:A[0-9]|H[0-9])',specialPattern:chapter?'_H$':'^H[0-9]+$',entryFrom:{},cgMatch:'(?:^|/)(?:HG|EV_)'})
+  config.containers.rules=[{match:'^(?:script|layer|data|voice|music|effect|movie)\\.arc$',kinds:['script','res']}]
+  config.containers.emote={...config.containers.emote,enabled:!chapter,driver:'emotedriver.dll'}
+  config.views=[];config.groups=[];config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:HG|EV_)',pick:'each',max:8},{label:'CG 切换',kind:'cmd',op:'overlay',match:'(?:HG|EV_)',pick:'each',max:8}]
+  scope.logs.push('识别原生 Azurite MES 布局：按剧本章节/回想分组；图声、模型和视频按需读取')
+ }
+ const found=makeFound(scope,loc.entry,loc,config,{count:async()=>count,cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||(modern?'silky::game':'silky::fuyukuru');if(!modern)for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
 
 async function detectArcfam(scope) {

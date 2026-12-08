@@ -1,7 +1,9 @@
 import { readArtemisNativeTables } from './artemis-native-tables.mjs'
 import {classicNativeIndex,expandClassicNative,invalidateClassicNative} from './classic-native.mjs'
 import { NATIVE_FORMATS, expandNative, buildNativeVirtual, readNativeVirtual } from './native-vn-containers.mjs'
-import{SILKY_RESOURCE_VERSION,silkyPayload,decodeMes,akbInfo,decodeAkb,akbPng}from './silky.mjs'
+import {silkyNativeCatalog} from './silky-catalog.mjs'
+import {nativeVideoMp4} from './native-video.mjs'
+import{SILKY_RESOURCE_VERSION,silkyPayload,decodeMes,akbInfo,decodeAkb,akbPng,akbFacePng}from './silky.mjs'
 import {unityNativeIndex,expandUnityNative,invalidateUnityNative} from './unity-native.mjs'
 import {readSakanaIndex,readSakanaEntry,decodeSxEntry,sakanaMetadata,fafaValue,sakanaStorageSig} from './sakana.mjs'
 import { encodeAgeScriptPackage } from './adapters/age-sys4.mjs'
@@ -268,7 +270,7 @@ function emotePsbTransform(psb, hit) {
     seed = emoteSeeds.get(key)
     if (seed === null) throw new Error(`在 ${emote.driver || 'emotedriver.dll'} 里没找到头加密的种子，请在 config.containers.emote.seed 里写`)
   }
-  return convertEmotePsb(psb, { seed, order: emote.textureOrder || 'auto' })
+  return convertEmotePsb(psb, { seed, order: emote.textureOrder || 'auto', stencilFallback: Boolean(emote.stencilFallback) })
 }
 // pf8 容器的名字：.pfs / .pfs.000 → pfs 的主名（脚本展开到 script/<主名>/…）
 const pf8Stem = (arcName) => arcName.replace(/\.pfs(?:\.(\d+))?$/i, (_m, n) => (n ? `_${n}` : ''))   // yugamase.pfs → yugamase，yugamase.pfs.000 → yugamase_000（各自一个目录，互不覆盖）
@@ -308,8 +310,15 @@ async function transformDataAsync(data, hit) {
     return await readFile(output)
   }
   if (hit.transform === 'silky-akb') return akbPng(await readSilkyAkb(hit))
+  if (hit.transform === 'silky-face') return akbFacePng(await readSilkyAkb(hit))
   if (hit.transform === 'silky-ui') {const image=await readSilkyAkb(hit);if(image.width<1536||image.height<1024)throw Error('Silky portrait source rectangle invalid');const rgba=Buffer.alloc(1024*1024*4);for(let y=0;y<1024;y++)image.rgba.copy(rgba,y*1024*4,(y*image.width+512)*4,(y*image.width+1536)*4);return encodePng(1024,1024,4,rgba)}
   if (hit.transform === 'silky-audio') return silkyPayload(data,hit)
+  if (hit.transform === 'silky-emote') return emotePsbTransform(silkyPayload(data,hit),hit)
+  if (hit.transform === 'silky-vsd') {
+    const b=silkyPayload(data,hit),off=b.length>=8&&b.toString('ascii',0,4)==='VSD1'?8+b.readUInt32LE(4):-1
+    if(off<8||off+4>b.length||b.readUInt32BE(off)!==0x1ba)throw Error('Silky VSD MPEG payload invalid')
+    return nativeVideoMp4(b.subarray(off))
+  }
   if (hit.transform === 'tomoe-img' && hit.base) {
     const h = await open(hit.base.file, 'r')
     try { return tomoeImageTransform(data, hit, await readRange(h, hit.base.offset, hit.base.size)) }
@@ -451,7 +460,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, ...(cfg.scriptDecoder==='bgi-native'?['bgi-native-v4',cfg.nativeOptions]:[]), cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(cfg.format)?[['qlie','fvp','ast'].includes(cfg.format)?['omega-native-v2',cfg.encoding||'shift_jis']:cfg.format==='catsystem2'?['catsystem2-native-v2',cfg.encoding||'shift_jis']:cfg.format==='sas5'?['sas5-native-v6',cfg.encoding||'shift_jis']:cfg.format==='ciel'?['ciel-native-v3',cfg.encoding||'shift_jis']:cfg.format==='softpal'?['softpal-native-v5',cfg.encoding||'shift_jis']:cfg.format==='imel'?'imel-native-v1':'jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._nativeArtemis || cfg._reaani2 ? ['native-table-v6', cfg._reaani2 === true] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-monako-v5'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, ...(cfg.format==='silky'?['silky-modern-v4',cfg.nativeOptions]:[]), ...(cfg.format==='ypf'?['yuris-text-v3',cfg.nativeOptions]:[]), ...(cfg.scriptDecoder==='bgi-native'?['bgi-native-v4',cfg.nativeOptions]:[]), cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(cfg.format)?[['qlie','fvp','ast'].includes(cfg.format)?['omega-native-v2',cfg.encoding||'shift_jis']:cfg.format==='catsystem2'?['catsystem2-native-v2',cfg.encoding||'shift_jis']:cfg.format==='sas5'?['sas5-native-v6',cfg.encoding||'shift_jis']:cfg.format==='ciel'?['ciel-native-v3',cfg.encoding||'shift_jis']:cfg.format==='softpal'?['softpal-native-v5',cfg.encoding||'shift_jis']:cfg.format==='imel'?'imel-native-v1':'jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._nativeArtemis || cfg._reaani2 ? ['native-table-v6', cfg._reaani2 === true] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-monako-v5'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -1647,11 +1656,16 @@ function markFrameSheets(map) {
 async function buildSilkyVirtual(cfg,arcs,sig){
  const map=new Map(),files=[],lookup=new Map(),version=createHash('sha1').update(SILKY_RESOURCE_VERSION+':'+sig).digest('hex')
  for(const{file,rule}of arcs){if(!rule.kinds.has('res'))continue;const{entries}=await readArcfamIndex(file);if(entries.length>cfg.maxEntries)throw Error('Silky index entry limit')
-  for(const e of entries){if(!/\.(akb|ogg|wav|mp3)$/i.test(e.name)||e.size>64*1024*1024)continue;if((rule.include.length&&!rule.include.some(r=>r.test(e.name)))||rule.exclude.some(r=>r.test(e.name)))continue
-   const leaf=safeEntryName(e.name);if(!leaf)continue;const rel=`${cfg.dir}/${resRel(cfg,withoutExt(path.basename(file)),leaf.replace(/\.akb$/i,'.png'))}`,hit={...e,file,rel,version,transform:/\.akb$/i.test(leaf)?'silky-akb':'silky-audio',lookup}
+  for(const e of entries){if(!/\.(akb|ogg|wav|mp3|psb|vsd)$/i.test(e.name)||e.size>256*1024*1024)continue;if((rule.include.length&&!rule.include.some(r=>r.test(e.name)))||rule.exclude.some(r=>r.test(e.name)))continue
+   const leaf=safeEntryName(e.name);if(!leaf)continue;const rel=`${cfg.dir}/${resRel(cfg,withoutExt(path.basename(file)),leaf.replace(/\.akb$/i,'.png').replace(/\.vsd$/i,'.mp4').replace(/\.psb$/i,'.emote.psb'))}`,hit={...e,file,rel,version,transform:/\.akb$/i.test(leaf)?'silky-akb':/\.psb$/i.test(leaf)?'silky-emote':/\.vsd$/i.test(leaf)?'silky-vsd':'silky-audio',emote:{...cfg.emote,stencilFallback:cfg.nativeOptions?.emoteComposite==='legacy-stencil'},lookup}
    lookup.set(leaf.toUpperCase(),hit);map.set(rel.toLowerCase(),hit);files.push(rel)
+   if(cfg.nativeOptions?.profile && cfg.nativeOptions.profile!=='classic' && /_H[0-9]+\.AKB$/i.test(leaf)){const face=rel.replace(/\.png$/i,'.face.png');map.set(face.toLowerCase(),{...hit,rel:face,transform:'silky-face'});files.push(face)}
    if(/^A_.*\.AKB$/i.test(leaf)){const ui=rel.replace(/\.png$/i,'.ui.png');map.set(ui.toLowerCase(),{...hit,rel:ui,transform:'silky-ui'});files.push(ui)}
   }
+ }
+ if(cfg.nativeOptions?.profile && cfg.nativeOptions.profile!=='classic'){
+  const catalog=await silkyNativeCatalog(cfg,arcs,lookup),rel=cfg.dir+'/res/silky-native-catalog.json',file=arcs[0].file
+  map.set(rel.toLowerCase(),{rel,file,offset:0,size:0,version,transform:'unity-native',readNative:async()=>Buffer.from(JSON.stringify(catalog))});files.push(rel)
  }
  return{map,files,sig}
 }
@@ -1664,7 +1678,7 @@ async function readSilkyAkb(hit,seen=new Set()){
 
 // 当前的虚拟索引（不是 hybrid / 没启用 = null）。.arc 没变就沿用；并发调用共用一次重建
 export async function virtualIndex({ mediaDir, config }) {
-  const cfg = config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = config?.containers?.format === 'ypf' ? {...config.containers,nativeOptions:config.adapterOptions?.['yuris::ystb']||{}} : config?.containers?.format === 'silky' ? {...config.containers,nativeOptions:config.adapterOptions?.['silky::mes']||{}} : config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
   if(cfg.scriptDecoder==='bgi-native')return classicNativeIndex(mediaDir,cfg)
   if(['sas5','systemc','catsystem','exhibit','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
@@ -1757,7 +1771,7 @@ export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDi
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
-  const cfg = config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = config?.containers?.format === 'ypf' ? {...config.containers,nativeOptions:config.adapterOptions?.['yuris::ystb']||{}} : config?.containers?.format === 'silky' ? {...config.containers,nativeOptions:config.adapterOptions?.['silky::mes']||{}} : config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!cfg?.enabled || !mediaDir) return Promise.resolve(null)
   const key = `${mediaDir}|${cfg.dir}|${fingerprint(cfg)}`
   let promise = inflight.get(key)

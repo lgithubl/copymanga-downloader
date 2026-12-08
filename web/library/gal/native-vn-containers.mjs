@@ -1,3 +1,4 @@
+import {expandYurisText,yurisTextLanguage} from './yuris-text.mjs'
 import { yurisFaceDefinition } from './yuris-face.mjs'
 import { expandNeko1, buildNeko1Virtual } from './nekopack1-containers.mjs'
 import { nekoMngPng } from './nekopack1-mng.mjs'
@@ -17,6 +18,8 @@ import { decodeNekoScript } from './nekosdk.mjs'
 import { decodeBsx } from './bishop.mjs'
 import {
   yurisCommands,
+  yurisEncoding,
+  yurisExpr,
   yurisScriptNames,
   yurisLabels,
   decodeYurisScript,
@@ -58,6 +61,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
     ? entries.filter((e) => allowed(e, rule) && resource(e.name, cfg.format)).length
     : 0
   if (!rule.kinds.has('script')) return result
+  if(cfg.format==='ypf' && entries.some(e=>yurisTextLanguage(e.name.replaceAll('\\','/'))&&/\.txt$/i.test(e.name)))return expandYurisText({file,arcName,entries,cfg,outRoot,budget})
   let tables = null,
     key = null
   if (cfg.format === 'ypf' && entries.some((e) => /\.ybn$/i.test(e.name))) {
@@ -68,10 +72,12 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
         return readNativeEntry(file, e)
       },
       defs = yurisCommands(await read('ysc')),
-      names = yurisScriptNames(await read('yst_list')),
-      labels = yurisLabels(await read('ysl')),
+      encoding = yurisEncoding(await read('yst_list')),
+      names = yurisScriptNames(await read('yst_list'),encoding),
+      labels = yurisLabels(await read('ysl'),encoding),
       config = await read('yscfg')
     tables = {
+      encoding,
       defs,
       names,
       labels,
@@ -81,7 +87,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
     const candidates = entries.filter(
       (e) =>
         /yst\d+\.ybn$/i.test(e.name) &&
-        names.find((n) => n.id === Number(/yst(\d+)\.ybn$/i.exec(e.name)?.[1]) && yurisStorySource(n.name)),
+        names.find((n) => n.id === Number(/yst(\d+)\.ybn$/i.exec(e.name)?.[1]) && (yurisStorySource(n.name) || cfg.nativeOptions?.runtime==='eris-text')),
     )
     let common = null,
       sampleBytes = 0
@@ -92,7 +98,9 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
       sampleBytes += bytes.length
       if (sampleBytes > 32 * 1024 * 1024) throw Error('YU-RIS key sample byte limit exceeded')
       if (bytes.length < 32 || !bytes.readUInt32LE(8) || !bytes.readUInt32LE(16)) continue
-      common = intersectYurisKeys(common, yurisKeyCandidates(bytes, defs, labelNames))
+      const next=yurisKeyCandidates(bytes,defs,labelNames)
+      if(!next.length && cfg.nativeOptions?.runtime==='eris-text')continue
+      common = intersectYurisKeys(common, next)
       samples.push(candidate.name)
       if (common.length === 1 && samples.length >= 2) break
     }
@@ -106,6 +114,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
   const replayPrograms = []
   if (tables) {
     metadata.initialVariables = tables.initialVariables
+    metadata.stage = tables.stage
     const definitions = []
     for (const e of entries.filter((e) => /yst\d+\.ybn$/i.test(e.name))) {
       const id = Number(/yst(\d+)\.ybn$/i.exec(e.name)[1]),
@@ -193,11 +202,21 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
         const id = Number(/yst(\d+)\.ybn$/i.exec(e.name)[1]),
           source = tables.names.find((n) => n.id === id)
         d = decodeYurisScript(b, tables.defs, { name: source?.name || name, id, key, labels: tables.labels })
-        if (!yurisStorySource(source?.name) || !d.commands.some((c) => c.name === 'WORD')) {
+        if (!yurisStorySource(source?.name) || !d.commands.some((c) => c.name === 'WORD' || tables.encoding==='utf-8' && c.name==='_')) {
           result.skipped++
           continue
         }
         name = source?.name?.replace(/^.*?\/userscript\//i, '').replace(/\.[^.]+$/, '') || name
+        if(tables.encoding==='utf-8' && !metadata.languageVariables){
+          for(let i=0;i+8<d.commands.length;i++){
+            const group=[0,3,6].map(n=>d.commands[i+n]);
+            if(group.every((c,n)=>c.name==='IF'&&d.commands[i+n*3+1]?.name==='_'&&d.commands[i+n*3+2]?.name==='IFEND'&&c.line===group[0].line)){
+              try{const keys=group.map(c=>yurisExpr(c.args[0].hex,{}, {reference:true}));if(keys.every(Boolean)&&new Set(keys).size===3)metadata.languageVariables=Object.fromEntries(['en','zh-TW','zh-CN'].map((n,i)=>[n,keys[i]]))}catch{}
+              if(metadata.languageVariables)break
+            }
+          }
+        }
+        d.encoding = tables.encoding
         d.stage = tables.stage
         d.labels = tables.labels.filter((l) => l.script === id)
         d.sourceId = id
@@ -229,7 +248,7 @@ export async function expandNative({ file, arcName, rule, cfg, outRoot, budget }
     }
   }
   if (tables) metadata.replay = yurisReplayRoles(metadata.replay, replayPrograms)
-  if (metadata.programs.length || nekoCatalog) {
+  if (metadata.programs.length || nekoCatalog || cfg.nativeOptions?.runtime==='eris-text') {
     const dest = path.join(outRoot, 'res', stem, 'native-catalog.json')
     await mkdir(path.dirname(dest), { recursive: true })
     await writeFile(dest, JSON.stringify(metadata))

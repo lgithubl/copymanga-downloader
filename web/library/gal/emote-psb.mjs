@@ -3,7 +3,8 @@
 //   2) 规格：SDK 只认 `spec: "common"`（其它 = 「has not adaptive spec」），这个游戏是 "win"：字符串表里把它改成 "common"（字符串数据区变长，后面的段整体后移，头里的绝对偏移同步改）
 //   3) 贴图字节序：win 规格的 RGBA8 贴图实际存的是 B G R A，common 要 R G B A：整张对调 R / B。order = 文件里存的顺序（'bgra' | 'rgba' | 'argb' | 'abgr'）；'auto' = win → bgra，其它 → rgba
 //      （只在一个模型上验证过：kae_2 对调后颜色对了——粉头发、米色开衫；别的规格 / 游戏的字节序没看过，所以可以在 config.containers.emote.textureOrder 里改）
-//   只支持未压缩的 RGBA8 贴图（texture.type === 'RGBA8'）；别的格式（RL 压缩 …）直接报错，不猜。
+//   RGBA8 直接转换；DXT5/BC3 在本地展开为 RGBA8。其它格式直接报错。
+import {decodeEmoteDxt5} from './emote-dxt.mjs'
 import { Psb, decryptPsbHeader } from './psb.mjs'
 import { adler32 } from './krkr-hxv4.mjs'
 
@@ -55,19 +56,57 @@ function textureResources(root) {
   return out
 }
 
+function appendTextureResources(data,replacements){
+ const resources=new Psb(data).resources().map((b,i)=>replacements.get(i)||b),offsets=[],lengths=[];let size=0
+ for(const b of resources){offsets.push(size);lengths.push(b.length);size+=b.length;if(size>128*1024*1024)throw Error('E-mote expanded texture byte limit')}
+ const array=values=>{const width=values.length>65535?4:values.length>255?2:1,b=Buffer.alloc(2+width+values.length*4);b[0]=12+width;b.writeUIntLE(values.length,1,width);b[1+width]=16;values.forEach((v,i)=>b.writeUInt32LE(v,2+width+i*4));return b},offs=array(offsets),lens=array(lengths),out=Buffer.concat([data,offs,lens,...resources])
+ out.writeUInt32LE(data.length,24);out.writeUInt32LE(data.length+offs.length,28);out.writeUInt32LE(data.length+offs.length+lens.length,32)
+ const headerLength=out.readUInt32LE(8);if(headerLength>=44)out.writeUInt32LE(adler32(Buffer.concat([out.subarray(8,40),out.subarray(44,headerLength)])),40)
+ return out
+}
+
+// Compatibility for the bundled SDK: compound unions of more than two mask
+// owners can corrupt face sampling. Keep authored child clipping as a simple
+// stencil; two-owner eye masks are deliberately preserved. Opt-in per layout.
+export function emoteStencilFallback(data) {
+ const p=new Psb(data),seen=new Set();let out=null
+ const walk=(pos,depth=0)=>{
+  if(depth>64||seen.has(pos))return
+  if(seen.size>1000000)throw Error('E-mote stencil node limit')
+  seen.add(pos);const t=data[pos]
+  if(t===0x21){
+   const[keys,q]=p.uintArray(pos+1),[offs,base]=p.uintArray(q),fields=new Map(keys.map((k,i)=>[p.names[k],base+offs[i]])),mask=fields.get('stencilType'),owners=fields.get('stencilCompositeMaskLayerList')
+   if(mask!==undefined&&owners!==undefined){const list=p.value(owners)[0],width=data[mask]-4;if(Array.isArray(list)&&list.length>2&&width>=1&&width<=6&&data.readIntLE(mask+1,width)===5){out||=Buffer.from(data);out.writeIntLE(1,mask+1,width)}}
+   for(const off of offs)walk(base+off,depth+1)
+  }else if(t===0x20){const[offs,base]=p.uintArray(pos+1);for(const off of offs)walk(base+off,depth+1)}
+ };walk(p.oEntries);return out||data
+}
+
 // buf = pf8 解密后的 PSB；→ 纯 PSB（Buffer）
-export function convertEmotePsb(buf, { seed = null, order = 'auto', maxDepth = 64 } = {}) {
+export function convertEmotePsb(buf, { seed = null, order = 'auto', maxDepth = 64, stencilFallback = false } = {}) {
   if (buf.length < 44 || buf.toString('latin1', 0, 4) !== 'PSB\0') throw new Error('不是 PSB')
   let data = buf
   if (data.readUInt16LE(6) !== 0) {
     if (seed === null || seed === undefined) throw new Error('这个 PSB 的头是加密的：需要 config.containers.emote.seed（或放 emotedriver.dll 让它自动找）')
     data = decryptPsbHeader(data, seed)
   }
+  if(stencilFallback)data=emoteStencilFallback(data)
   const psb = new Psb(data, { maxDepth })
   const root = psb.root()
   const spec = root.spec
   const textures = textureResources(root)
-  for (const t of textures) if (t.type !== 'RGBA8') throw new Error(`贴图格式 ${t.type} 没做（只做了未压缩的 RGBA8）`)
+  if(textures.some(t=>t.type==='DXT5')){
+    const replacements=new Map(),resources=psb.resources(),stored=order==='auto'?(spec==='win'?'bgra':'rgba'):order,map=ORDERS[stored]
+    if(!map)throw Error('E-mote texture byte order invalid')
+    for(const t of textures.filter(t=>t.type==='DXT5')){
+      const source=resources[t.pixel.resource];if(!source)throw Error('E-mote DXT texture resource absent')
+      const rgba=decodeEmoteDxt5(source,Number(t.width),Number(t.height)),raw=Buffer.alloc(rgba.length)
+      for(let i=0;i<rgba.length;i+=4)for(let c=0;c<4;c++)raw[i+map[c]]=rgba[i+c]
+      replacements.set(t.pixel.resource,raw)
+    }
+    return convertEmotePsb(patchPsbString(appendTextureResources(data,replacements),'DXT5','RGBA8'),{order,maxDepth,stencilFallback})
+  }
+  for (const t of textures) if (t.type !== 'RGBA8') throw new Error(`贴图格式 ${t.type} 没做（支持 RGBA8 / DXT5）`)
   const stored = order === 'auto' ? (spec === 'win' ? 'bgra' : 'rgba') : order
   const map = ORDERS[stored]
   if (!map) throw new Error(`textureOrder 只能是 auto / ${EMOTE_TEXTURE_ORDERS.join(' / ')}`)

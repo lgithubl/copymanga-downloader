@@ -100,7 +100,7 @@ export async function readNativeIndex(file, format) {
           nameKey = n >= suffix ? b[p + n - suffix] ^ 46 : 255
         }
         const name = sjis.decode(Uint8Array.from(b.subarray(p, p + n), (x) => x ^ nameKey))
-        if (expectedExt && !name.toLowerCase().endsWith('.' + expectedExt) && !(type === 8 && /\.png$/i.test(name)))
+        if (expectedExt && !name.toLowerCase().endsWith('.' + expectedExt) && !(type === 8 && /\.png$/i.test(name)) && !(type===0 && /\.txt$/i.test(name)))
           throw Error('YPF 500 name/type validation failed: ' + name + ' (' + expectedExt + ')')
         p += n
         const packed = b[p + 1],

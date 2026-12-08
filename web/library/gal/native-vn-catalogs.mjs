@@ -203,6 +203,7 @@ export function yurisImageDefinitions(programs) {
         try {
           a[p.name] = yurisExpr(p.hex)
         } catch {}
+      if(a['#']==='es.BGMDEF'&&typeof a.PSTR==='string'&&typeof a.PSTR2==='string')aliases[a.PSTR]=a.PSTR2
       // Older ERIS signatures start with the resource name; newer ones have
       // an integer selector before PSTR2. Both are declared by native YSCM.
       if (
