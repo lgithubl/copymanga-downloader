@@ -1,3 +1,4 @@
+import { indexBgiNative } from './bgi-native.mjs'
 import { indexMusica } from './musica-native.mjs'
 import { indexCatSystem2 } from './catsystem2-native.mjs'
 import {indexSas5} from './sas5-native.mjs'
@@ -65,12 +66,12 @@ async function buildClassicNativeIndex(root, cfg) {
       dir: path.relative(sourceRoot, path.join(root, cfg.dir)).replaceAll('\\', '/'),
     }),
     source = []
-  for (const name of names.filter((n) => (cfg.format==='musica'&&/\.paz[a-z]?$/i.test(n)) || (cfg.format==='catsystem2'&&/\.int$/i.test(n)) || (cfg.format==='sas5'&&/\.(?:sec5|iar|war|gar)$/i.test(n)) || (cfg.format==='softpal'&&/\.pac$/i.test(n)) || (cfg.format==='ciel'&&/\.(?:arc|bmp)$/i.test(n)) || /\.(?:fpk|rld|grp|exe|ini|dll|rnf|gyu|dlt|ogg|wav|wmv|mp4)$/i.test(n) || (['musica','sas5','catsystem2','catsystem','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel'].includes(cfg.format) && (/\.(?:dat|xp3|pfs(?:\.\d+)?|pack|hcb|bin|fkey)$/i.test(n) || (['qlie','fvp','ast'].includes(cfg.format) && /\.(?:ogv|mpg|mp3)$/i.test(n)) || (['qlie','fvp','ast'].includes(cfg.format) && !path.extname(n)))))) {
+  for (const name of names.filter((n) => (cfg.format==='buriko'&&/\.arc$/i.test(n)) || (cfg.format==='musica'&&/\.paz[a-z]?$/i.test(n)) || (cfg.format==='catsystem2'&&/\.int$/i.test(n)) || (cfg.format==='sas5'&&/\.(?:sec5|iar|war|gar)$/i.test(n)) || (cfg.format==='softpal'&&/\.pac$/i.test(n)) || (cfg.format==='ciel'&&/\.(?:arc|bmp)$/i.test(n)) || /\.(?:fpk|rld|grp|exe|ini|dll|rnf|gyu|dlt|ogg|wav|wmv|mp4)$/i.test(n) || (['musica','sas5','catsystem2','catsystem','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel'].includes(cfg.format) && (/\.(?:dat|xp3|pfs(?:\.\d+)?|pack|hcb|bin|fkey)$/i.test(n) || (['qlie','fvp','ast'].includes(cfg.format) && /\.(?:ogv|mpg|mp3)$/i.test(n)) || (['qlie','fvp','ast'].includes(cfg.format) && !path.extname(n)))))) {
     const s = await stat(path.join(sourceRoot, name))
     source.push([name, s.size, s.mtimeMs])
   }
   const sig = createHash('sha256')
-      .update(JSON.stringify([cfg.format==='musica'?'musica-native-v1':cfg.format==='catsystem2'?'catsystem2-native-v3':cfg.format==='sas5'?'sas5-native-v6':cfg.format==='ciel'?'ciel-native-v3':cfg.format==='softpal'?'softpal-native-v5':['qlie','fvp','ast'].includes(cfg.format)?'omega-native-v2':cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
+      .update(JSON.stringify([cfg.scriptDecoder==='bgi-native'?'bgi-native-v4':cfg.format==='musica'?'musica-native-v1':cfg.format==='catsystem2'?'catsystem2-native-v3':cfg.format==='sas5'?'sas5-native-v6':cfg.format==='ciel'?'ciel-native-v3':cfg.format==='softpal'?'softpal-native-v5':['qlie','fvp','ast'].includes(cfg.format)?'omega-native-v2':cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
       .digest('hex'),
     key = root + '|' + cfg.dir + '|' + sig
   if (pending.has(key)) return pending.get(key)
@@ -84,7 +85,7 @@ async function buildClassicNativeIndex(root, cfg) {
         if (!safe(name)) throw Error('Native resource path invalid')
         const rel = cfg.dir + '/res/' + name,
           k = rel.toLowerCase(),
-          hit = { rel, file, offset, size, version: ['musica','sas5','catsystem2','catsystem','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel'].includes(cfg.format) ? sig + '|' + rel : sig, transform: 'unity-native', readNative: read }
+          hit = { rel, file, offset, size, version: ['buriko','musica','sas5','catsystem2','catsystem','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel'].includes(cfg.format) ? sig + '|' + rel : sig, transform: 'unity-native', readNative: read }
         map.set(k, hit)
         if (!fileSet.has(rel)) {
           fileSet.add(rel)
@@ -94,7 +95,8 @@ async function buildClassicNativeIndex(root, cfg) {
       },
       api = { root: sourceRoot, cfg, names, scripts, media, add, lookup: rel => map.get(rel.toLowerCase()) }
     let context
-    if (cfg.format === 'musica') context = await indexMusica(api)
+    if (cfg.scriptDecoder === 'bgi-native') context = await indexBgiNative(api)
+    else if (cfg.format === 'musica') context = await indexMusica(api)
     else if (cfg.format === 'catsystem2') context = await indexCatSystem2(api)
     else if (cfg.format === 'sas5') context = await indexSas5(api)
     else if (cfg.format === 'systemc') context = await systemc(api)

@@ -1,3 +1,4 @@
+import { executeBgiNative } from '../bgi-native-script.mjs'
 // 适配器：BGI / Ethornell 引擎（HOOKSOFT / Tily 等）的剧情脚本（BurikoCompiledScriptVer1.00，由 containers.mjs 从 BURIKO ARC20 里读出来、DSC 解压后「执行」一遍、解成 JSON 事件流）→ 规范场景（gal-scene/1）。
 // id = bgi::bs：引擎家族 bgi 的脚本适配器，家族里所有游戏（game.id = bgi::<游戏>）共用；游戏之间的差别只在 config（adapterOptions['bgi::bs'] + containers 规则）。
 //
@@ -30,6 +31,8 @@ import { createOptionsReader, safeRegex } from './options-merge.mjs'
 
 export const ADAPTER_ID = 'bgi::bs'
 export const DEFAULT_OPTIONS = {
+  nativeDir: '',
+  nativeCharacters: {},
   resDir: 'arc/res',   // containers 展开后的资源目录（相对媒体目录）；要和 config.containers.dir + resourceRoots 对上
   stage: [1920, 1080],   // 游戏分辨率：纯色 BLACK 背景和 CG 都是 1920×1080（采集的真实图核对过）
   colorImages: [{ match: '^BLACK$', color: [0, 0, 0] }, { match: '^WHITE$', color: [255, 255, 255] }],
@@ -54,7 +57,7 @@ const HEAD = /^\s*\{\s*"format"\s*:\s*"bgi-bs\/1"/
 export const sniff = (text) => HEAD.test(String(text || '').replace(/^﻿/, '').slice(0, 512))
 export const explainSniff = () => '开头不是 {"format":"bgi-bs/1"…（这个适配器吃 containers 从 BURIKO ARC20 里解出来的剧本事件流，不是原始二进制）'
 
-export const contextFiles = () => []
+export const contextFiles = options => options?.nativeDir ? [options.nativeDir+'/native.json'] : []
 export const contextDirs = (options) => { const opt = readOptions(options); return [opt.resDir, ...opt.extraDirs].map((dir) => String(dir).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean) }
 export const contextTextFilter = () => (rel) => /(^|\/)animationset\w*\.json$/i.test(rel)   // 表情编号表（containers 把 animationset*** 展开成虚拟的 .json）
 export const contextWalkLimit = 800000
@@ -73,7 +76,14 @@ export function prepare({ options, files, texts, toResourcePath, resourceResolve
     try { data = JSON.parse(text) } catch { /* 不是 JSON 就跳过 */ }
     if (data?.format === 'bgi-faceset/1') for (const [code, parts] of Object.entries(data.faces || {})) if (Array.isArray(parts)) faces.set(code.toUpperCase(), parts)
   }
-  return { opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated), faces }
+  const native = opt.nativeDir ? JSON.parse(texts?.[opt.nativeDir+'/native.json'] || 'null') : null
+  if(opt.nativeDir && native?.format !== 'bgi-native-context/1')throw Error('Native BGI context missing; run gal-layout')
+  const imageRecipe = name => {
+    if(!native || !/^[a-z0-9_.+@-]{1,180}$/i.test(name) || !name.includes('+'))return ''
+    const parts=name.split('+');if(parts.length<2||parts.length>64||parts.some(n=>!n||!native.media[n.toLowerCase()]))return ''
+    return toRes(opt.nativeDir+'/res/Composites/'+name.toLowerCase()+'.png')
+  }
+  return { native, imageRecipe, opts: opt, resources, resolver, hasIndex: Boolean(files?.length), truncated: Boolean(truncated), faces }
 }
 
 const compiledCache = new WeakMap()
@@ -114,6 +124,7 @@ export function parse(text, ctx = null, meta = {}) {
   let data
   try { data = JSON.parse(String(text || '').replace(/^﻿/, '')) } catch { throw new Error('不是有效的 JSON') }
   if (!data || data.format !== 'bgi-bs/1' || !Array.isArray(data.events)) throw new Error('不是 bgi-bs/1 事件流')
+  if(data.native && ctx?.native){const run=executeBgiNative(data.native,ctx.native);data={...data,nativeRendered:true,events:run.events,diagnostics:run.diagnostics}}
   const hasIndex = Boolean(ctx?.hasIndex)
   const stats = { events: 0, messages: 0, choices: 0, voices: { referenced: 0, resolved: 0, unresolved: 0 }, bgm: { referenced: 0, resolved: 0, unresolved: 0 }, images: { referenced: 0, resolved: 0, unresolved: 0 }, stands: 0, raw: {}, ignored: {}, unresolved: {}, links: {}, run: data.run || {} }
   const count = (bucket, key) => { stats[bucket][key] = (stats[bucket][key] || 0) + 1 }
@@ -142,6 +153,7 @@ export function parse(text, ctx = null, meta = {}) {
   let sprites = new Map()       // _DrawSPR 的图：槽 → { src, x, y, scale, fade }（叠加层）
   let pendingSprites = new Set() // 本次台词提交前新画入的 SPR；换幕时保留这一批
   let busts = new Map()         // 槽 → { parts: [{ src, align }], x }
+  let pendingBusts = new Set()
   let shown = { bg: null, stand: null, sprites: new Map() }
   let dirty = false
   const effectiveBg = () => eventImage?.src || eventImage?.color ? (eventImage.src ? { src: eventImage.src } : { color: eventImage.color }) : bgState
@@ -159,7 +171,7 @@ export function parse(text, ctx = null, meta = {}) {
     for (const [, bust] of [...busts].sort((a, b) => a[1].x - b[1].x)) for (const part of bust.parts) parts.push(part)
     const standSig = JSON.stringify(parts)
     if (standSig !== (shown.stand ?? '[]')) {
-      if (parts.length) { emit({ op: 'stand', parts }); stats.stands += 1 } else emit({ op: 'standOff' })
+      if (parts.length) { const cg=data.nativeRendered&&parts.find(p=>/(?:^|\/)(?:vcg|kcev|akcg|ae[0-9])/i.test(p.src||''));emit({ op: 'stand', parts, ...(cg?{cg:true,name:cg.src}:{}) }); stats.stands += 1 } else emit({ op: 'standOff' })
       shown.stand = standSig
     }
     for (const [slot, sprite] of sprites) {
@@ -170,11 +182,12 @@ export function parse(text, ctx = null, meta = {}) {
     }
     for (const slot of [...shown.sprites.keys()]) if (!sprites.has(slot)) { shown.sprites.delete(slot); emit({ op: 'overlayOff', slot: `spr${slot}` }) }
     pendingSprites.clear()
+    pendingBusts.clear()
   }
   const resetShown = () => { shown = { bg: null, stand: null, sprites: new Map() }; dirty = true }
 
   const imageOf = (name, { color = false } = {}) => {
-    const src = find(name, opt.imageExts)
+    const src = find(name, opt.imageExts) || ctx?.imageRecipe?.(name)
     if (src) { stats.images.referenced += 1; stats.images.resolved += 1; return { src } }
     const solid = color ? colorOf(stemOf(name)) : null
     if (solid) return { color: solid }   // BLACK / WHITE 这类纯色名：不是缺资源
@@ -206,7 +219,7 @@ export function parse(text, ctx = null, meta = {}) {
       bgState = bg
       eventImage = null
       if (opt.clearBustsOnScene) {
-        busts = new Map()
+        busts = data.nativeRendered ? new Map([...busts].filter(([slot]) => pendingBusts.has(slot))) : new Map()
         // framework._bs 的 SPR 实际使用 BS 的 10+slot 槽位，同样属于当前幕。
         // 脚本也会先 DrawSPR 再 DrawScene：只清前一批已提交的图，保留本批新图。
         for (const slot of sprites.keys()) if (!pendingSprites.has(slot)) sprites.delete(slot)
@@ -235,17 +248,24 @@ export function parse(text, ctx = null, meta = {}) {
       }
     }
     else if (rx.bust.has(name)) {
-      const body = str(a[1])
+      let body = str(a[1])
+      const partialBody=data.nativeRendered && body.startsWith('+'),priorBust=busts.get(num(a[0]))
+      if(partialBody) {
+        const old=busts.get(num(a[0]))?.body
+        if(old){const parts=old.split('+'),layer=n=>{const m=/^([a-z]+)[A-Z]\d+([A-Z])([a-z])$/.exec(n);return m?m[1].toLowerCase()+':'+m[2].toLowerCase()+':'+m[3].toLowerCase():n.toLowerCase()}
+          for(const n of body.split('+').filter(Boolean)){const at=parts.findIndex((p,i)=>i>0&&layer(p)===layer(n));if(at<0)parts.push(n);else parts[at]=n}body=parts.join('+')}
+      }
       // 参数含义出自游戏自带的 framework._bs（system.arc）：a[7] = x（相对画面中心的偏移，0x10000000 = 默认），a[8] = y，a[9] = 放大率（百分比）
-      const x = num(a[7], 0)
-      const y = num(a[8], 0)
-      const mag = num(a[9], 0)
-      const shiftX = Math.abs(x) >= 1e6 ? 0 : x
-      const shiftY = Math.abs(y) >= 1e6 ? 0 : y
+      const x = num(a[data.nativeRendered ? 4 : 7], 0)
+      const y = num(a[data.nativeRendered ? 5 : 8], 0)
+      const mag = num(a[data.nativeRendered ? 11 : 9], 0)
+      const shiftX = partialBody || data.nativeRendered && Math.abs(x)>=1e6 ? (priorBust?.parts[0]?.shiftX||0) : (Math.abs(x)>=1e6?0:x)
+      const shiftY = partialBody || data.nativeRendered && Math.abs(y)>=1e6 ? (priorBust?.parts[0]?.shiftY||0) : (Math.abs(y)>=1e6?0:y)
       const zoom = mag > 0 && mag < 1e6 && mag !== 100 ? mag / 100 : 1
-      const place = { align: 'center', vcenter: true, ...(shiftX ? { shiftX } : {}), ...(shiftY ? { shiftY } : {}), ...(zoom !== 1 ? { zoom } : {}) }
+      const place = { ...(partialBody?priorBust?.parts[0]:{}), align: 'center', vcenter: true, ...(shiftX ? { shiftX } : {}), ...(shiftY ? { shiftY } : {}), ...(zoom !== 1 ? { zoom } : {}) }
       const parts = []
       const bodySrc = imageOf(body)?.src
+      delete place.src
       if (bodySrc) parts.push({ src: bodySrc, ...place })
       // 表情部件（比本体小、有的是几帧竖着拼的图，取资源时已经只留第一帧）：attach = 左上角对齐本体的左上角。
       // args[24] = 表情编号（NO01_N007）：不是档案里的图，而是 animationset 表里的一条——给出这个表情默认的 红晕 R / 嘴 O / 眼 E / 眉 Y（/ 其它 X）部件；
@@ -270,10 +290,19 @@ export function parse(text, ctx = null, meta = {}) {
           if (src) { stats.images.referenced += 1; stats.images.resolved += 1; parts.push({ src, attach: true, ...(zoom !== 1 ? { zoom } : {}) }) } else count('ignored', 'bs:part-not-file')
         }
       }
-      if (parts.length) busts.set(num(a[0]), { parts, x })
+      if (parts.length) { busts.set(num(a[0]), { parts, x:data.nativeRendered?shiftX:x, body }); pendingBusts.add(num(a[0])) }
       dirty = true
     } else if (name === '_FadeBS') { if (num(a[1]) === 0 && busts.delete(num(a[0]))) dirty = true }
     else if (name === '_Wait') { if (opt.wait.enabled) { const seconds = Math.min(opt.wait.max, num(a[0]) / 1000); if (seconds > 0) emit({ op: 'wait', seconds }) } }
+    else if(data.nativeRendered && name === '_MoveBS') {
+      const bust=busts.get(num(a[0]));if(bust){for(const p of bust.parts){if(Number.isFinite(a[2])&&Math.abs(a[2])<1e6)p.shiftX=a[2];if(Number.isFinite(a[3])&&Math.abs(a[3])<1e6)p.shiftY=a[3]}dirty=true}
+      if(Math.abs(num(a[5]))<1e6&&num(a[5])!==0)nativeRaw(ev,'move-rotation')
+    }
+    else if(data.nativeRendered && name === '_FadeScene') {bgState={color:[0,0,0]};busts.clear();sprites.clear();eventImage=null;dirty=true}
+    else if(data.nativeRendered && name === '_StopVoice')emit({op:'voiceStop'})
+    else if(data.nativeRendered && /^(?:_StopSE|_FadeSE|_StopStreamSE|_FadeStreamSE)$/.test(name))emit({op:'seStop'})
+    else if(data.nativeRendered && /^(?:_WaitToFinish|_WaitToFinishSE|_WaitToFinishVoice|_WaitToFinishBGM|_WaitToFinishStreamSE|_SetSceneName|_ExecuteScheduledControl|_RegisterToChangeBustshot)$/.test(name)) { /* synchronization / scene metadata, images are committed at native message boundaries */ }
+    else if(data.nativeRendered)nativeRaw(ev,name)
     else count('ignored', name)
   }
 
@@ -299,12 +328,13 @@ export function parse(text, ctx = null, meta = {}) {
     }
   }
 
+  const nativeRaw=(ev,name)=>{count('raw',name);emit({op:'raw',cmd:'bgi:'+name,args:{source:ev[4]||data.name,offset:ev[2],step:steps.length,operands:ev[3]}})}
   function walk(events) {
     for (const ev of events) {
       stats.events += 1
       const kind = ev[0]
       if (kind === 'c') onCall(ev)
-      else if (kind === 'k') { if (ev[1] === 0x140) onMsg(ev); else count('ignored', `cmd:0x${num(ev[1]).toString(16)}`) }
+      else if (kind === 'k') { if (ev[1] === 0x140) onMsg(ev); else if(data.nativeRendered){if(![0x150,0x151,0x185].includes(ev[1]))nativeRaw(ev,'cmd:0x'+num(ev[1]).toString(16))}else count('ignored', `cmd:0x${num(ev[1]).toString(16)}`) }
       else if (kind === 's') onSys(ev)
       else if (kind === 'x') onChoice(ev)
     }
@@ -324,13 +354,14 @@ export function parse(text, ctx = null, meta = {}) {
     const outer = guard
     into.push({ op: 'choice', id: `${stepIndex}:${into.length}`, var: variable, options: opts.map((text, n) => ({ value: n + 1, segments: [{ text }] })), ...(guard.length ? { when: guard } : {}) })
     if (!host) { into.push({ op: 'text', segments: [], ...(guard.length ? { when: guard } : {}) }); endStep() }
-    const saved = { bgState, eventImage, sprites: new Map(sprites), pendingSprites: new Set(pendingSprites), busts: new Map(busts) }
+    const saved = { bgState, eventImage, sprites: new Map(sprites), pendingSprites: new Set(pendingSprites), pendingBusts: new Set(pendingBusts), busts: data.nativeRendered ? structuredClone(busts) : new Map(busts) }
     for (const [n, events] of (Array.isArray(branches) ? branches : []).entries()) {
       bgState = saved.bgState
       eventImage = saved.eventImage
       sprites = new Map(saved.sprites)
       pendingSprites = new Set(saved.pendingSprites)
-      busts = new Map(saved.busts)
+      pendingBusts = new Set(saved.pendingBusts)
+      busts = data.nativeRendered ? structuredClone(saved.busts) : new Map(saved.busts)
       guard = [...outer, { var: variable, op: '==', value: n + 1 }]
       resetShown()
       walk(Array.isArray(events) ? events : [])
@@ -342,10 +373,18 @@ export function parse(text, ctx = null, meta = {}) {
   }
 
   walk(data.events)
+  for(const d of data.diagnostics||[]){count('raw',d.reason);emit({op:'raw',cmd:'bgi:'+d.reason,args:{...d,step:steps.length}})}
   commit()
   if (commands.length || !steps.length) { emit({ op: 'text', segments: [] }); endStep() }
   stats.commands = steps.reduce((n, step) => n + step.commands.length, 0)
   return { steps, stats, ...(nextScript ? { next: { script: nextScript } } : {}) }
 }
 
-export const bgiBsAdapter = { id: ADAPTER_ID, label: 'BGI / Ethornell（BurikoCompiledScript，经 containers 展开）', sniff, explainSniff, parse, contextFiles, contextDirs, contextTextFilter, contextWalkLimit, contextSampleLimit, prepare }
+export function catalog(ctx){
+ if(!ctx?.native)return null
+ const leaf=s=>({id:s.id,title:s.title,script:s.script,...(s.thumbnail?{thumb:s.thumbnail}:{})}),groups=new Map()
+ for(const s of ctx.native.scenes.filter(s=>s.special)){if(!groups.has(s.group))groups.set(s.group,[]);groups.get(s.group).push(leaf(s))}
+ return {children:[{id:'special',title:'特殊场景',thumb:ctx.native.scenes.find(s=>s.special&&s.thumbnail)?.thumbnail||'',children:[...groups].map(([title,children],i)=>({id:'character-'+i,title,children,thumb:children.find(c=>c.thumb)?.thumb||''}))},{id:'story',title:'剧情',children:ctx.native.scenes.filter(s=>!s.special&&!s.performance).map(leaf)},...(ctx.native.scenes.some(s=>s.performance)?[{id:'performance',title:'演出回放',children:ctx.native.scenes.filter(s=>s.performance).map(leaf)}]:[])]}
+}
+
+export const bgiBsAdapter = { catalog, id: ADAPTER_ID, label: 'BGI / Ethornell（BurikoCompiledScript，经 containers 展开）', sniff, explainSniff, parse, contextFiles, contextDirs, contextTextFilter, contextWalkLimit, contextSampleLimit, prepare }

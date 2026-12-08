@@ -1407,6 +1407,8 @@ export const ADAPTER_RULES = {
 },
   // bgi::bs：BGI / Ethornell 家族的脚本适配器（BurikoCompiledScript 事件流 → 场景）。抄自 web/library/gal/adapters/bgi-bs.mjs 的 DEFAULT_OPTIONS（漂移由 gal-layout-rules-selftest 把关）
   'bgi::bs': {
+    nativeDir: '',
+    nativeCharacters: {},
     "resDir": "arc/res",
     "stage": [
       1920,
@@ -6226,6 +6228,35 @@ async function detectBgi(scope) {
   announce(logs, scope.gameId || scope.id, loc)
   const config = await buildConfig(media, entry, base)
   if (config.containers) config.containers = { ...config.containers, dir: join(base, config.containers.dir || 'arc'), scan: (config.containers.scan || ['.']).map((rel) => join(base, rel === '.' ? '' : rel) || '.') }
+  // Native label-dispatched scripts are recognized from the archive layout and BSE signature.
+  // Ordinary BGI profiles keep the existing script exclusions and rendering path.
+  const nativeArchive = path.join(media, ...splitRel(join(base, 'data01100.arc')))
+  let native = false, handle
+  try {
+    handle = await open(nativeArchive, 'r')
+    const header = Buffer.alloc(16); await handle.read(header,0,16,0)
+    const count = header.readUInt32LE(12)
+    if(header.toString('ascii',0,12)==='BURIKO ARC20' && count>0 && count<=8192){
+      const table=Buffer.alloc(count*128); const r=await handle.read(table,0,table.length,16)
+      if(r.bytesRead===table.length)for(let i=0;i<count;i++){
+        const row=table.subarray(i*128,(i+1)*128),name=row.subarray(0,96).toString('ascii').split('\0')[0]
+        if(!/^(?:ev\d|ep)/i.test(name))continue
+        const h=Buffer.alloc(16);await handle.read(h,0,h.length,16+table.length+row.readUInt32LE(96))
+        native=h.toString('ascii',0,7)==='BSE 1.1' && h.readUInt16LE(8)===0x101
+        break
+      }
+    }
+  }catch{}finally{await handle?.close()}
+  if(native){
+    config.containers.scriptDecoder='bgi-native'
+    config.containers.scan=[base||'.']
+    config.containers.rules=[]
+    config.adapterOptions['bgi::bs'].nativeDir=config.containers.dir
+    config.adapterOptions['bgi::bs'].nativeCharacters={chisato:'千里',isara:'衣更',mifuyu:'美冬',satsuki:'皐月',michiru:'未散',cs:'千里',is:'衣更',mf:'美冬',st:'皐月',mc:'未散',asu:'明日香',mis:'みさき',mas:'真白',rik:'莉佳'}
+    config.views=[];config.groups=[]
+    config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'stand',match:'(?:vcg|kcev|akcg|ae[0-9])',pick:'each',max:8},{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:vcg|kcev|akcg|ae[0-9])',pick:'each',max:4}]
+    logs.push('识别 BSE 1.1 + data01 原生标签布局：完整剧本/指定标签回想、虚拟 CG 与组合立绘；使用 bgi::bs 原生分支，旧 BGI 路径不变')
+  }
   const found = makeFound(scope, entry, loc, config, { cover: await coverFromRules(media, entry, base) })
   const slug = path.basename(path.resolve(media)).toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 30)
   found.id = scope.gameId || `bgi::${slug || 'game'}`

@@ -48,6 +48,36 @@ export async function readBurikoArcIndex(file) {
   } finally { await handle.close() }
 }
 
+// BSE header wrapper. Algorithm: GARbro ArcBGI.cs (MIT, morkt 2014–2015).
+// Only the first 64 payload bytes are encrypted; the original body follows at 0x50.
+export function bseDecode(data) {
+  if (data.length < 6 || data.toString('ascii', 0, 6) !== 'BSE 1.') return data
+  if (data.length < 0x50) throw Error('BSE header truncated')
+  const version = data.readUInt16LE(8)
+  if (version !== 0x100 && version !== 0x101) throw Error('BSE version unsupported: ' + version.toString(16))
+  let key = data.readInt32LE(12)
+  const next = () => {
+    const v = version === 0x101
+      ? (((Math.imul(key, 127) >> 7) + Math.imul(key, 83) + 53) ^ 0xb97a7e5c) >>> 0
+      : (((Math.imul(key, 257) >> 8) + Math.imul(key, 97) + 23) ^ 0xa6cd9b75) >>> 0
+    key = (v >>> 16 | v << 16) | 0
+    return key
+  }
+  const head = Buffer.from(data.subarray(16, 80)), done = new Uint8Array(64)
+  for (let i = 0; i < 64; i++) {
+    let dst = next() & 63
+    while (done[dst]) dst = (dst + 1) & 63
+    const shift = next() & 7, right = (next() & 1) === 0, symbol = (head[dst] - next()) & 255
+    head[dst] = (right ? symbol >>> shift | symbol << (8 - shift) : symbol << shift | symbol >>> (8 - shift)) & 255
+    done[dst] = 1
+  }
+  return Buffer.concat([head, data.subarray(80)])
+}
+export function burikoPayload(data) {
+  const decoded = bseDecode(data)
+  return sniffEntry(decoded) === 'dsc' ? dscDecode(decoded) : decoded
+}
+
 // ---------- 条目内容的类型（看开头几个字节）----------
 //   dsc：DSC FORMAT 1.00（压缩；剧本 / 动画脚本 / 表）  cbg：CompressedBG（图）  bw：头 0x40 + 'bw  '（Ogg 音频）  ''：不认识
 export function sniffEntry(head) {
@@ -463,7 +493,7 @@ function instrsOf(info, buf) {
 }
 const cloneState = (st) => ({ recent: st.recent.slice(), ip: st.ip, stack: st.stack.slice(), calls: st.calls.slice(), mem: new Map(st.mem), lwork: new Map(st.lwork), flags: new Map(st.flags), picks: new Map(st.picks), labelStrings: st.labelStrings.slice(), steps: st.steps, done: st.done })
 
-export function runBurikoScript(buf, { maxSteps = 2_000_000, maxEvents = 100_000 } = {}) {
+export function runBurikoScript(buf, { maxSteps = 2_000_000, maxEvents = 100_000, labelMode = false, labels = [], replay = false } = {}) {
   const info = readBurikoStatements(buf)   // 只为了 token 流终点和字符串表
   const { instrs, indexOf } = instrsOf(info, buf)
   const total = { steps: 0, choices: 0, truncated: false, merged: 0, unmerged: 0 }
@@ -553,9 +583,10 @@ export function runBurikoScript(buf, { maxSteps = 2_000_000, maxEvents = 100_000
         stk.length = 0
         // set_label(名字…, 0)：把「要去的脚本 / 标签」记下来；后面的 jump_scenario / call_scenario 自己不带参数，目标就是最近一次 set_label 的字符串（文件名[, 标签名]）
         // test_label(名字)：当前设的标签里有这个名字 = 1（文件开头的标签分发用，正常从头播时一个都不中）
-        if (name === 'test_label') stk.push(typeof args[0] === 'string' && st.labelStrings.includes(args[0]) ? 1 : 0)
+        if (name === 'test_label') stk.push(labelMode && args[0] === 0 ? (st.labelStrings.length ? 0 : 1) : (typeof args[0] === 'string' && st.labelStrings.includes(args[0]) ? 1 : 0))
         else if (name === 'set_label') st.labelStrings = args.filter((v) => typeof v === 'string')
         else events.push({ idx, k: 'sys', at: ins.at, name, args: (name === 'jump_scenario' || name === 'call_scenario') && !args.some((v) => typeof v === 'string') ? st.labelStrings.slice() : args })
+        if (labelMode && replay && name === 'quit_if_idle') { total.replayEnded = true; st.done = true; return { events, st, reason: 'replay-end' } }
         if (name === 'jump_scenario' || name === 'quit' || name === 'jump_alias') { st.done = true; return { events, st, reason: name } }
       }
       st.ip = next
@@ -575,7 +606,7 @@ export function runBurikoScript(buf, { maxSteps = 2_000_000, maxEvents = 100_000
     return null
   }
   const top = []
-  let st = { recent: [], ip: 0, stack: [], calls: [], mem: new Map(), lwork: new Map(), flags: new Map(), picks: new Map(), labelStrings: [], steps: 0, done: false }
+  let st = { recent: [], ip: 0, stack: [], calls: [], mem: new Map(), lwork: new Map(), flags: new Map(), picks: new Map(), labelStrings: labelMode ? labels.slice() : [], steps: 0, done: false }
   for (let guard = 0; guard < 200; guard++) {
     const r = run(st)
     for (const e of r.events) top.push(e)   // 事件可能有几十万个：不能用 push(...) 展开（会爆调用栈）

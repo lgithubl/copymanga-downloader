@@ -147,3 +147,23 @@ test('existing clearBustsOnScene=false opt-out retains its scene layers', async 
     ],
   )
 })
+
+test('native partial face updates retain the body, other expression layers and placement', () => {
+  const native = { format: 'bgi-native-context/1', media: Object.fromEntries(['misA01M','misH01Ma','misH02Ma','misH00Mb'].map(n=>[n.toLowerCase(),'arc/res/'+n+'.png'])) }
+  const ctxNative=prepare({options:{nativeDir:'arc'},texts:{'arc/native.json':JSON.stringify(native)},files:Object.values(native.media)})
+  const pose=(name,x,y)=>[0,name,0,2,x,y,0,0,0,0,0,-1,-1,0,0,0,10,0,0,1]
+  const result=parse(JSON.stringify({format:'bgi-bs/1',nativeRendered:true,events:[['c','_DrawBS',0,pose('misA01M+misH01Ma+misH00Mb',450,100)],['k',0x140,1,['before']],['c','_DrawBS',2,pose('+misH02Ma',0,0)],['k',0x140,3,['after']]]}),ctxNative)
+  const parts=result.steps.map(s=>s.commands.find(c=>c.op==='stand')?.parts[0]).filter(Boolean)
+  assert.equal(parts.length,2)
+  assert.match(parts[0].src,/misa01m\+mish01ma\+mish00mb\.png$/)
+  assert.match(parts[1].src,/misa01m\+mish02ma\+mish00mb\.png$/)
+  assert.equal(parts[1].shiftX,450);assert.equal(parts[1].shiftY,100)
+  assert.deepEqual(result.stats.unresolved,{})
+})
+
+test('native same-batch bust setup survives the following background setup', () => {
+ const result=parse(JSON.stringify({format:'bgi-bs/1',nativeRendered:true,events:[['c','_DrawBS',0,[0,'body',0,2,400,100]],['c','_DrawScene',1,['room']],['k',0x140,2,['message']]]}),ctx)
+ const stand=result.steps[0].commands.find(c=>c.op==='stand')
+ assert.ok(stand?.parts.some(p=>p.src.endsWith('body.png')))
+ assert.equal(stand.parts[0].shiftX,400)
+})
