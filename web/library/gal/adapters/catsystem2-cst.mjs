@@ -6,7 +6,7 @@ import {
 } from './catsystem-cstx.mjs'
 import { createOptionsReader } from './options-merge.mjs'
 import { catSceneRecords } from '../catsystem2-assets.mjs'
-import { executeCatScene } from '../catsystem2-script.mjs'
+import { renderCatSceneChoices } from '../catsystem2-choices.mjs'
 export const ADAPTER_ID = 'catsystem2::cst',
   DEFAULT_OPTIONS = {
     dir: 'arc',
@@ -59,14 +59,13 @@ export function prepare(args) {
 export function parse(text, ctx, meta = {}) {
   const entry = JSON.parse(text)
   if (entry.format !== 'catsystem2-scene/1') throw Error('Native CatSystem2 scene signature')
-  const rows = executeCatScene(entry, ctx, { maxMessages: ctx.options.previewMessages || 0 }),
-    result = renderCat(
+  return renderCatSceneChoices(entry, ctx, (rows) =>
+    renderCat(
       JSON.stringify({ format: 'catsystem-scene/1', id: entry.id, source: entry.source + '.cst', rows }),
       ctx,
       meta,
-    )
-  result.stats.native = { source: entry.source, records: rows.length, patches: ctx.patches || [] }
-  return result
+    ),
+  )
 }
 export function catalog(ctx) {
   const leaf = (s) => ({

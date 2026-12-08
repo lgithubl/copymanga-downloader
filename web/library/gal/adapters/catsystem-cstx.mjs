@@ -292,6 +292,11 @@ export function parse(text, ctx, meta = {}) {
   let block = []
   while (pc < rows.length && !ended && executed++ < ctx.options.maxCommands) {
     at = rows[pc++]
+    if (ctx.native && at.choiceBoundary) {
+      flush()
+      if (commands.length) { steps.push({ index: steps.length, commands }); commands = [] }
+      continue
+    }
     // Native CatScene records are explicitly typed; never infer speaker/body from punctuation.
     if (ctx.native && at.type !== undefined && at.type !== 48) {
       if (at.type === 2) flush()

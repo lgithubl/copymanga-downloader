@@ -1,6 +1,6 @@
 import { utageExpression } from './utage-expression.mjs'
 // Native CatScene call/next and register semantics, bounded and without eval.
-export function executeCatScene(entry, ctx, { maxMessages = 0 } = {}) {
+export function executeCatScene(entry, ctx, { maxMessages = 0, choices = {}, onChoice, onExecuted } = {}) {
   const regs = {
       512: entry.replay ? -2 : 0,
       498: entry.replay ? 1 : 0,
@@ -14,7 +14,8 @@ export function executeCatScene(entry, ctx, { maxMessages = 0 } = {}) {
     visits = new Map(),
     banks = new Map(),
     bankPlanes = new Map(),
-    planePriorities = new Map()
+    planePriorities = new Map(),
+    choiceVisits = new Map()
   let name = entry.source.toLowerCase().replace(/\.cst$/, ''),
     rows = ctx.program(name),
     pc = 0,
@@ -133,6 +134,35 @@ export function executeCatScene(entry, ctx, { maxMessages = 0 } = {}) {
     s = expand(s)
     const args = s.split(/\s+/),
       op = args.shift().toLowerCase()
+    if (op === 'fselect') {
+      const options = []
+      while (pc < rows.length && rows[pc].type === 48) {
+        const m = /^\s*(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(rows[pc].text)
+        if (!m) break
+        options.push({ value: Number(m[1]), target: expand(m[2]), text: expand(m[3]) })
+        pc++
+        if (options.length > 32) break
+      }
+      if (args.length || !options.length || options.length > 32 || options.some(o => !Number.isSafeInteger(o.value)) || new Set(options.map(o => o.value)).size !== options.length) {
+        diagnostic(source, 'fselect-invalid', s)
+        break
+      }
+      const site = name + ':' + row.offset, visit = (choiceVisits.get(site) || 0) + 1
+      choiceVisits.set(site, visit)
+      const choice = { key: site + ':' + visit, source: name + '.cst', offset: row.offset, options }
+      // The selected and unselected runs flush at exactly the same boundary,
+      // including pending image/audio commands without a new paragraph.
+      output.push({ ...source, text: '', choiceBoundary: true })
+      if (!Object.hasOwn(choices, choice.key)) {
+        if (onChoice) onChoice(choice)
+        else diagnostic(source, 'choice-selection-needed', choice.key)
+        break
+      }
+      const selected = options.find(o => o.value === choices[choice.key])
+      if (!selected) { diagnostic(source, 'fselect-value', String(choices[choice.key])); break }
+      if (!jump(selected.target, source)) break
+      continue
+    }
     if (op === 'str' || op === 'strvar') {
       strings[args.shift()] = args.join(' ')
       continue
@@ -233,5 +263,6 @@ export function executeCatScene(entry, ctx, { maxMessages = 0 } = {}) {
       'execution-limit',
       String(ctx.options.maxCommands),
     )
+  onExecuted?.(Math.min(executed, ctx.options.maxCommands))
   return output
 }
