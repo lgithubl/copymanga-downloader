@@ -65,7 +65,8 @@ import { rpgMakerJsonAdapter } from './rpgmaker-json.mjs'
 const adapters = new Map()
 export function registerGalAdapter(adapter) {
   if (!adapter?.id || typeof adapter.parse !== 'function') throw new Error('gal adapter needs id and parse()')
-  adapters.set(adapter.id, adapter)
+  // Catalog matching is a browse capability, not an engine-specific parser feature.
+  adapters.set(adapter.id, typeof adapter.catalog === 'function' ? { ...adapter, catalogViews: true } : adapter)
 }
 registerGalAdapter(sas5Sec5Adapter)
 registerGalAdapter(nekopackTextAdapter)

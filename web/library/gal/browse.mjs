@@ -181,6 +181,11 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
   // 虚拟目录（config.views）：<parent>/<as> 这个路径磁盘上没有，列它时把来源目录（dirs，没写 = parent 自己）里 stem 匹配 match 的脚本收进来
   // parent 可以是通配（* ?）：每个匹配的目录下各有一个这样的视图——规则（viewRules）按 parent 匹配，实例（把 parent / rel 换成真实目录）才交给后面的代码用
   const baseViewRules = config.views.map((rule) => ({ ...rule, on: rule.on || 'name', test: rule.parent ? parentRegExp(rule.parent) : /^$/, re: rule.match ? new RegExp(rule.match) : null }))
+  // A shared, initially disabled rule also covers filesystem lists and adapters
+  // whose catalog is absent for the current game. No filename guesses or scans.
+  if (!baseViewRules.some(rule => rule.test.test(''))) {
+    baseViewRules.push({ parent: '', as: 'ss', label: '特殊场景（匹配）', dirs: ['**'], on: 'name', match: '', re: null, test: /^$/, optional: true, exclusive: false, badges: {} })
+  }
   // 本地覆盖（浏览器里「更多」的规则框，存在浏览器本地、随请求带来，不写服务端配置）：{ <视图名>: { match, on: 'name' | 'path' | 'marker' } }。
   // 请求级上下文（AsyncLocalStorage）：provider 里很多函数都用到视图规则，不用一路改签名；每个请求各用各的。
   const viewStore = new AsyncLocalStorage()
@@ -195,12 +200,13 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
     const parent = at < 0 ? '' : rel.slice(0, at)
     const name = at < 0 ? rel : rel.slice(at + 1)
     const rule = viewRulesNow().find((r) => r.as === name && r.test.test(parent))
-    return rule ? viewOf(rule, parent) : null
+    return rule && (!rule.optional || rule.re) ? viewOf(rule, parent) : null
   }
   const viewsUnder = (dirRel) => viewRulesNow().filter((rule) => rule.test.test(dirRel)).map((rule) => viewOf(rule, dirRel))
   // 脚本（{ stem, rel }）归不归这个视图：on name = 脚本名、path = 相对路径（含目录）；marker 要读脚本摘要，走 viewTakesAsync（同步这里不认 = 不收）
   const viewTakes = (rule, script) => (rule.on === 'marker' ? false : !rule.re || rule.re.test(rule.on === 'path' ? script.rel : script.stem))
   async function viewTakesAsync(set, rule, script) {
+    if (rule.optional && !rule.re) return false
     if (rule.on !== 'marker') return viewTakes(rule, script)
     const info = await scriptInfo(set, script.rel).catch(() => null)
     return Boolean(info?.viewMarkers?.length) && (!rule.re || info.viewMarkers.some((m) => rule.re.test(m.label)))
@@ -375,7 +381,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
     return merged
   }
   const viewLabels = Object.fromEntries(config.views.filter((rule) => rule.label).map((rule) => [rule.as, rule.label]))
-  const labelOf = async (name) => config.labels[name] || viewLabels[name] || String((await readNames())[name] || '') || name
+  const labelOf = async (name) => config.labels[name] || viewLabels[name] || viewRulesNow().find(rule => rule.optional && rule.re && rule.as === name)?.label || String((await readNames())[name] || '') || name
 
   // 脚本索引：{ 脚本名 → { thumb, badge } }（config.scriptIndex；读一次目录，本次请求内缓存）
   const indexRules = config.scriptIndex.map((rule) => ({ ...rule, re: new RegExp(rule.pattern) }))
@@ -404,6 +410,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
   // 适配器的 catalog：适配器从数据文件（名称表、缩略图目录…）里读出一棵「目录树」{ id, title, subtitle?, thumb?, badge?, children? | script? }，
   // 有它时首页和列表都由它给；脚本卡片点进去还是 s:<路径>（进度按路径记，和从哪个列表进来无关）。每次请求现取（上下文按文件变化失效），数据文件更新了列表跟着变。
   const catalogAdapter = (adapters || []).map((id) => { try { return galAdapter(id) } catch { return null } }).find((a) => typeof a?.catalog === 'function')
+  const catalogViewsEnabled = Boolean(catalogAdapter?.catalogViews || config.nodes)
   let catalogCache
   let graphProblems = []
   // 节点图要用的几个能力：目录通配展开 / 列目录里的脚本（含「扩展名对但没人认」的文件）/ 名称 / 缩略图
@@ -492,10 +499,10 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
         }
       }
       walk(tree, '')
-      // Opt-in catalogs use the same configurable virtual views as physical
+      // All catalogs use the same configurable virtual views as physical
       // script directories. Index canonical parents first: a view is another
       // entry point, never another progress ID or a replacement parent.
-      if (catalogAdapter?.catalogViews && !config.nodes) for (const rule of viewsUnder('')) {
+      if (catalogViewsEnabled) for (const rule of viewsUnder('')) {
         const id = 'catalog-view-' + rule.as
         if (byId.has(id)) continue
         const child = { id, title: rule.label || rule.as, children: [], catalogView: rule.as }
@@ -602,24 +609,36 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
   }
 
   async function catalogViewChildren(catalog, rule) {
+    if (!rule || rule.optional && !rule.re) return []
+    const hasNestedScripts = [...catalog.scriptEntry.keys()].some(script => script.split('::')[0].includes('/'))
     const candidates = [...catalog.scriptEntry.values()].filter(child => {
-      if (!rule) return false
       const script = child.script.split('::')[0], dir = path.posix.dirname(script), parent = dir === '.' ? '' : dir
-      return !rule.dirs.length ? !parent : rule.dirs.some(d => d === '**' || d === '*' && parent && !parent.includes('/') || d === parent)
+      return !rule.dirs.length ? !parent : rule.dirs.some(d => d === '**' || d === '*' && (parent && !parent.includes('/') || !hasNestedScripts && !parent) || d === parent)
     })
-    const rows = await mapLimit(candidates, 6, async child => ({ child, ok: await viewTakesAsync(defaultSet, rule, { rel: child.script, stem: child.viewName || stemOf(child.script.split('::')[0]) }) }))
+    const rows = await mapLimit(candidates, 6, async child => {
+      const [file, ...scene] = child.script.split('::')
+      const script = { rel: child.script, stem: child.viewName || stemOf(file) }
+      // Keep existing file-name rules working; scene suffixes can also be
+      // selected without collapsing distinct entries from the same file.
+      return { child, ok: await viewTakesAsync(defaultSet, rule, script) || rule.on === 'name' && scene.length > 0 && viewTakes(rule, { ...script, stem: script.stem + '::' + scene.join('::') }) }
+    })
     return rows.filter(row => row.ok).map(row => row.child)
   }
   async function catalogNode(catalog, id, page, view) {
     const holder = id ? catalog.byId.get(id) : catalog.tree
     if (!holder?.children) throw fail('目录不存在', 404)
     const currentRule = holder.catalogView ? viewsUnder('').find(rule => rule.as === holder.catalogView) : null
-    const children = holder.catalogView ? await catalogViewChildren(catalog, currentRule) : holder.children
-    const exposedRules = catalogAdapter?.catalogViews && !config.nodes && (!id || holder.catalogView)
+    const children = holder.catalogView ? await catalogViewChildren(catalog, currentRule) : holder.children.filter(child => {
+      const rule = child.catalogView && viewsUnder('').find(rule => rule.as === child.catalogView)
+      return !rule?.optional || Boolean(rule.re)
+    })
+    const exposedRules = catalogViewsEnabled
       ? viewsUnder('').filter(rule => !holder.catalogView || rule.as === holder.catalogView) : []
     const viewRulesList = await Promise.all(exposedRules.map(async rule => ({
       as: rule.as, label: rule.label || rule.as, match: rule.re?.source || '', on: rule.on, local: Boolean(rule.local),
       defaultMatch: baseViewRules.find(r => r.as === rule.as)?.re?.source || '',
+      node: virtualNodeId('catalog-view-' + rule.as, 1),
+      ...(rule.optional ? { optional: true, enabled: Boolean(rule.re) } : {}),
       count: currentRule?.as === rule.as ? children.length : (await catalogViewChildren(catalog, rule)).length,
     })))
     const paged = await pageOfView(children, view, page, (child) => ({ title: child.title, extra: `${child.subtitle || ''} ${child.script ? stemOf(child.script) : child.id}` }))
@@ -716,7 +735,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
   // 视图的来源目录：dirs 里写的名字；'*' = parent 下的所有子目录（真实目录，不含虚拟的）——这样首页的「特殊场景」可以把每个 arc 目录里的都收进来；'**' = 所有层的子目录（最多 300 个）。没写 dirs = parent 自己
   async function expandViewDirs(set, view) {
     if (!view.dirs.length) return ['']
-    const out = []
+    const out = view.optional ? [''] : []
     const walk = async (rel, prefix, deep) => {
       const got = await readEntries(set, rel).catch(() => null)
       for (const sub of got?.dirs || []) {
@@ -768,8 +787,9 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
       if (seen.has(rule.as)) continue
       seen.add(rule.as)
       const base = baseViewRules.find((r) => r.as === rule.as)
-      const inside = await listDir(set, rule.rel).catch(() => null)
-      out.push({ as: rule.as, label: rule.label || rule.as, match: rule.re ? rule.re.source : '', on: rule.on, local: Boolean(rule.local), defaultMatch: base?.re ? base.re.source : '', count: inside?.allScripts.length ?? 0 })
+      const inside = rule.optional && !rule.re ? null : await listDir(set, rule.rel).catch(() => null)
+      out.push({ as: rule.as, label: rule.label || rule.as, match: rule.re ? rule.re.source : '', on: rule.on, local: Boolean(rule.local), defaultMatch: base?.re ? base.re.source : '', count: inside?.allScripts.length ?? 0,
+        ...(rule.optional ? { optional: true, enabled: Boolean(rule.re), node: dirNodeId(set, rule.rel, 1), offNode: dirNodeId(set, '', 1) } : {}) })
     }
     return out
   }
@@ -797,6 +817,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
     let scripts = own.scripts
     // 这个目录下挂着的虚拟目录：独占的收走脚本；有内容的才列出来
     for (const sub of viewsUnder(rel)) {
+      if (sub.optional && !sub.re) continue
       if (sub.exclusive && !sub.dirs.length && sub.on !== 'marker') scripts = await filterViewScripts(set, sub, scripts, false)
       const inside = await listDir(set, sub.rel).catch(() => null)
       if (inside?.allScripts.length) dirs = dirs.concat({ type: 'dir', name: sub.as, rel: sub.rel, origin: '', virtual: true })

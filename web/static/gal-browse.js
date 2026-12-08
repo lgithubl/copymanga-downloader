@@ -279,21 +279,21 @@ export function createGalBrowser({ container, reader, progress = {}, onOpen = ()
       const input = el('input', 'gal-view-rule-input')
       input.type = 'text'
       input.value = rule.match
-      input.placeholder = '正则，不分大小写；空 = 全部'
+      input.placeholder = rule.optional ? '填写正则启用；留空关闭' : '正则，不分大小写；空 = 全部'
       input.spellcheck = false
       const on = el('select', 'gal-view-rule-on')
       for (const [id, label] of [['name', '脚本名'], ['path', '路径'], ['marker', '命中跳转点']]) { const option = el('option', '', label); option.value = id; option.selected = id === rule.on; on.append(option) }
       const apply = el('button', 'gal-pager-btn', '应用')
       apply.type = 'button'
-      apply.addEventListener('click', () => { const rules = { ...(loadView().viewRules || {}), [rule.as]: { match: input.value.trim(), on: on.value } }; saveRules(rules); keepMenuOpen = node.viewBase; onOpen(node.id, 'self') })
+      apply.addEventListener('click', () => { const rules = { ...(loadView().viewRules || {}), [rule.as]: { match: input.value.trim(), on: on.value } }; saveRules(rules); keepMenuOpen = node.viewBase; onOpen(rule.optional && !input.value.trim() ? rule.offNode ?? '' : rule.node || node.id, 'self') })
       box.append(input, on, apply)
       if (rule.local) {
         const reset = el('button', 'gal-pager-btn', `恢复默认${rule.defaultMatch ? `（${rule.defaultMatch}）` : ''}`)
         reset.type = 'button'
-        reset.addEventListener('click', () => { const rules = { ...(loadView().viewRules || {}) }; delete rules[rule.as]; saveRules(rules); keepMenuOpen = node.viewBase; onOpen(node.id, 'self') })
+        reset.addEventListener('click', () => { const rules = { ...(loadView().viewRules || {}) }; delete rules[rule.as]; saveRules(rules); keepMenuOpen = node.viewBase; onOpen(rule.optional ? rule.offNode ?? '' : node.id, 'self') })
         box.append(reset)
       }
-      box.append(el('div', 'gal-browse-range', `${rule.local ? '本地规则 · ' : '默认规则 · '}命中 ${rule.count} 个脚本（只在这个浏览器里生效）`))
+      box.append(el('div', 'gal-browse-range', rule.optional && !rule.enabled ? '未启用：填写匹配规则后开启（仅此游戏、此浏览器）' : `${rule.local ? '本地规则 · ' : '默认规则 · '}命中 ${rule.count} 个脚本（只在这个浏览器里生效）`))
       moreMenu.append(box)
     }
   }
