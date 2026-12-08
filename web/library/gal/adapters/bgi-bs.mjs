@@ -78,6 +78,9 @@ export function prepare({ options, files, texts, toResourcePath, resourceResolve
   }
   const native = opt.nativeDir ? JSON.parse(texts?.[opt.nativeDir+'/native.json'] || 'null') : null
   if(opt.nativeDir && native?.format !== 'bgi-native-context/1')throw Error('Native BGI context missing; run gal-layout')
+  // Catalog images use the same resource-root mapping as scene image commands.
+  // Keep script paths and native media indexes relative to the game root.
+  if (native) native.scenes = native.scenes.map(s => s.thumbnail ? { ...s, thumbnail: toRes(s.thumbnail) } : s)
   const imageRecipe = name => {
     if(!native || !/^[a-z0-9_.+@-]{1,180}$/i.test(name) || !name.includes('+'))return ''
     const parts=name.split('+');if(parts.length<2||parts.length>64||parts.some(n=>!n||!native.media[n.toLowerCase()]))return ''

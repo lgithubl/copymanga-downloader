@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createGalHandler } from '../../web/library/types/gal.mjs'
 import { generateTags } from '../tag-scripts/gal-layout/main.js'
 import { normalizeGalConfigWithWarnings } from '../../web/library/gal/config.mjs'
-import { prepare, parse } from '../../web/library/gal/adapters/bgi-bs.mjs'
+import { prepare, parse, catalog } from '../../web/library/gal/adapters/bgi-bs.mjs'
 import { virtualEntry } from '../../web/library/gal/containers.mjs'
 import { executeBgiNative } from '../../web/library/gal/bgi-native-script.mjs'
 const work = await mkdtemp(path.resolve('.cache/sprite-native-test-')),
@@ -44,6 +44,7 @@ for (const gid of (process.env.GAL_SPRITE_GAMES || 'g01,g02,g03,g04,g05').split(
     options: config.adapterOptions['bgi::bs'],
     files: [...new Set(Object.values(ctx.media))],
     texts: { 'arc/native.json': JSON.stringify(ctx) },
+    toResourcePath: p => p.replace(/^arc\/res\//, ''),
   })
   for (const s of ctx.scenes.filter((s) => s.special)) {
     const run = executeBgiNative(s, ctx),
@@ -60,6 +61,12 @@ for (const gid of (process.env.GAL_SPRITE_GAMES || 'g01,g02,g03,g04,g05').split(
     ctx.scenes.filter((s) => s.special).every((s) => s.thumbnail),
     'all replay cards have native CG thumbnails',
   )
+  const checkThumbs = node => {
+    if (node.thumb) assert.ok(!node.thumb.startsWith('arc/res/'), node.id + ': thumbnail uses resource-relative paths')
+    for (const child of node.children || []) checkThumbs(child)
+  }
+  checkThumbs(catalog(parserCtx))
+  assert.ok(!cards.node.items[0].thumb.startsWith('arc/res/'), 'actual reader card uses the resource namespace')
   const performances = ctx.scenes.filter((s) => s.performance)
   assert.equal(
     performances.length,

@@ -92,3 +92,21 @@ BSE 算法参考 [GARbro ArcBGI.cs](https://github.com/morkt/GARbro/blob/master/
 后续采集：4.69 批次 `gal-collect-20261208-044729-dcf29b2d`，4.70 批次 `gal-collect-20261208-045504-39df681e`。全部源只读，资源未以完整大包采集；媒体头和明确引用的少量载荷在本地重建稀疏样本。少数超预算的非检查点 BGM 明确列在 manifest 的 omitted，未当作已取得。
 
 最终全量引用检查另覆盖全部 43 个回想：图片、对白语音及其它声音引用 0 缺失。`+表情` 更新按当前身体/部件图层继承，并保持当前位置；未预列出的合法组合通过同一虚拟资源接口按需合成。同一底图的不同差分使用含完整配方路径的独立缓存键，已加入资源键冲突回归，避免表情切换复用旧图。
+
+## 2026-12-09：列表缩略图路径修复
+
+用户报告 sprite 列表没有缩略图。实际复现：`catalog` 给出的角色卡片和特殊场景卡片带 `arc/res/...png`，直接请求资源接口返回「资源不存在」。场景内图片已经经过 `toResourcePath` 映射，而 catalog 的 `thumbnail` 没做相同转换，导致资源根重复拼接。此前测试仅检查 context 中有 thumbnail 字段，没有请求卡片实际使用的图片地址，是验证遗漏。
+
+在 BGI native context prepare 时映射缩略图路径；保留脚本路径和原始 media 索引路径。普通 BGI 没有 native context，不受影响。无需改 layout 或导入配置，只更新镜像。浏览缓存版本由服务端代码内容计算，更新镜像后自动重建；如仍看到旧列表，可点「缓存」手动刷新，无需清理素材。
+
+补采 collector 4.78 / `64ba758`，批次 `gal-collect-20261208-080736-73834f07`，只读索引和精确命中的原图部件，不收整套档案、声音或程序。五作采集均无遗漏；逐段 SHA256 校验后还原稀疏 fixture。
+
+实际验证：
+
+- 路径回归先失败、修复后通过：特殊场景根、角色分组、场景、剧情、演出回放的缩略图都走资源根映射；空映射和普通 BGI 保持行为。
+- 五作完整导入 / layout / catalog / replay 回归通过，43 个特殊场景保持图片和声音索引可解析。
+- 43 张特殊场景缩略图（15 / 5 / 13 / 5 / 5）全部经过实际资源接口 `width=320`，检查图像解码、尺寸和非纯色像素，包含原图及 virtualbitmap 合成图；角色分组图片也使用这些已成功请求的地址。
+- 实际 `createGalBrowser` 组件读取真实 reader payload，五作角色列表、各作首个角色的场景列表共 10 页，31 个图片元素全部加载，零资源失败、零页面异常；截图在本地 `.cache/sprite-20261208/thumbnails-gXX-{groups,cards}.png`。
+- 普通 BGI 回归 58/58；导入下拉 70 个模板覆盖 61 个注册适配器，通过。
+
+回归入口：`gal-bgi-catalog-thumbs-selftest.mjs`（无需真实素材）、`gal-bgi-native-selftest.mjs`、`gal-bgi-native-thumbs-selftest.mjs`、`fe-gal-bgi-thumbs-selftest.mjs`。后三项需要本地采集 fixture，原始素材不提交。资源和浏览器报告分别在 `.cache/sprite-20261208/thumbnail-check.json`、`thumbnail-browser-check.json`。
