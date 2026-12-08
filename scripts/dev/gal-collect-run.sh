@@ -117,10 +117,10 @@ set -uo pipefail
 # 4.59 仅探测 minori：完整子游戏目录及每作4MiB有界引擎证据，源只读，不执行程序、不收完整媒体包或存档。
 # 4.55 仅探测 pcm：完整子游戏目录清单与每作最多4MiB引擎证据；源只读，不执行程序、不收完整媒体包或存档。
 # 4.56 pcm 原生CatSystem2：根目录KIF索引、小型剧本/配置包及PE头/资源段；每作20MiB，总量128MiB，不执行游戏、不收大媒体包。
-VERSION="4.65"
+VERSION="4.66"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:minori-media$'
+ROUND_RULES='^publisher:pcm-context$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -4211,6 +4211,41 @@ def erondo_detail_files(items):
     payload.append(('__erondo/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
+def pcm_context_files(items,label):
+    """Read-only targeted configuration/cache summary; never full media or all library metadata."""
+    import unicodedata
+    from pathlib import Path
+    if not items:raise RuntimeError('PCM context game empty')
+    first=items[0];game=first.path
+    for _ in first.rel.split('/'):game=os.path.dirname(game)
+    game=os.path.realpath(game);report={'sourceReadOnly':True,'game':game,'metadata':[],'contexts':[],'sources':[]};wanted={'arc'}
+    gal=next((p for p in Path(game).parents if p.name=='gal'and p.parent.name=='library'),None)
+    if gal:
+        rel=os.path.relpath(game,str(gal)).replace(os.sep,'/')
+        for source in(dict.fromkeys(['/data/library/gal/'+rel,game])):
+            ident=hashlib.sha1(('gal:'+unicodedata.normalize('NFC',source)).encode()).hexdigest();mf=gal.parent.parent/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json')
+            if not mf.is_file():continue
+            if mf.stat().st_size>2*MB:raise RuntimeError('PCM metadata limit')
+            raw=json.loads(mf.read_text());cfg=raw.get('config',{});fields=['game','containers','adapterOptions','scriptRoots','resourceRoots','scriptExtensions','limits','indexSkip','encoding']
+            report['metadata'].append({'itemId':ident,'adapters':raw.get('adapters'),'source':raw.get('source'),'config':{k:cfg[k]for k in fields if k in cfg},'tags':[t for t in raw.get('tags',[])if isinstance(t,str)and t.startswith('Gal')]})
+            for d in[cfg.get('containers',{}).get('dir'),cfg.get('adapterOptions',{}).get('catsystem2::cst',{}).get('dir')]:
+                if isinstance(d,str)and d and not os.path.isabs(d)and'..'not in d.replace('\\','/').split('/'):wanted.add(d)
+    for d in sorted(wanted):
+        for leaf in['native.json','.classic-stamp.json']:
+            f=Path(game)/d/leaf;r={'path':d+'/'+leaf,'exists':f.is_file()};report['contexts'].append(r)
+            if not r['exists']:continue
+            st=f.stat();r.update(bytes=st.st_size,mtime=st.st_mtime,mode=oct(st.st_mode&0o777),uid=st.st_uid,gid=st.st_gid)
+            if st.st_size>64*MB:r['readSkipped']='exceeds64MiB';continue
+            try:
+                b=f.read_bytes();r['sha256']=hashlib.sha256(b).hexdigest();j=json.loads(b)
+                if leaf!='native.json':r['value']=j;continue
+                r.update(format=j.get('format'),family=j.get('family'),keys=list(j),stage=j.get('stage'),keySource=j.get('keySource'),patches=j.get('patches'))
+                r['counts']={k:len(j[k])for k in['programs','profiles','scenes','media']if isinstance(j.get(k),(list,dict))}
+            except Exception as e:r['error']=str(e)
+    for e in items:
+        if '/'not in e.rel and re.search(r'\.(int|exe)$',e.rel,re.I):report['sources'].append({'name':e.rel,'bytes':e.size,'mtime':e.mtime})
+    yield '__catsystem2-context.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())
+
 def pcm_media_files(items,label):
     import base64,zlib
     plans=json.loads(zlib.decompress(base64.b64decode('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')))
@@ -4342,7 +4377,7 @@ def minori_detail_files(items):
 def collect_publisher_probe():
     import unicodedata
     minori=RULES_RE.pattern in('^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$')
-    pcm=RULES_RE.pattern in('^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$')
+    pcm=RULES_RE.pattern in('^publisher:pcm-context$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$')
     kumanomi=RULES_RE.pattern=='^publisher:kumanomi-detail$'
     erondo=RULES_RE.pattern in('^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')
     heliodor=RULES_RE.pattern in('^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')
@@ -4405,7 +4440,7 @@ def collect_publisher_probe():
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
-        payload=minori_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:minori-media$'else minori_detail_files(items)if RULES_RE.pattern=='^publisher:minori-detail$'else pcm_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:pcm-media$'else pcm_detail_files(items)if RULES_RE.pattern=='^publisher:pcm-detail$'else erondo_engine_files(items)if RULES_RE.pattern=='^publisher:erondo-engine$'else erondo_detail_files(items)if RULES_RE.pattern in('^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:kumanomi-detail$','^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        payload=pcm_context_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:pcm-context$'else minori_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:minori-media$'else minori_detail_files(items)if RULES_RE.pattern=='^publisher:minori-detail$'else pcm_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:pcm-media$'else pcm_detail_files(items)if RULES_RE.pattern=='^publisher:pcm-detail$'else erondo_engine_files(items)if RULES_RE.pattern=='^publisher:erondo-engine$'else erondo_detail_files(items)if RULES_RE.pattern in('^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:kumanomi-detail$','^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
         if RULES_RE.pattern=='^new-games:faultsa-d240$':payload.extend(faultsa_runtime_audit(game))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
@@ -4424,7 +4459,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^publisher:pcm-context$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
