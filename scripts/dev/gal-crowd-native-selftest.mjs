@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { crowdDecrypt, crowdOpcodes, crowdPackIndex, decodeSce, eogOgg, gaxPng, crowdRecollections } from '../../web/library/gal/crowd-assets.mjs'
+import { crowdDecrypt, crowdOpcodes, crowdPackIndex, decodeSce, eogOgg, gaxPng, crowdRecollections, crowdInferTable, crowdStringCoverage } from '../../web/library/gal/crowd-assets.mjs'
 import { galAdapter } from '../../web/library/gal/adapters/index.mjs'
 import { encodePng } from '../../web/library/gal/bgi.mjs'
 
@@ -36,7 +36,8 @@ function crowdEncrypt(plain, key = Buffer.from('0123456789abcdef')) {
   return Buffer.concat([Buffer.from([0, 0, 0, 1]), key, out])
 }
 // Opcodes as in the 2017-era build (kabef.exe); the synthetic exe exposes them through the compiler pattern.
-const OPS = { Label: 0x0a, Goto: 0x0b, Gosub: 0x0c, Return: 0x0d, FlagSet: 0x1e, CgFull: 0x4b, CgMidAuto: 0x52, CgMidClear: 0x57, CgEmoteAnimSet: 0x81, MusicPlay: 0x86, MemoryGet: 0xac, StackCommand: 0xb8, StackCommandSingle: 0xb9, SelectPrint: 0xd0, SelectDefault: 0xd1, TextSet: 0xe2, VideoStart: 0x02, VideoEnd: 0x03 }
+const BASE_OPS = { Label: 0x0a, Goto: 0x0b, Gosub: 0x0c, Return: 0x0d, FlagSet: 0x1e, CgFull: 0x4b, CgMidAuto: 0x52, CgMidClear: 0x57, CgEmoteAnimSet: 0x81, MusicPlay: 0x86, MemoryGet: 0xac, StackCommand: 0xb8, StackCommandSingle: 0xb9, SelectPrint: 0xd0, SelectDefault: 0xd1, TextSet: 0xe2, VideoStart: 0x02, VideoEnd: 0x03 }
+const OPS = BASE_OPS
 function syntheticExe(table) {
   const base = 0x400000, kw = Object.keys(table)
   const rdata = [], at = {}
@@ -78,7 +79,7 @@ const SJIS = (() => {
   return (s) => Buffer.from([...s].flatMap((ch) => (ch.charCodeAt(0) < 0x80 ? [ch.charCodeAt(0)] : map.get(ch) || (() => { throw Error('no SJIS for ' + ch) })())))
 })()
 // minimal assembler for the synthetic scenario
-function assemble(build) {
+function assemble(build, OPS = BASE_OPS) {
   const strings = [], sid = (s) => { let i = strings.indexOf(s); if (i < 0) { strings.push(s); i = strings.length - 1 } return i }
   const parts = [], labels = {}, fix = []
   let size = 8
@@ -160,6 +161,17 @@ check('sce: header offsets, label table, indexed string pool, every jump lands o
   assert.ok(program.ops.some((o) => o[1] === 'Stack' && o[2][1].length === 2))
   assert.ok(program.ops.some((o) => o[1] === 'Effect' && o[2][0] === 1 && o[2][1] === 600))
   assert.ok(program.ops.some((o) => o[1] === 'Text' && o[3] === 'voice'))
+})
+check('protected exe: opcode table inferred from a known build (renumbered run ≥0xc4 +1), validated by full decode + string coverage', () => {
+  const shifted = Object.fromEntries(Object.entries(BASE_OPS).map(([k, v]) => [k, v >= 0xc4 ? v + 1 : v]))
+  const built = assemble((o) => { o.label('000-000'); o.text('alpha', 0); o.select(['A', 'B']); o.caseOf(1); o.goto('000-010'); o.goto('000-010'); o.caseOf(2); o.goto('000-010'); o.goto('000-010'); o.label('000-010'); o.voice('w1', 'name', 'beta', 1); o.text('gamma', 2) }, shifted)
+  assert.throws(() => decodeSce(built.plain, BASE_OPS))
+  const r = crowdInferTable(built.plain, [{ id: 'base', table: BASE_OPS }])
+  // the tiny program under-determines unused commands: check the ones it uses
+  for (const k of ['Label', 'Goto', 'TextSet', 'SelectPrint', 'SelectDefault']) assert.equal(r.table[k], shifted[k], k)
+  assert.equal(r.repairs.length, 1)
+  assert.equal(crowdStringCoverage(r.program).unreferenced, 0)
+  assert.throws(() => crowdInferTable(Buffer.concat([built.plain.subarray(0, 8), Buffer.alloc(32, 0xfe), built.plain.subarray(40)]), [{ id: 'base', table: BASE_OPS }], { rounds: 2 }), /not inferable|timed out|header/)
 })
 const adapter = galAdapter('crowd::sce')
 const media = { 'cg/bg010': 'arc/res/cg/BG010.png', 'emote/msat102': 'arc/res/emote/Msat102.emote.psb', 'voice/w000001a': 'arc/res/voice/w000001a.ogg', 'bgm/03': 'arc/res/bgm/03.ogg' }

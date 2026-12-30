@@ -61,7 +61,7 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 export const ADAPTER_RULES = {
   "sas5::sec5": {"dir":"arc","mainScript":"","maxCommands":200000,"maxBranches":64,"maxWait":3,"fade":0.25},
   "ciel::txt": {"dir":"arc","stage":[1024,768],"encoding":"shift_jis","indexKeys":["FaultSA","while"],"sharedResources":{},"maxCommands":150000,"maxBranches":128,"animationFps":60,"maxWait":3,"initialVariables":{},"animation":true},
-  "crowd::sce": {"dir":"arc","stage":[1280,720],"heroNames":{},"emoteSeed":null,"emoteOffset":[0,0],"initLabels":["SetPosInit"],"maxInstructions":2000000,"maxSteps":20000,"maxBranches":16,"maxPasses":8,"maxCommands":200000,"maxWait":3},
+  "crowd::sce": {"dir":"arc","stage":[1280,720],"heroNames":{},"emoteSeed":null,"opcodes":null,"emoteOffset":[0,0],"initLabels":["SetPosInit"],"maxInstructions":2000000,"maxSteps":20000,"maxBranches":16,"maxPasses":8,"maxCommands":200000,"maxWait":3},
   "softpal::src": {"dir":"arc","stage":[1280,720],"encoding":"shift_jis","profile":"registered","maxCommands":1000000,"maxWait":3,"standingHeight":1.5},
   "qlie::scene": {"dir":"arc","stage":[1280,720],"maxCommands":300000,"maxWait":5,"initialVariables":{}},
   "fvp::hcb": {"dir":"arc","stage":[800,600],"maxCommands":20000000,"bodyTextSlot":0,"speakerTextSlot":5},
@@ -2060,7 +2060,7 @@ export const LAYOUTS = {
   "crowd": {
   "title": "CROWD / ANIM",
   "kind": "crowd",
-  "detector": "classicNative",
+  "detector": "crowdNative",
   "family": "crowd::",
   "bases": [
     "",
@@ -5491,6 +5491,7 @@ const DETECTORS = {
   classicNative:scope=>detectClassicNative(scope),
   sas5Native:scope=>detectClassicNative(scope),
   cielNative:scope=>detectCielNative(scope),
+  crowdNative:scope=>detectCrowdNative(scope),
   krkr: (scope) => detectKrkr(scope),
   rscript: (scope) => detectRscript(scope),
   unity: (scope) => detectUnity(scope),
@@ -6501,6 +6502,24 @@ async function arcfamTableOk(file) {
     return total > 0 && good >= total * 0.8
   } catch { return false } finally { await handle?.close().catch(() => {}) }
 }
+async function detectCrowdNative(scope){
+ const found=await detectClassicNative(scope);if(!found)return null
+ const base=found.config.containers?.scan?.[0]||'.',dir=path.join(scope.media,...splitRel(base==='.'?'':base))
+ let names=[];try{names=await readdir(dir)}catch{}
+ const sce=names.find(n=>/_sce\.dat$/i.test(n))
+ if(!sce){scope.logs.push('CROWD：游戏根下没有 *_sce.dat，未写操作码表');return found}
+ const exes=[]
+ for(const n of names.filter(n=>/\.exe$/i.test(n)).sort((a,b)=>(a.toLowerCase().startsWith(sce.toLowerCase().replace(/_sce\.dat$/,''))?-1:1)-(b.toLowerCase().startsWith(sce.toLowerCase().replace(/_sce\.dat$/,''))?-1:1))){
+  try{const st=await stat(path.join(dir,n));if(st.size<=64*1024*1024)exes.push({name:n,data:await readFile(path.join(dir,n))})}catch{}
+ }
+ const t0=Date.now()
+ try{
+  const op=await crowdLayoutOpcodes(await readFile(path.join(dir,sce)),exes)
+  found.config.adapterOptions['crowd::sce']={...(found.config.adapterOptions['crowd::sce']||{}),opcodes:op}
+  scope.logs.push(op.source==='exe'?`CROWD 操作码表：从 ${op.exe} 读取（${Object.keys(op.table).length} 个命令）`:`CROWD 操作码表：exe 受保护，按已知版本 ${op.profile} 推断，修正 ${JSON.stringify(op.repairs)}（整段字节码、跳转、字符串引用已校验；${Date.now()-t0}ms）`)
+ }catch(e){scope.logs.push('CROWD 操作码表确定失败：'+e.message+'；配置已写，但服务端会报错，需要支持这个引擎版本')}
+ return found
+}
 async function detectCielNative(scope){
  const found=await detectClassicNative(scope);if(!found)return null
  for(const rule of found.entry.sharedRules||[]){if(new RegExp(rule.path,'i').test(scope.media.replaceAll('\\','/'))){found.config.adapterOptions['ciel::txt'].sharedResources=structuredClone(rule.sources);scope.logs.push('按本G路径规则配置Ciel合集共享资源；两个剧本命名空间独立')}}
@@ -7210,4 +7229,384 @@ async function detectDjibril(scope){
 
 async function countImelScripts(media,cfg,profile){
  const ids=new Set();for(const dir of cfg.scan||['.'])for(const name of(await listNames(path.join(media,dir))).filter(n=>/\.pfs(?:\.\d+)?$/i.test(n))){const f=await open(path.join(media,dir,name),'r');try{const h=Buffer.alloc(11);await f.read(h,0,11,0);const n=h.readUInt32LE(3),count=h.readUInt32LE(7);if(n>64*1024*1024||count>200000)throw Error('PFS count bounds');const b=Buffer.alloc(n+7);await f.read(b,0,b.length,0);let p=11;for(let i=0;i<count;i++){const len=b.readUInt32LE(p);const raw=b.subarray(p+4,p+4+len);p+=4+len+12;const rel=new TextDecoder(profile==='imel-text-v1'?'shift_jis':'utf-8').decode(raw).replaceAll('\\','/');if(/^scenario\//.test(rel)&&rel.endsWith(profile==='imel-text-v1'?'.txt':'.lua')&&!/\/(?:label|_test[^/]*)\.lua$/.test(rel))ids.add(rel)}}finally{await f.close()}}return ids.size
+}
+
+// ---- CROWD / ANIM：操作码表在 layout 阶段确定（服务端只按配置解码）。下面这段与 web/library/gal/crowd-assets.mjs 的
+//      解密 / exe 读表 / 字节码解码 / 已知版本推断 / 字符串覆盖校验逐字同源（main.js 不能 import 服务端模块），
+//      一致性由 scripts/dev/gal-crowd-layout-opcodes-selftest.mjs 比对两边结果把关。
+const CROWD_PROFILES = [{"id": "p1", "from": ["mama_siyo.exe", "mamahaha.exe"], "table": {"AnimeStart": 153, "AnimeStartNR": 155, "AnimeStartBack": 154, "AnimeStop": 156, "AnimeStopClear": 157, "Program": 221, "AnimeStage": 164, "AnimeStageEnd": 165, "Wait": 151, "WordInit": 152, "ScriptChange": 158, "ShowWindow": 160, "SelectThumbOn": 162, "SelectThumbOff": 163, "MessageWindowChange": 161, "CSL": 210, "Label": 10, "Goto": 11, "Gosub": 12, "Return": 13, "SkipStop": 14, "AutoStop": 15, "SaveStatus": 20, "AutoSave": 21, "FlagListOn": 72, "FlowAutoSave": 22, "FlagRand": 38, "F2FRand": 57, "FlagAdd": 25, "FlagMul": 27, "FlagDiv": 28, "FlagExc": 29, "FlagSub": 26, "FlagSet": 30, "FlagGetMovie": 34, "FlagCg": 31, "FlagDic": 32, "FlagAnime": 33, "MoviePlay": 146, "MoviePlayLoop": 147, "MoviePlayLoopFade": 148, "MovieStop": 149, "MovieStopFade": 150, "KeyWait": 208, "KeyWaitMovie": 209, "CgFull": 75, "CgFullBokashi": 79, "CgFullMove": 77, "CgFullAxeMove": 78, "CgFullRep": 76, "CgFullLoop": 80, "CgFullLoopStop": 81, "ColorFilter": 93, "ColorFilterColor": 94, "CgMidPos": 83, "EmoteCgMidPos": 84, "CgMidRow": 85, "EmoteRotSet": 95, "CgEmoteUnionSize": 99, "CgEmoteUnion": 96, "CgEmoteUnionMove": 97, "CgEmoteUnionAnimSet": 98, "EMOTESizeSetLocal": 100, "CgMidAuto": 82, "MovieBlendMode": 200, "CgMidBlendMode": 201, "AnimeBlendMode": 202, "AnimeBlendModeWide": 203, "CgMidBokashi": 101, "CgMidReplace": 86, "CgMidClear": 87, "CgMidShow": 88, "CgMidMove": 89, "CgMidAxeMove": 90, "EmoteCgMidMove": 91, "CgMidMoveBR": 92, "EmoteStack": 129, "EmoteStop": 130, "EmoteWaitTime": 131, "CgEmoteAnimSet": 127, "CgEmoteWaitAnimSet": 128, "Zoom": 119, "ZoomIn": 124, "CFSC": 126, "MoveAll": 123, "MoveAllEnd": 125, "CgMidSizeChange": 120, "EmoteSizeChange": 122, "CutIn": 102, "CutOut": 103, "StackCommandPlayStop": 197, "StackCommandStop": 195, "StackCommandLoopStop": 196, "StackCommandLoopCount": 185, "StackCommandSingle": 183, "StackCommand": 182, "CycloneSet": 176, "CycloneGet": 177, "CycloneStop": 178, "TimeGet": 166, "GSEPN": 167, "SkipGet": 168, "ClickGet": 173, "CtrlGet": 169, "MemoryGet": 170, "EndingListNoGet": 171, "ScriptFind": 172, "DicwordButton": 175, "PrincessSelect": 211, "DebugCgListOn": 179, "DebugMovieListOn": 180, "DebugMemoryListOn": 181, "EffectNowait": 106, "EffectShakeStop": 111, "EffectBokashi": 108, "EFENV": 112, "EFENVSTOP": 113, "EFENVSTOPNR": 114, "ColorFill": 116, "Dark": 117, "Light": 118, "MusicPlay": 132, "MusicStop": 133, "MusicStopFade": 134, "WPD": 142, "WS": 143, "SoundEffectPlayLoopStop": 137, "SoundEffectPlayLoopABCD": 138, "SEPLADTalk": 139, "SoundEffectPlayLoopStopABCD": 140, "SoundEffectPlayLoopStopABCDALL": 141, "VOICEPLAY": 144, "VOICESTOP": 145, "VideoStart": 2, "VideoEnd": 3, "EndingEnd": 4, "FlowChartEnd": 5, "SelectPrint": 205, "SelectDefault": 206, "SelectSwitch": 174, "ClearT": 159, "TextSet": 217, "TextEnd": 218, "TST": 219}}, {"id": "p2", "from": ["data/kitumiko.exe"], "table": {"AnimeStart": 155, "AnimeStartNR": 157, "AnimeStartBack": 156, "AnimeStop": 158, "AnimeStopClear": 159, "Program": 229, "AnimeStage": 166, "AnimeStageEnd": 167, "Wait": 153, "WordInit": 154, "ScriptChange": 160, "ShowWindow": 162, "SelectThumbOn": 164, "SelectThumbOff": 165, "MessageWindowChange": 163, "CSL": 213, "Label": 10, "Goto": 11, "Gosub": 12, "Return": 13, "SkipStop": 14, "AutoStop": 15, "SaveStatus": 20, "AutoSave": 21, "FlagListOn": 72, "FlowAutoSave": 22, "FlagRand": 38, "F2FRand": 57, "FlagAdd": 25, "FlagMul": 27, "FlagDiv": 28, "FlagExc": 29, "FlagSub": 26, "FlagSet": 30, "FlagGetMovie": 34, "FlagCg": 31, "FlagDic": 32, "FlagAnime": 33, "MoviePlay": 148, "MoviePlayLoop": 149, "MoviePlayLoopFade": 150, "MovieStop": 151, "MovieStopFade": 152, "KeyWait": 211, "KeyWaitMovie": 212, "CgFull": 75, "CgFullBokashi": 79, "CgFullMove": 77, "CgFullAxeMove": 78, "CgFullRep": 76, "CgFullLoop": 80, "CgFullLoopStop": 81, "ColorFilter": 93, "ColorFilterColor": 94, "ColorLayerChange": 96, "ColorLayerChangeMid": 97, "CgMidPos": 83, "EmoteCgMidPos": 84, "CgMidRow": 85, "EmoteRotSet": 95, "CgEmoteUnionSize": 101, "CgEmoteUnion": 98, "CgEmoteUnionMove": 99, "CgEmoteUnionAnimSet": 100, "EMOTESizeSetLocal": 102, "CgMidAuto": 82, "MovieBlendMode": 203, "CgMidBlendMode": 204, "AnimeBlendMode": 205, "AnimeBlendModeWide": 206, "CgMidBokashi": 103, "CgMidReplace": 86, "CgMidClear": 87, "CgMidShow": 88, "CgMidMove": 89, "CgMidAxeMove": 90, "EmoteCgMidMove": 91, "CgMidMoveBR": 92, "EmoteStack": 131, "EmoteStop": 132, "EmoteWaitTime": 133, "CgEmoteAnimSet": 129, "CgEmoteWaitAnimSet": 130, "Zoom": 121, "ZoomIn": 126, "CFSC": 128, "MoveAll": 125, "MoveAllEnd": 127, "CgMidSizeChange": 122, "EmoteSizeChange": 124, "CutIn": 104, "CutOut": 105, "StackCommandPlayStop": 199, "StackCommandStop": 197, "StackCommandLoopStop": 198, "StackCommandLoopCount": 187, "StackCommandSingle": 185, "StackCommand": 184, "CycloneSet": 178, "CycloneGet": 179, "CycloneStop": 180, "TimeGet": 168, "GSEPN": 169, "SkipGet": 170, "ClickGet": 175, "CtrlGet": 171, "MemoryGet": 172, "EndingListNoGet": 173, "ScriptFind": 174, "DicwordButton": 177, "PrincessSelect": 214, "DebugCgListOn": 181, "DebugMovieListOn": 182, "DebugMemoryListOn": 183, "EffectNowait": 108, "EffectShakeStop": 113, "EffectBokashi": 110, "EFENV": 114, "EFENVSTOP": 115, "EFENVSTOPNR": 116, "ColorFill": 118, "Dark": 119, "Light": 120, "MusicPlay": 134, "MusicStop": 135, "MusicStopFade": 136, "WPD": 144, "WS": 145, "SoundEffectPlayLoopStop": 139, "SoundEffectPlayLoopABCD": 140, "SEPLADTalk": 141, "SoundEffectPlayLoopStopABCD": 142, "SoundEffectPlayLoopStopABCDALL": 143, "VOICEPLAY": 146, "VOICESTOP": 147, "VideoStart": 2, "VideoEnd": 3, "EndingEnd": 4, "FlowChartEnd": 5, "SelectPrint": 208, "SelectDefault": 209, "SelectSwitch": 176, "SelectCustomOn": 216, "SelectCustomOff": 217, "SelectCustomParts": 218, "SelectCustomItem": 219, "SelectCustomTextColor": 220, "ClearT": 161, "TextSet": 225, "TextEnd": 226, "TST": 227}}, {"id": "p3", "from": ["mamahaha2.exe", "mamalove2.exe"], "table": {"AnimeStart": 153, "AnimeStartNR": 155, "AnimeStartBack": 154, "AnimeStop": 156, "AnimeStopClear": 157, "Program": 226, "AnimeStage": 164, "AnimeStageEnd": 165, "Wait": 151, "WordInit": 152, "ScriptChange": 158, "ShowWindow": 160, "SelectThumbOn": 162, "SelectThumbOff": 163, "MessageWindowChange": 161, "CSL": 210, "Label": 10, "Goto": 11, "Gosub": 12, "Return": 13, "SkipStop": 14, "AutoStop": 15, "SaveStatus": 20, "AutoSave": 21, "FlagListOn": 72, "FlowAutoSave": 22, "FlagRand": 38, "F2FRand": 57, "FlagAdd": 25, "FlagMul": 27, "FlagDiv": 28, "FlagExc": 29, "FlagSub": 26, "FlagSet": 30, "FlagGetMovie": 34, "FlagCg": 31, "FlagDic": 32, "FlagAnime": 33, "MoviePlay": 146, "MoviePlayLoop": 147, "MoviePlayLoopFade": 148, "MovieStop": 149, "MovieStopFade": 150, "KeyWait": 208, "KeyWaitMovie": 209, "CgFull": 75, "CgFullBokashi": 79, "CgFullMove": 77, "CgFullAxeMove": 78, "CgFullRep": 76, "CgFullLoop": 80, "CgFullLoopStop": 81, "ColorFilter": 93, "ColorFilterColor": 94, "CgMidPos": 83, "EmoteCgMidPos": 84, "CgMidRow": 85, "EmoteRotSet": 95, "CgEmoteUnionSize": 99, "CgEmoteUnion": 96, "CgEmoteUnionMove": 97, "CgEmoteUnionAnimSet": 98, "EMOTESizeSetLocal": 100, "CgMidAuto": 82, "MovieBlendMode": 200, "CgMidBlendMode": 201, "AnimeBlendMode": 202, "AnimeBlendModeWide": 203, "CgMidBokashi": 101, "CgMidReplace": 86, "CgMidClear": 87, "CgMidShow": 88, "CgMidMove": 89, "CgMidAxeMove": 90, "EmoteCgMidMove": 91, "CgMidMoveBR": 92, "EmoteStack": 129, "EmoteStop": 130, "EmoteWaitTime": 131, "CgEmoteAnimSet": 127, "CgEmoteWaitAnimSet": 128, "Zoom": 119, "ZoomIn": 124, "CFSC": 126, "MoveAll": 123, "MoveAllEnd": 125, "CgMidSizeChange": 120, "EmoteSizeChange": 122, "CutIn": 102, "CutOut": 103, "StackCommandPlayStop": 197, "StackCommandStop": 195, "StackCommandLoopStop": 196, "StackCommandLoopCount": 185, "StackCommandSingle": 183, "StackCommand": 182, "CycloneSet": 176, "CycloneGet": 177, "CycloneStop": 178, "TimeGet": 166, "GSEPN": 167, "SkipGet": 168, "ClickGet": 173, "CtrlGet": 169, "MemoryGet": 170, "EndingListNoGet": 171, "ScriptFind": 172, "DicwordButton": 175, "PrincessSelect": 211, "DebugCgListOn": 179, "DebugMovieListOn": 180, "DebugMemoryListOn": 181, "EffectNowait": 106, "EffectShakeStop": 111, "EffectBokashi": 108, "EFENV": 112, "EFENVSTOP": 113, "EFENVSTOPNR": 114, "ColorFill": 116, "Dark": 117, "Light": 118, "MusicPlay": 132, "MusicStop": 133, "MusicStopFade": 134, "WPD": 142, "WS": 143, "SoundEffectPlayLoopStop": 137, "SoundEffectPlayLoopABCD": 138, "SEPLADTalk": 139, "SoundEffectPlayLoopStopABCD": 140, "SoundEffectPlayLoopStopABCDALL": 141, "VOICEPLAY": 144, "VOICESTOP": 145, "VideoStart": 2, "VideoEnd": 3, "EndingEnd": 4, "FlowChartEnd": 5, "SelectPrint": 205, "SelectDefault": 206, "SelectSwitch": 174, "SelectCustomOn": 213, "SelectCustomOff": 214, "SelectCustomParts": 215, "SelectCustomItem": 216, "SelectCustomTextColor": 217, "ClearT": 159, "TextSet": 222, "TextEnd": 223, "TST": 224}}, {"id": "p4", "from": ["kabef.exe"], "table": {"AnimeStart": 155, "AnimeStartNR": 157, "AnimeStartBack": 156, "AnimeStop": 158, "AnimeStopClear": 159, "Program": 230, "AnimeStage": 166, "AnimeStageEnd": 167, "Wait": 153, "WordInit": 154, "ScriptChange": 160, "ShowWindow": 162, "SelectThumbOn": 164, "SelectThumbOff": 165, "MessageWindowChange": 163, "CSL": 213, "Label": 10, "Goto": 11, "Gosub": 12, "Return": 13, "SkipStop": 14, "AutoStop": 15, "SaveStatus": 20, "AutoSave": 21, "FlagListOn": 72, "FlowAutoSave": 22, "FlagRand": 38, "F2FRand": 57, "FlagAdd": 25, "FlagMul": 27, "FlagDiv": 28, "FlagExc": 29, "FlagSub": 26, "FlagSet": 30, "FlagGetMovie": 34, "FlagCg": 31, "FlagDic": 32, "FlagAnime": 33, "MoviePlay": 148, "MoviePlayLoop": 149, "MoviePlayLoopFade": 150, "MovieStop": 151, "MovieStopFade": 152, "KeyWait": 211, "KeyWaitMovie": 212, "CgFull": 75, "CgFullBokashi": 79, "CgFullMove": 77, "CgFullAxeMove": 78, "CgFullRep": 76, "CgFullLoop": 80, "CgFullLoopStop": 81, "ColorFilter": 93, "ColorFilterColor": 94, "ColorLayerChange": 96, "ColorLayerChangeMid": 97, "CgMidPos": 83, "EmoteCgMidPos": 84, "CgMidRow": 85, "EmoteRotSet": 95, "CgEmoteUnionSize": 101, "CgEmoteUnion": 98, "CgEmoteUnionMove": 99, "CgEmoteUnionAnimSet": 100, "EMOTESizeSetLocal": 102, "CgMidAuto": 82, "MovieBlendMode": 203, "CgMidBlendMode": 204, "AnimeBlendMode": 205, "AnimeBlendModeWide": 206, "CgMidBokashi": 103, "CgMidReplace": 86, "CgMidClear": 87, "CgMidShow": 88, "CgMidMove": 89, "CgMidAxeMove": 90, "EmoteCgMidMove": 91, "CgMidMoveBR": 92, "EmoteStack": 131, "EmoteStop": 132, "EmoteWaitTime": 133, "CgEmoteAnimSet": 129, "CgEmoteWaitAnimSet": 130, "Zoom": 121, "ZoomIn": 126, "CFSC": 128, "MoveAll": 125, "MoveAllEnd": 127, "CgMidSizeChange": 122, "EmoteSizeChange": 124, "CutIn": 104, "CutOut": 105, "StackCommandPlayStop": 199, "StackCommandStop": 197, "StackCommandLoopStop": 198, "StackCommandLoopCount": 187, "StackCommandSingle": 185, "StackCommand": 184, "CycloneSet": 178, "CycloneGet": 179, "CycloneStop": 180, "TimeGet": 168, "GSEPN": 169, "SkipGet": 170, "ClickGet": 175, "CtrlGet": 171, "MemoryGet": 172, "EndingListNoGet": 173, "ScriptFind": 174, "DicwordButton": 177, "PrincessSelect": 214, "DebugCgListOn": 181, "DebugMovieListOn": 182, "DebugMemoryListOn": 183, "SaiminPartLoad": 215, "EffectNowait": 108, "EffectShakeStop": 113, "EffectBokashi": 110, "EFENV": 114, "EFENVSTOP": 115, "EFENVSTOPNR": 116, "ColorFill": 118, "Dark": 119, "Light": 120, "MusicPlay": 134, "MusicStop": 135, "MusicStopFade": 136, "WPD": 144, "WS": 145, "SoundEffectPlayLoopStop": 139, "SoundEffectPlayLoopABCD": 140, "SEPLADTalk": 141, "SoundEffectPlayLoopStopABCD": 142, "SoundEffectPlayLoopStopABCDALL": 143, "VOICEPLAY": 146, "VOICESTOP": 147, "VideoStart": 2, "VideoEnd": 3, "EndingEnd": 4, "FlowChartEnd": 5, "SelectPrint": 208, "SelectDefault": 209, "SelectSwitch": 176, "SelectMinigame": 216, "SelectCustomOn": 217, "SelectCustomOff": 218, "SelectCustomParts": 219, "SelectCustomItem": 220, "SelectCustomTextColor": 221, "ClearT": 161, "TextSet": 226, "TextEnd": 227, "TST": 228}}, {"id": "p5", "from": ["macho.exe"], "table": {"AnimeStart": 152, "AnimeStartNR": 154, "AnimeStartBack": 153, "AnimeStop": 155, "AnimeStopClear": 156, "Program": 220, "AnimeStage": 161, "AnimeStageEnd": 162, "Wait": 150, "WordInit": 151, "ScriptChange": 157, "ShowWindow": 159, "MessageWindowChange": 160, "CSL": 205, "Label": 10, "Goto": 11, "Gosub": 12, "Return": 13, "SkipStop": 14, "AutoStop": 15, "SaveStatus": 20, "AutoSave": 21, "FlagListOn": 72, "FlowAutoSave": 22, "FlagRand": 38, "F2FRand": 57, "FlagAdd": 25, "FlagMul": 27, "FlagDiv": 28, "FlagExc": 29, "FlagSub": 26, "FlagSet": 30, "FlagGetMovie": 34, "FlagCg": 31, "FlagDic": 32, "FlagAnime": 33, "MoviePlay": 143, "MoviePlayLoop": 144, "MoviePlayLoopFade": 145, "MovieStop": 146, "MovieStopFade": 147, "KeyWait": 203, "KeyWaitMovie": 204, "CgFull": 75, "CgFullBokashi": 79, "CgFullMove": 77, "CgFullAxeMove": 78, "CgFullRep": 76, "CgFullLoop": 80, "CgFullLoopStop": 81, "ColorFilter": 93, "ColorFilterColor": 94, "CgMidPos": 83, "EmoteCgMidPos": 84, "CgMidRow": 85, "CgEmoteUnion": 95, "CgEmoteUnionMove": 96, "CgEmoteUnionAnimSet": 97, "EMOTESizeSetLocal": 98, "CgMidAuto": 82, "CgMidBokashi": 99, "CgMidReplace": 86, "CgMidClear": 87, "CgMidShow": 88, "CgMidMove": 89, "CgMidAxeMove": 90, "EmoteCgMidMove": 91, "CgMidMoveBR": 92, "EmoteStack": 127, "EmoteStop": 128, "EmoteWaitTime": 129, "CgEmoteAnimSet": 125, "CgEmoteWaitAnimSet": 126, "Zoom": 117, "ZoomIn": 122, "CFSC": 124, "MoveAll": 121, "MoveAllEnd": 123, "CgMidSizeChange": 118, "EmoteSizeChange": 120, "CutIn": 100, "CutOut": 101, "StackCommandPlayStop": 194, "StackCommandStop": 192, "StackCommandLoopStop": 193, "StackCommandLoopCount": 182, "StackCommandSingle": 180, "StackCommand": 179, "CycloneSet": 173, "CycloneGet": 174, "CycloneStop": 175, "TimeGet": 163, "GSEPN": 164, "SkipGet": 165, "ClickGet": 170, "CtrlGet": 166, "MemoryGet": 167, "EndingListNoGet": 168, "ScriptFind": 169, "DicwordButton": 172, "PrincessSelect": 206, "DebugCgListOn": 176, "DebugMovieListOn": 177, "DebugMemoryListOn": 178, "SaiminPartLoad": 207, "EffectNowait": 104, "EffectShakeStop": 109, "EffectBokashi": 106, "EFENV": 110, "EFENVSTOP": 111, "EFENVSTOPNR": 112, "ColorFill": 114, "Dark": 115, "Light": 116, "MusicPlay": 130, "MusicStop": 131, "MusicStopFade": 132, "WPD": 139, "WS": 140, "SoundEffectPlayLoopStop": 135, "SoundEffectPlayLoopABCD": 136, "SoundEffectPlayLoopStopABCD": 137, "SoundEffectPlayLoopStopABCDALL": 138, "VOICEPLAY": 141, "VOICESTOP": 142, "VideoStart": 2, "VideoEnd": 3, "EndingEnd": 4, "FlowChartEnd": 5, "SelectPrint": 200, "SelectDefault": 201, "SelectSwitch": 171, "ClearT": 158, "TextSet": 214, "TextEnd": 215, "TST": 216}}]
+const CROWD = (() => {
+  const MAX = 512 * 1024 * 1024
+  const sjis = new TextDecoder('shift_jis')
+
+  const isCrowdEncrypted = (b) => b?.length >= 20 && b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 1
+
+  function crowdDecrypt(input) {
+    const b = Buffer.isBuffer(input) ? input : Buffer.from(input)
+    if (!isCrowdEncrypted(b)) throw Error('CROWD encrypted header missing')
+    if (b.length > MAX) throw Error('CROWD encrypted size limit')
+    const k = Buffer.from(b.subarray(4, 20)), src = b.subarray(20), out = Buffer.alloc(src.length)
+    for (let blk = 0; blk < src.length; blk += 16) {
+      const n = Math.min(16, src.length - blk)
+      for (let i = 0; i < n; i++) out[blk + i] = src[blk + i] ^ k[i]
+      if (n < 16) break
+      const m = out[blk + 14]
+      switch (m & 7) {
+        case 0: k[0] += m; k[3] += m + 2; k[4] = k[2] + m + 11; k[8] = k[6] + 7; break
+        case 1: k[2] = k[9] + k[10]; k[6] = k[7] + k[15]; k[8] += k[1]; k[15] = k[3] + k[5]; break
+        case 2: k[1] += k[2]; k[5] += k[6]; k[7] += k[8]; k[10] += k[11]; break
+        case 3: k[9] = k[1] + k[2]; k[11] = k[5] + k[6]; k[12] = k[7] + k[8]; k[13] = k[10] + k[11]; break
+        case 4: k[0] = k[1] + 0x6f; k[3] = k[4] + 0x47; k[4] = k[5] + 0x11; k[14] = k[15] + 0x40; break
+        case 5: k[2] += k[10]; k[4] = k[5] + k[12]; k[6] = k[8] + k[14]; k[8] = k[0] + k[11]; break
+        case 6: k[9] = k[1] + k[11]; k[11] = k[3] + k[13]; k[13] = k[5] + k[15]; k[15] = k[7] + k[9]
+        // falls through
+        case 7: k[1] = k[5] + k[9]; k[2] = k[6] + k[10]; k[3] = k[7] + k[11]; k[4] = k[8] + k[12]; break
+      }
+    }
+    return out
+  }
+
+
+  // ---------- keyword → opcode from the game exe ----------
+  function peSections(b) {
+    if (b.length < 0x40 || b.toString('latin1', 0, 2) !== 'MZ') throw Error('CROWD exe is not PE')
+    const pe = b.readUInt32LE(0x3c)
+    if (pe + 24 > b.length || b.toString('latin1', pe, pe + 4) !== 'PE\0\0') throw Error('CROWD exe PE header invalid')
+    const n = b.readUInt16LE(pe + 6), opt = b.readUInt16LE(pe + 20), base = b.readUInt32LE(pe + 24 + 28), secs = []
+    for (let i = 0; i < n; i++) {
+      const o = pe + 24 + opt + i * 40
+      secs.push({ name: b.toString('latin1', o, o + 8).replace(/\0+$/, ''), va: b.readUInt32LE(o + 12), size: b.readUInt32LE(o + 16), raw: b.readUInt32LE(o + 20), vsize: b.readUInt32LE(o + 8) })
+    }
+    return { base, secs }
+  }
+  const KEYWORDS = ['VideoStart', 'VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Label', 'Goto', 'Gosub', 'Return', 'SkipStop', 'AutoStop', 'SaveStatus', 'AutoSave', 'FlowAutoSave', 'FlagAdd', 'FlagSub', 'FlagMul', 'FlagDiv', 'FlagExc', 'FlagSet', 'FlagCg', 'FlagDic', 'FlagAnime', 'FlagGetMovie', 'FlagRand', 'F2FRand', 'FlagListOn', 'CgFull', 'CgFullRep', 'CgFullMove', 'CgFullAxeMove', 'CgFullBokashi', 'CgFullLoop', 'CgFullLoopStop', 'CgMidAuto', 'CgMidPos', 'EmoteCgMidPos', 'CgMidRow', 'CgMidReplace', 'CgMidClear', 'CgMidShow', 'CgMidMove', 'CgMidAxeMove', 'EmoteCgMidMove', 'CgMidMoveBR', 'ColorFilter', 'ColorFilterColor', 'EmoteRotSet', 'ColorLayerChange', 'ColorLayerChangeMid', 'CgEmoteUnion', 'CgEmoteUnionMove', 'CgEmoteUnionAnimSet', 'CgEmoteUnionSize', 'EMOTESizeSetLocal', 'CgMidBokashi', 'CutIn', 'CutOut', 'EffectNowait', 'EffectBokashi', 'EffectShakeStop', 'EFENV', 'EFENVSTOP', 'EFENVSTOPNR', 'ColorFill', 'Dark', 'Light', 'Zoom', 'CgMidSizeChange', 'EmoteSizeChange', 'MoveAll', 'ZoomIn', 'MoveAllEnd', 'CFSC', 'CgEmoteAnimSet', 'CgEmoteWaitAnimSet', 'EmoteStack', 'EmoteStop', 'EmoteWaitTime', 'MusicPlay', 'MusicStop', 'MusicStopFade', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopABCD', 'SEPLADTalk', 'SoundEffectPlayLoopStopABCD', 'SoundEffectPlayLoopStopABCDALL', 'WPD', 'WS', 'VOICEPLAY', 'VOICESTOP', 'MoviePlay', 'MoviePlayLoop', 'MoviePlayLoopFade', 'MovieStop', 'MovieStopFade', 'Wait', 'WordInit', 'AnimeStartBack', 'AnimeStartNR', 'AnimeStopClear', 'ScriptChange', 'ClearT', 'ShowWindow', 'MessageWindowChange', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'TimeGet', 'GSEPN', 'SkipGet', 'CtrlGet', 'MemoryGet', 'EndingListNoGet', 'ScriptFind', 'ClickGet', 'SelectSwitch', 'DicwordButton', 'CycloneSet', 'CycloneGet', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'StackCommand', 'StackCommandSingle', 'StackCommandLoopCount', 'StackCommandStop', 'StackCommandLoopStop', 'StackCommandPlayStop', 'MovieBlendMode', 'CgMidBlendMode', 'AnimeBlendMode', 'AnimeBlendModeWide', 'SelectPrint', 'SelectDefault', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SaiminPartLoad', 'SelectMinigame', 'SelectCustomOn', 'SelectCustomOff', 'SelectCustomParts', 'SelectCustomItem', 'SelectCustomTextColor', 'TextSet', 'TextEnd', 'TST', 'Program', 'AnimeStart', 'AnimeStop']
+  function crowdOpcodes(exe) {
+    const b = Buffer.isBuffer(exe) ? exe : Buffer.from(exe), { base, secs } = peSections(b)
+    const text = secs.find((s) => s.name === '.text') || secs[0]
+    const vaOf = (off) => { for (const s of secs) if (off >= s.raw && off < s.raw + s.size) return base + s.va + off - s.raw; return -1 }
+    const want = new Map()
+    for (const kw of KEYWORDS) {
+      const pat = Buffer.from('\0' + kw + '\0', 'latin1')
+      for (let i = b.indexOf(pat); i >= 0; i = b.indexOf(pat, i + 1)) {
+        const va = vaOf(i + 1)
+        if (va > 0) want.set(va, kw)
+      }
+    }
+    const code = b.subarray(text.raw, text.raw + text.size), codeVa = base + text.va
+    // pass 1: the compare call that follows a keyword push (call [iat] / call rel32)
+    const callAt = (p) => {
+      for (let q = p; q < p + 24 && q + 6 <= code.length; q++) {
+        if (code[q] === 0xff && code[q + 1] === 0x15) return ['i' + code.readUInt32LE(q + 2), q + 6]
+        if (code[q] === 0xe8) return ['r' + ((codeVa + q + 5 + code.readInt32LE(q + 1)) >>> 0), q + 5]
+      }
+      return ['', p]
+    }
+    const callAfter = (p) => callAt(p)[0]
+    // after the compare: skip "add esp, n" / "test eax, eax" and the jne that leaves for the next keyword
+    const bodyAfter = (p) => {
+      let q = callAt(p)[1]
+      if (code[q] === 0x83 && code[q + 1] === 0xc4) q += 3
+      if (code[q] === 0x85 && code[q + 1] === 0xc0) q += 2
+      if (code[q] === 0x75) q += 2
+      else if (code[q] === 0x0f && code[q + 1] === 0x85) q += 6
+      return q
+    }
+    const pushes = []
+    for (let p = 0; p + 5 <= code.length; p++) if (code[p] === 0x68) { const kw = want.get(code.readUInt32LE(p + 1)); if (kw) pushes.push([p, kw]) }
+    const cmpVotes = new Map()
+    for (const [p] of pushes) { const c = callAfter(p + 5); if (c) cmpVotes.set(c, (cmpVotes.get(c) || 0) + 1) }
+    const cmp = [...cmpVotes].sort((a, b) => b[1] - a[1])[0]?.[0]
+    if (!cmp) throw Error('CROWD exe compiler keyword table not found')
+    // pass 2: every "push imm8; call rel32" between this keyword and the next one; the emit function is the
+    // most common call target, and a keyword's opcode is the first pair that calls it (argument emitters such as
+    // "push 0; call label" can come first).
+    const pairs = []
+    for (let i = 0; i < pushes.length; i++) {
+      const [p, kw] = pushes[i]
+      if (callAfter(p + 5) !== cmp) continue
+      const stop = Math.min(p + 160, pushes[i + 1]?.[0] ?? Infinity, code.length - 2)
+      const found = []
+      for (let q = bodyAfter(p + 5); q < stop; q++) {
+        let op = -1, len = 0
+        if (code[q] === 0x6a) { op = code[q + 1]; len = 2 } else if (code[q] === 0x68 && q + 5 <= code.length && code.readUInt32LE(q + 1) < 256) { op = code[q + 1]; len = 5 }
+        if (op < 0) continue
+        for (let r = q + len; r < q + len + 12 && r + 5 <= code.length; r++) if (code[r] === 0xe8) { found.push([op, (codeVa + r + 5 + code.readInt32LE(r + 1)) >>> 0]); break }
+      }
+      pairs.push([kw, found])
+    }
+    const votes = new Map()
+    for (const [, found] of pairs) for (const t of new Set(found.map((f) => f[1]))) votes.set(t, (votes.get(t) || 0) + 1)
+    const emit = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0]
+    const table = {}
+    // A keyword can be compiled again later (StackCommand sub-operations 0xbc..0xca); the main compiler switch
+    // comes first in the binary, so the first occurrence wins.
+    for (const [kw, found] of pairs) {
+      const hit = found.find((f) => f[1] === emit)
+      if (hit && !(kw in table)) table[kw] = hit[0]
+    }
+    for (const need of ['Label', 'Goto', 'Gosub', 'TextSet', 'StackCommandSingle', 'CgFull', 'SelectPrint'])
+      if (!(need in table)) throw Error('CROWD exe opcode missing: ' + need)
+    return table
+  }
+
+  // ---------- bytecode ----------
+  const A = {
+    VideoStart: ['u8'], Goto: ['label'], Gosub: ['label'], SaveStatus: ['str'], FlowAutoSave: ['u32'],
+    FlagAdd: ['val', 'val'], FlagSub: ['val', 'val'], FlagMul: ['val', 'val'], FlagDiv: ['val', 'val'], FlagExc: ['val', 'val'], FlagSet: ['val', 'val'],
+    FlagCg: ['str'], FlagDic: ['str'], FlagAnime: ['str'], FlagGetMovie: ['val'], FlagRand: ['val', 'u32', 'u32'], F2FRand: ['val', 'u32', 'val'], FlagListOn: ['val'],
+    CgFull: ['str'], CgFullRep: ['str'], CgFullMove: ['val', 'val', 'val'], CgFullAxeMove: ['val', 'val'], CgFullBokashi: ['str', ...Array(8).fill('val')], CgFullLoop: ['val', 'val'],
+    CgMidAuto: ['val', 'str'], CgMidPos: ['u8', 'val', 'val'], EmoteCgMidPos: ['u8', 'val', 'val'], CgMidRow: ['u8', 'u8', 'u8', 'u8', 'u8'], CgMidReplace: ['u8', 'str'], CgMidClear: ['val'],
+    CgMidMove: ['val', 'val', 'val', 'u8', 'val'], CgMidAxeMove: ['val', 'val', 'val'], EmoteCgMidMove: ['val', 'val', 'val', 'u8', 'val'], CgMidMoveBR: ['u8', 'val', 'val', 'u8', 'u32'],
+    ColorFilter: ['u32'], EmoteRotSet: ['val', 'val', 'val'], ColorLayerChange: Array(22).fill('u32'), ColorLayerChangeMid: ['val', ...Array(22).fill('u32')],
+    CgEmoteUnion: ['val', 'str'], CgEmoteUnionMove: ['val', 'val', 'val', 'u8', 'val'], CgEmoteUnionAnimSet: ['val', 'str', 'u32'], CgEmoteUnionSize: ['val', 'val', 'val'], EMOTESizeSetLocal: ['f64'],
+    CgMidBokashi: ['u8', 'str', 'val', 'val', 'val', 'val', 'val', 'val', 'val', 'val'], CutIn: ['u8', 'u16', 'u16', 'val', 'val', 'val', 'val', 'val', 'u8', 'str'], CutOut: ['u8', 'val', 'val', 'val', 'u8'],
+    EffectBokashi: ['u32', 'u32', 'u32'], EFENV: ['u32'], ColorFill: ['u8', 'u8', 'u8'], Dark: ['u8', 'u8', 'u8'], Light: ['u8', 'u8', 'u8'], Zoom: ['u32', 'u32'],
+    CgMidSizeChange: ['val', 'val', 'val', 'val', 'val'], EmoteSizeChange: ['val', 'val', 'val'], MoveAll: ['u32', 'u32', 'u32', 'u32'], ZoomIn: ['val', 'val', 'val', 'val'], MoveAllEnd: ['u32', 'u32', 'u32', 'u32'], CFSC: ['val', 'val', 'val', 'val'],
+    CgEmoteAnimSet: ['val', 'str', 'u32'], CgEmoteWaitAnimSet: ['val', 'str'], EmoteStack: ['val', 'u32'], EmoteStop: ['val'], EmoteWaitTime: ['val', 'u32'],
+    MusicPlay: ['u8'], MusicStopFade: ['u16'], SoundEffectPlayLoopABCD: ['u16', 'str'], SEPLADTalk: ['u16', 'str', 'str'], SoundEffectPlayLoopStopABCD: ['u16'], WPD: ['u16', 'str'], WS: ['u16'], VOICEPLAY: ['str'],
+    MoviePlay: ['u32', 'str'], MoviePlayLoop: ['u32', 'str'], MoviePlayLoopFade: ['u32', 'str', 'val'], MovieStopFade: ['val'], Wait: ['u32'], WordInit: ['val', 'str'],
+    AnimeStart: ['str', ...Array(7).fill('val')], AnimeStartBack: ['str', ...Array(7).fill('val')], AnimeStartNR: ['str', ...Array(7).fill('val')], AnimeStop: ['val'], AnimeStopClear: ['val'],
+    ScriptChange: ['u32'], ClearT: ['str'], ShowWindow: ['u8'], MessageWindowChange: ['u32'], TimeGet: ['val'], GSEPN: ['u16', 'val'], SkipGet: ['val'], CtrlGet: ['val'], MemoryGet: ['val'], EndingListNoGet: ['val'],
+    ScriptFind: ['u32', 'val'], ClickGet: ['val'], SelectSwitch: ['u8', 'u8'], DicwordButton: ['u32'], CycloneSet: ['val', 'val'], CycloneGet: ['val', 'val'],
+    StackCommandLoopCount: ['val'], StackCommandStop: ['val'], StackCommandLoopStop: ['val'], StackCommandPlayStop: ['val'],
+    MovieBlendMode: ['u32'], CgMidBlendMode: ['u32', 'u32'], AnimeBlendMode: ['u32', 'u32'], AnimeBlendModeWide: ['u32', 'u32', 'u32'], SelectDefault: ['u8'],
+    SaiminPartLoad: ['u32', 'u32', 'u32', 'u32', 'str', 'str'], SelectCustomParts: ['str'], SelectCustomItem: Array(12).fill('val'), SelectCustomTextColor: ['str', 'str'],
+    TST: ['u32', 'str', 'str', 'str', 'str', 'str', 'str', 'str', 'val', 'val', 'val', 'val', 'val'], Program: ['u32', 'u32'],
+  }
+  const NOARGS = ['VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Return', 'SkipStop', 'AutoStop', 'AutoSave', 'CgFullLoopStop', 'CgMidShow', 'ColorFilterColor', 'EffectShakeStop', 'EFENVSTOP', 'EFENVSTOPNR', 'MusicStop', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopStopABCDALL', 'VOICESTOP', 'MovieStop', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SelectCustomOn', 'SelectCustomOff', 'TextEnd']
+  const COMPARE = ['==', '!=', '<', '>', '<=', '>=']
+  // StackCommand sub-operations (stable 0xbc..0xca across the verified builds), each preceded by a delay value.
+  // keyed by offset from the first StackCommand sub-operation (0xbc in the 2017/2020 builds)
+  const SUB = { 0: ['cmm', ['val', 'val', 'val', 'u8', 'val']], 1: ['sleep', []], 2: ['EMT', ['val', 'str', 'u32']], 3: ['EfShake', ['u32', 'u32', 'u32', 'u32']], 4: ['EmoteSizeChange', ['val', 'val', 'val']], 6: ['FlagSet', ['val', 'val']], 7: ['sep', ['u16', 'str']], 12: ['AnimeStart', ['str', ...Array(7).fill('val')]], 13: ['AnimeStop', ['val']], 14: ['EmoteRotSet', ['val', 'val', 'val']] }
+  const STACK_END = 8
+
+  function crowdSpec(table) {
+    const spec = new Map([[0, ['Nop', []]], [1, ['Nop', []]]])
+    for (const [kw, op] of Object.entries(table)) {
+      if (spec.has(op) && spec.get(op)[0] !== 'Nop') continue
+      if (A[kw]) spec.set(op, [kw, A[kw]])
+      else if (NOARGS.includes(kw)) spec.set(op, [kw, []])
+    }
+    // Opcodes without their own keyword are placed relative to neighbours (numbering shifts between builds):
+    // conditional jumps follow FlagRand (three groups ==,!=,<,>,<=,>= at +1, +7, +20 — 0x27/0x2d/0x3a when FlagRand=0x26).
+    const cond = (table.FlagRand ?? 0x26) + 1
+    for (let i = 0; i < 6; i++) for (const g of [0, 6, 19]) spec.set(cond + g + i, ['If', ['val', 'val', 'label'], COMPARE[i]])
+    spec.set(table.Label, ['Label', []]); spec.set(table.Goto, ['Goto', ['label']]); spec.set(table.FlagSet ?? 0x1e, ['FlagSet', ['val', 'val']])
+    const t = table.TextSet
+    spec.set(t - 4, ['Text', ['str', 'str', 'str', 'u32'], 'voice']); spec.set(t - 3, ['Text', ['str', 'str', 'u32'], 'name']); spec.set(t - 2, ['Text', ['str', 'str', 'u32'], 'name2']); spec.set(t - 1, ['Text', ['str', 'u32'], 'plain'])
+    spec.set(table.StackCommandSingle, ['Stack', []]); spec.set(table.StackCommandSingle + 1, ['Stack', []]); if (table.StackCommand !== undefined) spec.set(table.StackCommand, ['Stack', []])
+    // Effect is compiled as KeyEventCheck, a pause marker, then the effect: EffectNowait-2 .. EffectNowait+1
+    const nowait = table.EffectNowait ?? 0x6c
+    spec.set(nowait - 2, ['Nop', []]); spec.set(nowait - 1, ['Nop', []]); spec.set(nowait, ['Effect', [], 'nowait']); spec.set(nowait + 1, ['Effect', []])
+    spec.subBase = (table.StackCommandLoopCount ?? 0xbb) + 1
+    if (table.SelectPrint !== undefined) spec.set(table.SelectPrint, ['Select', []])
+    if (table.SelectMinigame !== undefined) spec.set(table.SelectMinigame, ['Select', []])
+    return spec
+  }
+
+  // Returns {ops:[[at, name, args, extra?]], strings, labels:{name: at}, codeEnd}. Values: ['v', kind, index] | number.
+  function decodeSce(plain, table, { maxOps = 400000 } = {}) {
+    const d = plain
+    if (d.length < 8) throw Error('CROWD sce truncated')
+    const labelAt = d.readUInt32LE(0), poolAt = d.readUInt32LE(4)
+    if (labelAt < 8 || poolAt < labelAt || poolAt > d.length) throw Error('CROWD sce header offsets invalid')
+    const strings = []
+    for (let p = poolAt; p < d.length;) {
+      const e = d.indexOf(0, p)
+      if (e < 0) throw Error('CROWD sce string pool unterminated')
+      if (e === p) break
+      strings.push(sjis.decode(d.subarray(p, e))); p = e + 1
+    }
+    const labels = {}
+    for (let p = labelAt; p + 5 <= poolAt;) {
+      const e = d.indexOf(0, p)
+      if (e < 0 || e + 5 > poolAt) break
+      const name = sjis.decode(d.subarray(p, e)), at = d.readUInt32LE(e + 1)
+      if (name && at < labelAt) labels[name] = at
+      p = e + 5
+    }
+    const ops = []
+    walkSce(d, crowdSpec(table), strings.length, labelAt, 8, ops, maxOps)
+    const starts = new Set(ops.map((o) => o[0]))
+    for (const o of ops) {
+      if ((o[1] === 'Goto' || o[1] === 'Gosub') && !starts.has(o[2][0]) && o[2][0] !== labelAt) throw Error(`CROWD sce jump @${o[0]} to non-instruction ${o[2][0]}`)
+      if (o[1] === 'If' && !starts.has(o[2][2]) && o[2][2] !== labelAt) throw Error(`CROWD sce branch @${o[0]} to non-instruction ${o[2][2]}`)
+    }
+    return { ops, strings, labels, codeEnd: labelAt }
+  }
+
+  // Decode instructions from `start` to the label table into `ops` (throws with @offset on the first mismatch).
+  function walkSce(d, spec, nStrings, labelAt, start, ops, maxOps = 400000) {
+    let p = start
+    const val = () => {
+      const t = d[p]
+      if (t === 0x40 || t === 0x41) { const v = ['v', t === 0x40 ? 'S' : 'F', d.readUInt16LE(p + 1)]; p += 3; return v }
+      if (t === 0x43) { const v = d.readInt32LE(p + 1); p += 5; return v }
+      throw Error(`CROWD sce value type 0x${t.toString(16)} @${p}`)
+    }
+    const read = (kinds) => kinds.map((k) => {
+      if (k === 'u8') return d[p++]
+      if (k === 'u16') { const v = d.readUInt16LE(p); p += 2; return v }
+      if (k === 'u32' || k === 'label') { const v = d.readUInt32LE(p); p += 4; return v }
+      if (k === 'str') { const v = d.readUInt32LE(p); p += 4; if (v >= nStrings) throw Error(`CROWD sce string #${v} outside pool`); return v }
+      if (k === 'val') return val()
+      if (k === 'f64') { const v = d.readDoubleLE(p); p += 8; return v }
+      throw Error('CROWD arg kind ' + k)
+    })
+    while (p < labelAt) {
+      const at = p, op = d[p++], s = spec.get(op)
+      ops.current = at
+      if (!s) throw Error(`CROWD sce unknown opcode 0x${op.toString(16)} @${at}`)
+      const [name, kinds, extra] = s
+      let args
+      if (name === 'Label') { const e = d.indexOf(0, p); if (e < 0 || e >= labelAt) throw Error('CROWD sce label unterminated'); args = [sjis.decode(d.subarray(p, e))]; p = e + 1 }
+      else if (name === 'Effect') { const t = d[p], ms = d.readUInt32LE(p + 1); p += 5; args = [t, ms, ...read({ 0x28: Array(5).fill('u8'), 0x46: ['u32'], 0x47: Array(4).fill('u32') }[t] || [])] }
+      else if (name === 'Select') { const n = d[p++]; args = []; for (let i = 0; i < n; i++) { args.push([d.readUInt32LE(p), d.readUInt32LE(p + 4)]); p += 8 } }
+      else if (name === 'Stack') {
+        const slot = val(), subs = []
+        for (;;) {
+          if (d[p] === spec.subBase + STACK_END) { p += 3; break }
+          const delay = val(), sub = d[p++], def = SUB[sub - spec.subBase]
+          if (!def) throw Error(`CROWD sce stack sub-op 0x${sub.toString(16)} @${p - 1}`)
+          subs.push([delay, def[0], read(def[1])])
+        }
+        args = [slot, subs]
+      } else args = read(kinds)
+      if (p > labelAt) throw Error(`CROWD sce instruction crosses label table @${at}`)
+      ops.push(extra === undefined ? [at, name, args] : [at, name, args, extra])
+      if (ops.length > maxOps) throw Error('CROWD sce instruction limit')
+    }
+    return ops
+  }
+
+
+  // ---------- opcode table without a readable exe ----------
+  // Protected (packed) exes hide the compiler table. Engine builds differ by a few contiguous renumbered runs, so
+  // start from the known build profiles and repair: move one run of opcodes so that the instruction where decoding
+  // stopped becomes valid, keep the variant that decodes furthest, and repeat until the whole program decodes with
+  // every jump on an instruction. Each attempt re-decodes only from the first instruction whose opcode changed meaning.
+  // Semantic check for inferred tables: the string pool is built from the script (deduplicated), so a correct decode
+  // references every string (0 unreferenced on all verified builds); misaligned decodes that still parse leave some unreferenced.
+  // string-argument positions per command, from the operand layouts (Text / Select handled separately)
+  const STR_ARGS = Object.assign(Object.fromEntries(Object.entries(A).map(([k, kinds]) => [k, kinds.flatMap((x, i) => (x === 'str' ? [i] : []))]).filter(([, v]) => v.length)), { Text: 'text', Select: 'select' })
+  function crowdStringCoverage(program) {
+    const used = new Set()
+    for (const [, name, args] of program.ops) {
+      const how = STR_ARGS[name]
+      if (how === 'text') args.slice(0, -1).forEach((i) => used.add(i))
+      else if (how === 'select') args.forEach(([, i]) => used.add(i))
+      else if (how) for (const i of how) used.add(args[i])
+      else if (name === 'Stack') for (const [, sub, a] of args[1]) { if (sub === 'EMT') used.add(a[1]); else if (sub === 'AnimeStart') used.add(a[0]); else if (sub === 'sep') used.add(a[1]) }
+    }
+    let firstGap = -1
+    for (let i = 0; i < program.strings.length; i++) if (!used.has(i)) { firstGap = i; break }
+    return { strings: program.strings.length, unreferenced: program.strings.length - used.size, firstGap, used }
+  }
+  const coverageOk = (program) => { const c = crowdStringCoverage(program); return c.unreferenced === 0 }
+  const specKey = (spec, op) => { const s = spec.get(op); return s ? s[0] + '|' + (s[2] || '') + '|' + s[1].join(',') + (s[0] === 'Stack' ? '|' + spec.subBase : '') : '' }
+  function crowdInferTable(plain, profiles, { rounds = 14, maxDelta = 10, beam = 4, budgetMs = 180000 } = {}) {
+    const d = plain, labelAt = d.readUInt32LE(0), poolAt = d.readUInt32LE(4)
+    if (labelAt < 8 || poolAt < labelAt || poolAt > d.length) throw Error('CROWD sce header offsets invalid')
+    let nStrings = 0
+    for (let p = poolAt; p < d.length;) { const e = d.indexOf(0, p); if (e < 0 || e === p) break; nStrings++; p = e + 1 }
+    const t0 = Date.now()
+    const attempt = (table, base) => {
+      const spec = crowdSpec(table), ops = []
+      let from = 0
+      if (base) {
+        from = base.trace.length
+        for (let i = 0; i < base.trace.length; i++) { const op = d[base.trace[i]]; if (specKey(spec, op) !== specKey(base.spec, op)) { from = i; break } }
+        for (let i = 0; i < from; i++) ops.push([base.trace[i]])
+      }
+      const start = from < (base?.trace.length ?? 0) ? base.trace[from] : base ? base.resume : 8
+      try {
+        walkSce(d, spec, nStrings, labelAt, start, ops)
+        // parsed to the end: accept only if every pool string is referenced; otherwise the pool order (strings are
+        // numbered by first use) locates the first misdecoded region, which becomes the next repair point
+        let program
+        try { program = decodeSce(d, table) } catch { return { ok: false, table, spec, at: 0, insn: 8, trace: [], resume: 8 } }
+        const c = crowdStringCoverage(program)
+        if (c.unreferenced === 0) return { ok: true, table, spec, program }
+        let first = program.ops.length - 1
+        for (let i = 0; i < program.ops.length; i++) {
+          const [, name, args] = program.ops[i], how = STR_ARGS[name]
+          const refs = how === 'text' ? args.slice(0, -1) : how === 'select' ? args.map((x) => x[1]) : Array.isArray(how) ? how.map((k) => args[k]) : []
+          if (refs.some((r) => r > c.firstGap)) { first = i; break }
+        }
+        const insnIndex = Math.max(0, first - 1), insn = program.ops[insnIndex][0]
+        return { ok: false, table, spec, at: insn, insn, trace: program.ops.slice(0, insnIndex).map((o) => o[0]), resume: insnIndex ? program.ops[insnIndex - 1][0] : 8 }
+      } catch (e) {
+        const m = /@(\d+)/.exec(e.message), at = m ? Number(m[1]) : start
+        return { ok: false, table, spec, at, insn: ops.current ?? start, trace: ops.map((o) => o[0]), resume: ops.length ? ops.at(-1)[0] : 8 }
+      }
+    }
+    const done = (r, profile, repairs) => ({ table: r.table, program: r.program, profile, repairs })
+    let states = []
+    for (const p of profiles) {
+      const r = attempt(p.table, null)
+      if (r.ok) return done(r, p.id, [])
+      states.push({ ...r, profile: p.id, repairs: [] })
+    }
+    const tableKey = (t) => Object.entries(t).sort().map((x) => x.join('=')).join(',')
+    const visited = new Set(states.map((s) => tableKey(s.table)))
+    states = states.sort((a, b) => b.at - a.at).slice(0, beam)
+    for (let round = 0; round < rounds && states.length; round++) {
+      const children = []
+      const push = (state, t, repair) => {
+        if (Date.now() - t0 > budgetMs) throw Error(`CROWD opcode table inference timed out (best ${states[0].profile} @${states[0].at})`)
+        if (Object.values(t).some((x) => x < 2 || x > 255) || new Set(Object.values(t)).size !== Object.keys(t).length) return null
+        const key = tableKey(t)
+        if (visited.has(key)) return null
+        visited.add(key)
+        const r = attempt(t, state), repairs = [...state.repairs, repair]
+        if (r.ok) return done(r, state.profile, repairs)
+        if (r.at > state.at) children.push({ ...r, profile: state.profile, repairs })
+        return null
+      }
+      for (const state of states) {
+        const ops = [...new Set(Object.values(state.table))].sort((a, b) => a - b)
+        const shifted = (b, e, delta) => { const t = {}; for (const [k, x] of Object.entries(state.table)) t[k] = x >= b && x < e ? x + delta : x; return t }
+        // 1) everything from a breakpoint upward (an inserted / removed command)
+        for (const b of ops) for (let delta = -maxDelta; delta <= maxDelta; delta++) if (delta) { const f = push(state, shifted(b, Infinity, delta), { from: b, to: null, delta }); if (f) return f }
+        // 2) one run near the failing instruction (a block moved)
+        const targets = [...new Set([d[state.insn], d[state.at], state.trace.length ? d[state.trace.at(-1)] : -1].filter((v) => v >= 0))]
+        for (const v of targets) for (const w of ops) {
+          const delta = v - w
+          if (!delta || Math.abs(delta) > maxDelta) continue
+          const wi = ops.indexOf(w)
+          for (const b of ops.slice(Math.max(0, wi - 12), wi + 1)) for (const e of [...ops.slice(wi + 1, wi + 26), Infinity]) { const f = push(state, shifted(b, e, delta), { from: b, to: e === Infinity ? null : e, delta }); if (f) return f }
+        }
+        // 3) an opcode no command maps to: a command this build has but the profile's build lacked (placed near it
+        //    in some known build)
+        const v = d[state.insn]
+        if (!state.spec.get(v)) for (const kw of KEYWORDS) {
+          if (kw in state.table || !(A[kw] || NOARGS.includes(kw) || kw === 'SelectMinigame')) continue
+          if (!profiles.some((p) => p.table[kw] !== undefined && Math.abs(p.table[kw] - v) <= 12)) continue
+          const f = push(state, { ...state.table, [kw]: v }, { add: kw, op: v }); if (f) return f
+        }
+      }
+      if (process.env.CROWD_INFER_DEBUG) console.error('round', round, 'children', children.length, 'best', children.length ? Math.max(...children.map((c) => c.at)) : '-')
+      if (!children.length) break
+      children.sort((a, b) => b.at - a.at)
+      states = []
+      for (const c of children) { if (states.length >= beam) break; if (!states.some((s) => s.at === c.at && s.insn === c.insn)) states.push(c) }
+    }
+    throw Error(`CROWD opcode table not inferable (best ${states[0]?.profile} reached @${states[0]?.at} of ${labelAt})`)
+  }
+
+  return { crowdDecrypt, crowdOpcodes, decodeSce, crowdInferTable, crowdStringCoverage }
+})()
+export const crowdLayoutEngine = CROWD
+export async function crowdLayoutOpcodes(sce, exes, { budgetMs = 120000 } = {}) {
+  // sce: Buffer of *_sce.dat; exes: [{ name, data }]. Returns { source, exe?, profile?, repairs, table }.
+  const plain = CROWD.crowdDecrypt(sce)
+  if (plain.length < 8 || plain.readUInt32LE(0) < 8 || plain.readUInt32LE(0) > plain.length || plain.readUInt32LE(4) > plain.length) throw new Error('早期 CROWD 剧本格式（sce.dat 没有标签表 / 字符串池头）暂不支持')
+  const exeTables = []
+  for (const exe of exes) {
+    let table
+    try { table = CROWD.crowdOpcodes(exe.data) } catch { continue }
+    try { CROWD.decodeSce(plain, table); return { source: 'exe', exe: exe.name, repairs: [], table } } catch { exeTables.push({ id: 'exe:' + exe.name, table }) }
+  }
+  const r = CROWD.crowdInferTable(plain, [...exeTables, ...CROWD_PROFILES], { budgetMs })
+  return { source: 'inferred', profile: r.profile, repairs: r.repairs, table: r.table }
 }

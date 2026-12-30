@@ -48,22 +48,34 @@ export async function indexCrowd({ root, cfg, names, scripts, media, add }) {
   const inDir = (n) => (dir ? n.startsWith(dir + '/') : true) ? (dir ? n.slice(dir.length + 1) : n) : null
   const local = names.map((n) => [n, inDir(n)]).filter(([, r]) => r !== null)
   // exe: the one whose compiler table parses (a launcher next to the game may exist one level up)
-  let table = null, exeName = ''
-  const exes = local.filter(([, r]) => /^[^/]+\.exe$/i.test(r)).map(([n]) => n).sort((a, b) => (path.posix.basename(a).toLowerCase().startsWith(stem.toLowerCase()) ? -1 : 1) - (path.posix.basename(b).toLowerCase().startsWith(stem.toLowerCase()) ? -1 : 1))
-  for (const n of exes) {
-    const file = path.join(root, n), size = (await stat(file)).size
-    if (size > 64 * 1024 * 1024) continue
-    try { table = crowdOpcodes(await readFile(file)); exeName = n; break } catch { /* not the engine exe */ }
+  const plain = crowdDecrypt(await readFile(path.join(root, sce)))
+  if (plain.length < 8 || plain.readUInt32LE(0) < 8 || plain.readUInt32LE(0) > plain.length || plain.readUInt32LE(4) > plain.length)
+    throw Error('CROWD 早期剧本格式（sce.dat 没有标签表 / 字符串池头）暂不支持：' + sce)
+  let program = null, exeName = '', opcodeSource = null, table = null
+  if (opts.opcodes?.table) {
+    // decided by gal-layout (exe table or inference, already validated there); the server only decodes
+    table = opts.opcodes.table
+    try { program = decodeSce(plain, table) } catch (e) { throw Error('配置里的 CROWD 操作码表与剧本不匹配（' + e.message.slice(0, 120) + '），请重跑 gal-layout') }
+    opcodeSource = { source: opts.opcodes.source || 'config', profile: opts.opcodes.profile, repairs: opts.opcodes.repairs || [], exe: opts.opcodes.exe }
+    exeName = opts.opcodes.exe || ''
+  } else {
+    // configs written before gal-layout recorded the table: read it from an unprotected exe (deterministic)
+    const exes = local.filter(([, r]) => /^[^/]+\.exe$/i.test(r)).map(([n]) => n).sort((a, b) => (path.posix.basename(a).toLowerCase().startsWith(stem.toLowerCase()) ? -1 : 1) - (path.posix.basename(b).toLowerCase().startsWith(stem.toLowerCase()) ? -1 : 1))
+    for (const n of exes) {
+      const file = path.join(root, n), size = (await stat(file)).size
+      if (size > 64 * 1024 * 1024) continue
+      try { table = crowdOpcodes(await readFile(file)); program = decodeSce(plain, table); exeName = n; opcodeSource = { source: 'exe', exe: n }; break } catch { table = null; program = null }
+    }
+    if (!program) throw Error('配置里没有 CROWD 操作码表（adapterOptions["crowd::sce"].opcodes），exe 也读不出可用的表：请用新版 gal-layout 重跑')
   }
-  if (!table) throw Error('CROWD engine exe with compiler table not found next to ' + sce)
-  const program = decodeSce(crowdDecrypt(await readFile(path.join(root, sce))), table)
   const definePath = local.find(([, r]) => r.toLowerCase() === stem.toLowerCase() + '_define.dat')?.[0]
   const define = definePath ? crowdDecrypt(await readFile(path.join(root, definePath))) : Buffer.alloc(0)
   const context = {
     format: 'crowd-context/1', family: 'crowd', stage, exe: exeName, script: sce, opcodes: table,
-    program, media, recollections: define.length ? crowdRecollections(define) : [], heroNames: { ...heroNames(define), ...(opts.heroNames || {}) },
+    program, opcodeSource, media, recollections: define.length ? crowdRecollections(define) : [], heroNames: { ...heroNames(define), ...(opts.heroNames || {}) },
     scenes: [], special: [], warnings: [], emote: {},
   }
+  if (opcodeSource.source === 'inferred') context.warnings.push('操作码表由 gal-layout 按已知版本推断（exe 受保护）：基于 ' + opcodeSource.profile + '，修正 ' + JSON.stringify(opcodeSource.repairs) + '；整段字节码、跳转与字符串引用已全部校验')
   const key = (kind, name) => kind + '/' + String(name).toLowerCase()
   // scene paths are relative to the resource root (the layout base, e.g. data/), the virtual index to the media dir
   const scanRoot = cfg.scan?.[0] && cfg.scan[0] !== '.' ? cfg.scan[0].replace(/\/+$/, '') + '/' : ''

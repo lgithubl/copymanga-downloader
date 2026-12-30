@@ -240,7 +240,9 @@ const A = {
 const NOARGS = ['VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Return', 'SkipStop', 'AutoStop', 'AutoSave', 'CgFullLoopStop', 'CgMidShow', 'ColorFilterColor', 'EffectShakeStop', 'EFENVSTOP', 'EFENVSTOPNR', 'MusicStop', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopStopABCDALL', 'VOICESTOP', 'MovieStop', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SelectCustomOn', 'SelectCustomOff', 'TextEnd']
 const COMPARE = ['==', '!=', '<', '>', '<=', '>=']
 // StackCommand sub-operations (stable 0xbc..0xca across the verified builds), each preceded by a delay value.
-const SUB = { 0xbc: ['cmm', ['val', 'val', 'val', 'u8', 'val']], 0xbd: ['sleep', []], 0xbe: ['EMT', ['val', 'str', 'u32']], 0xbf: ['EfShake', ['u32', 'u32', 'u32', 'u32']], 0xc0: ['EmoteSizeChange', ['val', 'val', 'val']], 0xc2: ['FlagSet', ['val', 'val']], 0xc3: ['sep', ['u16', 'str']], 0xc8: ['AnimeStart', ['str', ...Array(7).fill('val')]], 0xc9: ['AnimeStop', ['val']], 0xca: ['EmoteRotSet', ['val', 'val', 'val']] }
+// keyed by offset from the first StackCommand sub-operation (0xbc in the 2017/2020 builds)
+const SUB = { 0: ['cmm', ['val', 'val', 'val', 'u8', 'val']], 1: ['sleep', []], 2: ['EMT', ['val', 'str', 'u32']], 3: ['EfShake', ['u32', 'u32', 'u32', 'u32']], 4: ['EmoteSizeChange', ['val', 'val', 'val']], 6: ['FlagSet', ['val', 'val']], 7: ['sep', ['u16', 'str']], 12: ['AnimeStart', ['str', ...Array(7).fill('val')]], 13: ['AnimeStop', ['val']], 14: ['EmoteRotSet', ['val', 'val', 'val']] }
+const STACK_END = 8
 
 export function crowdSpec(table) {
   const spec = new Map([[0, ['Nop', []]], [1, ['Nop', []]]])
@@ -249,13 +251,18 @@ export function crowdSpec(table) {
     if (A[kw]) spec.set(op, [kw, A[kw]])
     else if (NOARGS.includes(kw)) spec.set(op, [kw, []])
   }
-  // Conditional jumps share one runtime handler: (op - 0x27) % 0x13 picks ==,!=,<,>,<=,>=.
-  for (let i = 0; i < 6; i++) { spec.set(0x27 + i, ['If', ['val', 'val', 'label'], COMPARE[i]]); spec.set(0x2d + i, ['If', ['val', 'val', 'label'], COMPARE[i]]); spec.set(0x3a + i, ['If', ['val', 'val', 'label'], COMPARE[i]]) }
+  // Opcodes without their own keyword are placed relative to neighbours (numbering shifts between builds):
+  // conditional jumps follow FlagRand (three groups ==,!=,<,>,<=,>= at +1, +7, +20 — 0x27/0x2d/0x3a when FlagRand=0x26).
+  const cond = (table.FlagRand ?? 0x26) + 1
+  for (let i = 0; i < 6; i++) for (const g of [0, 6, 19]) spec.set(cond + g + i, ['If', ['val', 'val', 'label'], COMPARE[i]])
   spec.set(table.Label, ['Label', []]); spec.set(table.Goto, ['Goto', ['label']]); spec.set(table.FlagSet ?? 0x1e, ['FlagSet', ['val', 'val']])
   const t = table.TextSet
   spec.set(t - 4, ['Text', ['str', 'str', 'str', 'u32'], 'voice']); spec.set(t - 3, ['Text', ['str', 'str', 'u32'], 'name']); spec.set(t - 2, ['Text', ['str', 'str', 'u32'], 'name2']); spec.set(t - 1, ['Text', ['str', 'u32'], 'plain'])
   spec.set(table.StackCommandSingle, ['Stack', []]); spec.set(table.StackCommandSingle + 1, ['Stack', []]); if (table.StackCommand !== undefined) spec.set(table.StackCommand, ['Stack', []])
-  spec.set(0x6a, ['Nop', []]); spec.set(0x6b, ['Nop', []]); spec.set(0x6c, ['Effect', [], 'nowait']); spec.set(0x6d, ['Effect', []])
+  // Effect is compiled as KeyEventCheck, a pause marker, then the effect: EffectNowait-2 .. EffectNowait+1
+  const nowait = table.EffectNowait ?? 0x6c
+  spec.set(nowait - 2, ['Nop', []]); spec.set(nowait - 1, ['Nop', []]); spec.set(nowait, ['Effect', [], 'nowait']); spec.set(nowait + 1, ['Effect', []])
+  spec.subBase = (table.StackCommandLoopCount ?? 0xbb) + 1
   if (table.SelectPrint !== undefined) spec.set(table.SelectPrint, ['Select', []])
   if (table.SelectMinigame !== undefined) spec.set(table.SelectMinigame, ['Select', []])
   return spec
@@ -282,8 +289,19 @@ export function decodeSce(plain, table, { maxOps = 400000 } = {}) {
     if (name && at < labelAt) labels[name] = at
     p = e + 5
   }
-  const spec = crowdSpec(table), ops = []
-  let p = 8
+  const ops = []
+  walkSce(d, crowdSpec(table), strings.length, labelAt, 8, ops, maxOps)
+  const starts = new Set(ops.map((o) => o[0]))
+  for (const o of ops) {
+    if ((o[1] === 'Goto' || o[1] === 'Gosub') && !starts.has(o[2][0]) && o[2][0] !== labelAt) throw Error(`CROWD sce jump @${o[0]} to non-instruction ${o[2][0]}`)
+    if (o[1] === 'If' && !starts.has(o[2][2]) && o[2][2] !== labelAt) throw Error(`CROWD sce branch @${o[0]} to non-instruction ${o[2][2]}`)
+  }
+  return { ops, strings, labels, codeEnd: labelAt }
+}
+
+// Decode instructions from `start` to the label table into `ops` (throws with @offset on the first mismatch).
+function walkSce(d, spec, nStrings, labelAt, start, ops, maxOps = 400000) {
+  let p = start
   const val = () => {
     const t = d[p]
     if (t === 0x40 || t === 0x41) { const v = ['v', t === 0x40 ? 'S' : 'F', d.readUInt16LE(p + 1)]; p += 3; return v }
@@ -294,13 +312,14 @@ export function decodeSce(plain, table, { maxOps = 400000 } = {}) {
     if (k === 'u8') return d[p++]
     if (k === 'u16') { const v = d.readUInt16LE(p); p += 2; return v }
     if (k === 'u32' || k === 'label') { const v = d.readUInt32LE(p); p += 4; return v }
-    if (k === 'str') { const v = d.readUInt32LE(p); p += 4; if (v >= strings.length) throw Error(`CROWD sce string #${v} outside pool`); return v }
+    if (k === 'str') { const v = d.readUInt32LE(p); p += 4; if (v >= nStrings) throw Error(`CROWD sce string #${v} outside pool`); return v }
     if (k === 'val') return val()
     if (k === 'f64') { const v = d.readDoubleLE(p); p += 8; return v }
     throw Error('CROWD arg kind ' + k)
   })
   while (p < labelAt) {
     const at = p, op = d[p++], s = spec.get(op)
+    ops.current = at
     if (!s) throw Error(`CROWD sce unknown opcode 0x${op.toString(16)} @${at}`)
     const [name, kinds, extra] = s
     let args
@@ -310,8 +329,8 @@ export function decodeSce(plain, table, { maxOps = 400000 } = {}) {
     else if (name === 'Stack') {
       const slot = val(), subs = []
       for (;;) {
-        if (d[p] === 0xc4) { p += 3; break }
-        const delay = val(), sub = d[p++], def = SUB[sub]
+        if (d[p] === spec.subBase + STACK_END) { p += 3; break }
+        const delay = val(), sub = d[p++], def = SUB[sub - spec.subBase]
         if (!def) throw Error(`CROWD sce stack sub-op 0x${sub.toString(16)} @${p - 1}`)
         subs.push([delay, def[0], read(def[1])])
       }
@@ -321,12 +340,7 @@ export function decodeSce(plain, table, { maxOps = 400000 } = {}) {
     ops.push(extra === undefined ? [at, name, args] : [at, name, args, extra])
     if (ops.length > maxOps) throw Error('CROWD sce instruction limit')
   }
-  const starts = new Set(ops.map((o) => o[0]))
-  for (const o of ops) {
-    if ((o[1] === 'Goto' || o[1] === 'Gosub') && !starts.has(o[2][0]) && o[2][0] !== labelAt) throw Error(`CROWD sce jump @${o[0]} to non-instruction ${o[2][0]}`)
-    if (o[1] === 'If' && !starts.has(o[2][2]) && o[2][2] !== labelAt) throw Error(`CROWD sce branch @${o[0]} to non-instruction ${o[2][2]}`)
-  }
-  return { ops, strings, labels, codeEnd: labelAt }
+  return ops
 }
 
 // *_define.dat: recollection titles are type-8 records {u32 8, u32 number, u32 1, text\0}.
@@ -344,4 +358,118 @@ export function crowdRecollections(plain) {
     p = e
   }
   return out.sort((a, b) => a.number - b.number)
+}
+
+// ---------- opcode table without a readable exe ----------
+// Protected (packed) exes hide the compiler table. Engine builds differ by a few contiguous renumbered runs, so
+// start from the known build profiles and repair: move one run of opcodes so that the instruction where decoding
+// stopped becomes valid, keep the variant that decodes furthest, and repeat until the whole program decodes with
+// every jump on an instruction. Each attempt re-decodes only from the first instruction whose opcode changed meaning.
+// Semantic check for inferred tables: the string pool is built from the script (deduplicated), so a correct decode
+// references every string (0 unreferenced on all verified builds); misaligned decodes that still parse leave some unreferenced.
+// string-argument positions per command, from the operand layouts (Text / Select handled separately)
+const STR_ARGS = Object.assign(Object.fromEntries(Object.entries(A).map(([k, kinds]) => [k, kinds.flatMap((x, i) => (x === 'str' ? [i] : []))]).filter(([, v]) => v.length)), { Text: 'text', Select: 'select' })
+export function crowdStringCoverage(program) {
+  const used = new Set()
+  for (const [, name, args] of program.ops) {
+    const how = STR_ARGS[name]
+    if (how === 'text') args.slice(0, -1).forEach((i) => used.add(i))
+    else if (how === 'select') args.forEach(([, i]) => used.add(i))
+    else if (how) for (const i of how) used.add(args[i])
+    else if (name === 'Stack') for (const [, sub, a] of args[1]) { if (sub === 'EMT') used.add(a[1]); else if (sub === 'AnimeStart') used.add(a[0]); else if (sub === 'sep') used.add(a[1]) }
+  }
+  let firstGap = -1
+  for (let i = 0; i < program.strings.length; i++) if (!used.has(i)) { firstGap = i; break }
+  return { strings: program.strings.length, unreferenced: program.strings.length - used.size, firstGap, used }
+}
+const coverageOk = (program) => { const c = crowdStringCoverage(program); return c.unreferenced === 0 }
+const specKey = (spec, op) => { const s = spec.get(op); return s ? s[0] + '|' + (s[2] || '') + '|' + s[1].join(',') + (s[0] === 'Stack' ? '|' + spec.subBase : '') : '' }
+export function crowdInferTable(plain, profiles, { rounds = 14, maxDelta = 10, beam = 4, budgetMs = 180000 } = {}) {
+  const d = plain, labelAt = d.readUInt32LE(0), poolAt = d.readUInt32LE(4)
+  if (labelAt < 8 || poolAt < labelAt || poolAt > d.length) throw Error('CROWD sce header offsets invalid')
+  let nStrings = 0
+  for (let p = poolAt; p < d.length;) { const e = d.indexOf(0, p); if (e < 0 || e === p) break; nStrings++; p = e + 1 }
+  const t0 = Date.now()
+  const attempt = (table, base) => {
+    const spec = crowdSpec(table), ops = []
+    let from = 0
+    if (base) {
+      from = base.trace.length
+      for (let i = 0; i < base.trace.length; i++) { const op = d[base.trace[i]]; if (specKey(spec, op) !== specKey(base.spec, op)) { from = i; break } }
+      for (let i = 0; i < from; i++) ops.push([base.trace[i]])
+    }
+    const start = from < (base?.trace.length ?? 0) ? base.trace[from] : base ? base.resume : 8
+    try {
+      walkSce(d, spec, nStrings, labelAt, start, ops)
+      // parsed to the end: accept only if every pool string is referenced; otherwise the pool order (strings are
+      // numbered by first use) locates the first misdecoded region, which becomes the next repair point
+      let program
+      try { program = decodeSce(d, table) } catch { return { ok: false, table, spec, at: 0, insn: 8, trace: [], resume: 8 } }
+      const c = crowdStringCoverage(program)
+      if (c.unreferenced === 0) return { ok: true, table, spec, program }
+      let first = program.ops.length - 1
+      for (let i = 0; i < program.ops.length; i++) {
+        const [, name, args] = program.ops[i], how = STR_ARGS[name]
+        const refs = how === 'text' ? args.slice(0, -1) : how === 'select' ? args.map((x) => x[1]) : Array.isArray(how) ? how.map((k) => args[k]) : []
+        if (refs.some((r) => r > c.firstGap)) { first = i; break }
+      }
+      const insnIndex = Math.max(0, first - 1), insn = program.ops[insnIndex][0]
+      return { ok: false, table, spec, at: insn, insn, trace: program.ops.slice(0, insnIndex).map((o) => o[0]), resume: insnIndex ? program.ops[insnIndex - 1][0] : 8 }
+    } catch (e) {
+      const m = /@(\d+)/.exec(e.message), at = m ? Number(m[1]) : start
+      return { ok: false, table, spec, at, insn: ops.current ?? start, trace: ops.map((o) => o[0]), resume: ops.length ? ops.at(-1)[0] : 8 }
+    }
+  }
+  const done = (r, profile, repairs) => ({ table: r.table, program: r.program, profile, repairs })
+  let states = []
+  for (const p of profiles) {
+    const r = attempt(p.table, null)
+    if (r.ok) return done(r, p.id, [])
+    states.push({ ...r, profile: p.id, repairs: [] })
+  }
+  const tableKey = (t) => Object.entries(t).sort().map((x) => x.join('=')).join(',')
+  const visited = new Set(states.map((s) => tableKey(s.table)))
+  states = states.sort((a, b) => b.at - a.at).slice(0, beam)
+  for (let round = 0; round < rounds && states.length; round++) {
+    const children = []
+    const push = (state, t, repair) => {
+      if (Date.now() - t0 > budgetMs) throw Error(`CROWD opcode table inference timed out (best ${states[0].profile} @${states[0].at})`)
+      if (Object.values(t).some((x) => x < 2 || x > 255) || new Set(Object.values(t)).size !== Object.keys(t).length) return null
+      const key = tableKey(t)
+      if (visited.has(key)) return null
+      visited.add(key)
+      const r = attempt(t, state), repairs = [...state.repairs, repair]
+      if (r.ok) return done(r, state.profile, repairs)
+      if (r.at > state.at) children.push({ ...r, profile: state.profile, repairs })
+      return null
+    }
+    for (const state of states) {
+      const ops = [...new Set(Object.values(state.table))].sort((a, b) => a - b)
+      const shifted = (b, e, delta) => { const t = {}; for (const [k, x] of Object.entries(state.table)) t[k] = x >= b && x < e ? x + delta : x; return t }
+      // 1) everything from a breakpoint upward (an inserted / removed command)
+      for (const b of ops) for (let delta = -maxDelta; delta <= maxDelta; delta++) if (delta) { const f = push(state, shifted(b, Infinity, delta), { from: b, to: null, delta }); if (f) return f }
+      // 2) one run near the failing instruction (a block moved)
+      const targets = [...new Set([d[state.insn], d[state.at], state.trace.length ? d[state.trace.at(-1)] : -1].filter((v) => v >= 0))]
+      for (const v of targets) for (const w of ops) {
+        const delta = v - w
+        if (!delta || Math.abs(delta) > maxDelta) continue
+        const wi = ops.indexOf(w)
+        for (const b of ops.slice(Math.max(0, wi - 12), wi + 1)) for (const e of [...ops.slice(wi + 1, wi + 26), Infinity]) { const f = push(state, shifted(b, e, delta), { from: b, to: e === Infinity ? null : e, delta }); if (f) return f }
+      }
+      // 3) an opcode no command maps to: a command this build has but the profile's build lacked (placed near it
+      //    in some known build)
+      const v = d[state.insn]
+      if (!state.spec.get(v)) for (const kw of KEYWORDS) {
+        if (kw in state.table || !(A[kw] || NOARGS.includes(kw) || kw === 'SelectMinigame')) continue
+        if (!profiles.some((p) => p.table[kw] !== undefined && Math.abs(p.table[kw] - v) <= 12)) continue
+        const f = push(state, { ...state.table, [kw]: v }, { add: kw, op: v }); if (f) return f
+      }
+    }
+    if (process.env.CROWD_INFER_DEBUG) console.error('round', round, 'children', children.length, 'best', children.length ? Math.max(...children.map((c) => c.at)) : '-')
+    if (!children.length) break
+    children.sort((a, b) => b.at - a.at)
+    states = []
+    for (const c of children) { if (states.length >= beam) break; if (!states.some((s) => s.at === c.at && s.insn === c.insn)) states.push(c) }
+  }
+  throw Error(`CROWD opcode table not inferable (best ${states[0]?.profile} reached @${states[0]?.at} of ${labelAt})`)
 }

@@ -72,7 +72,7 @@ async function buildClassicNativeIndex(root, cfg) {
     source.push([name, s.size, s.mtimeMs])
   }
   const sig = createHash('sha256')
-      .update(JSON.stringify([cfg.scriptDecoder==='bgi-native'?'bgi-native-v4':cfg.format==='musica'?'musica-native-v1':cfg.format==='crowd'?'crowd-native-v2':cfg.format==='catsystem2'?'catsystem2-native-v3':cfg.format==='sas5'?'sas5-native-v6':cfg.format==='ciel'?'ciel-native-v3':cfg.format==='softpal'?'softpal-native-v5':['qlie','fvp','ast'].includes(cfg.format)?'omega-native-v2':cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
+      .update(JSON.stringify([cfg.scriptDecoder==='bgi-native'?'bgi-native-v4':cfg.format==='musica'?'musica-native-v1':cfg.format==='crowd'?'crowd-native-v3':cfg.format==='catsystem2'?'catsystem2-native-v3':cfg.format==='sas5'?'sas5-native-v6':cfg.format==='ciel'?'ciel-native-v3':cfg.format==='softpal'?'softpal-native-v5':['qlie','fvp','ast'].includes(cfg.format)?'omega-native-v2':cfg.format==='imel'?'imel-native-v1':['noncolor','kag'].includes(cfg.format) ? 'jitaku-native-v3' : cfg.format === 'catsystem' ? CATSYSTEM_VERSION : cfg.format === 'exhibit' ? EXHIBIT_VERSION : VERSION, cfg, source]))
       .digest('hex'),
     key = root + '|' + cfg.dir + '|' + sig
   if (pending.has(key)) return pending.get(key)

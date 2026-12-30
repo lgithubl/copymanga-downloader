@@ -11,6 +11,8 @@ export const DEFAULT_OPTIONS = {
   stage: [1280, 720],
   heroNames: {},
   emoteSeed: null,
+  // keyword → opcode table chosen by gal-layout ({ source: exe|inferred, profile, repairs, table }); the server only decodes with it
+  opcodes: null,
   emoteOffset: [0, 0],
   initLabels: ['SetPosInit'],
   maxInstructions: 2000000,
