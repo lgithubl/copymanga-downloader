@@ -16,7 +16,7 @@ plan={'Game A':[['file','cg/BG010.gax'],['head','bgm/01.eog',64],['entry','voice
 (base/'plan.json').write_text(json.dumps(plan,ensure_ascii=False),encoding='utf8')
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_ANIM_MEDIA_PLAN=str(base/'plan.json'))   # 默认规则 = 本轮 ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_ANIM_MEDIA_PLAN=str(base/'plan.json'),GAL_COLLECT_RULES='^publisher:anim-media$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 j=json.loads((base/'out/info.json').read_text());assert j['rule']=='publisher:anim-media'and j['games']==1,j

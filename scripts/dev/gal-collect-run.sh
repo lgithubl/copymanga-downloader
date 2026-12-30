@@ -123,10 +123,11 @@ set -uo pipefail
 # 4.81 ANIM 精确目录探测：完整子游戏目录清单及每作最多4MiB引擎证据，源只读，不执行程序、不收完整媒体包或存档。
 # 4.82 ANIM（CROWD 引擎）第二轮：完整EXE/emotedriver/三个剧本dat、pck与psbpack索引+少量条目、gax/eog/mpg有界样本；每作64MiB，源只读。
 # 4.83 ANIM 媒体核验：按两作回想01实际引用的CG/语音/BGM头段及各一个E-mote模型定向采样；每作64MiB，源只读。
-VERSION="4.83"
+# 4.84 诊断 maid01（KiriKiri 被套成 UViewer 布局）与 SR_Syoujo2（ExHIBIT RLD 种子校验失败）：按目录名精确查找，完整清单、标准引擎证据、已保存条目配置（脱敏）、导出状态、exe / rld 等小控制文件；每作64MiB，源只读。
+VERSION="4.84"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:anim-media$'
+ROUND_RULES='^new-games:dec30-diag$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -241,7 +242,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec30-diag$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -4710,7 +4711,75 @@ def collect_publisher_probe():
     for name,data in {'games.tsv':''.join(rows),'manifest.tsv':''.join(manifest),'publisher-directories.tsv':''.join(directory_rows),'info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'rule':rule,'publisher':publisher_name,'games':len(games),'bytes':total},ensure_ascii=False)}.items():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
+def collect_named_diag():
+    """Exact-name game diagnosis: listing, standard engine probe, the saved item config (sanitized), exporter
+    state files and small native control files (exe / rld / tpm / startup scripts). Read-only, 64MiB per game."""
+    import unicodedata
+    from pathlib import Path
+    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'maid01,SR_Syoujo2').split(',')if n.strip()]
+    norm=lambda n:re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',n).casefold())
+    want={norm(n):n for n in names};found={};visited=0
+    for d,ds,fs in walk_follow(root):
+        visited+=1
+        if visited>50000:raise RuntimeError('Named diagnosis directory limit')
+        rel=os.path.relpath(d,root);depth=0 if rel=='.'else rel.count(os.sep)+1
+        k=norm(os.path.basename(d))
+        if k in want and k not in found:found[k]=d;ds[:]=[];continue
+        ds[:]=sorted(n for n in ds if depth<7 and not EXCL.search(n+'/')and n.lower()not in('arc','cache','00script','gal-download','node_modules','bundles','runs','repair-backups'))
+    missing=[want[k]for k in want if k not in found]
+    if not found:raise RuntimeError('Named diagnosis targets absent: '+', '.join(names))
+    total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
+    for i,(k,game)in enumerate(sorted(found.items(),key=lambda x:x[1]),1):
+        gid='g%02d'%i;items=list_files(game)
+        if len(items)>200000:raise RuntimeError('Named diagnosis file count limit: '+game)
+        payload=list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12));used=sum(len(b)for n,b,m in payload)
+        report={'sourceReadOnly':True,'game':os.path.relpath(game,root),'metadata':[],'exporter':[],'files':[]}
+        def keep(e,kind):
+            nonlocal used
+            if e.size>24*MB or used+e.size>60*MB:report['files'].append({'source':e.rel,'bytes':e.size,'kind':kind,'skipped':'byte limit'});return
+            with open(e.path,'rb')as f:b=f.read()
+            if len(b)!=e.size:raise RuntimeError('Named diagnosis source changed: '+e.rel)
+            name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
+            report['files'].append({'source':e.rel,'bytes':e.size,'kind':kind,'name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime))
+        for e in sorted(items,key=lambda e:(e.rel.count('/'),e.size)):
+            low=e.rel.lower();depth=low.count('/')
+            if re.search(r'(^|/)(save|savedata|userdata)(/|$)',low):continue
+            if depth<=1 and low.endswith('.exe')and not re.search(r'unins|setup|install|redist|dxsetup|directx',low):keep(e,'program')
+            elif depth<=2 and re.search(r'\.(rld|tpm|tjs|ks|ini|cfg)$',low)and e.size<=4*MB:keep(e,'control')
+            elif re.search(r'(^|/)arc/(native\.json|\.classic-stamp\.json|\.stamp\.json)$',low)or re.search(r'(^|/)arc/[^/]*report[^/]*\.json$',low):keep(e,'exporter')
+        gal=next((p for p in Path(game).parents if p.name=='gal'and p.parent.name=='library'),None)
+        if gal:
+            relg=os.path.relpath(game,str(gal)).replace(os.sep,'/')
+            for source in dict.fromkeys(['/data/library/gal/'+relg,game]):
+                ident=hashlib.sha1(('gal:'+unicodedata.normalize('NFC',source)).encode()).hexdigest();mf=gal.parent.parent/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json')
+                if not mf.is_file():continue
+                if mf.stat().st_size>4*MB:report['metadata'].append({'itemId':ident,'skipped':'exceeds4MiB'});continue
+                raw=json.loads(mf.read_text());cfg=raw.get('config',{})
+                fields=['game','containers','adapterOptions','scriptRoots','resourceRoots','scriptExtensions','encoding','indexSkip','limits','nodes']
+                report['metadata'].append({'itemId':ident,'source':raw.get('source'),'adapters':raw.get('adapters'),'title':raw.get('title'),'config':{k:cfg[k]for k in fields if k in cfg},'tags':[t for t in raw.get('tags',[])if isinstance(t,str)and t.startswith('Gal')]})
+        else:report['notes']=['library/gal ancestor not found; saved item config not captured']
+        report['sampleBytes']=used
+        payload.append(('__diag/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
+        listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
+        payload.insert(0,('__listing.tsv',listing,int(time.time())))
+        size=sum(len(b)for n,b,m in payload);total+=size
+        if size>64*MB or total>min(TOTAL_MAX,160*MB):raise RuntimeError('Named diagnosis byte limit exceeded')
+        split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
+        with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
+            with tarfile.open(fileobj=gz,mode='w|')as archive:
+                for name,data,mtime in payload:
+                    info=tarfile.TarInfo(gid+'/'+name);info.size=len(data);info.mtime=mtime;archive.addfile(info,io.BytesIO(data))
+                    manifest.append('%s\t%s\tdiag\t%s\t%d\t%d\t%s\n'%(gid,name,'new-games:dec30-diag',len(data),len(data),hashlib.sha256(data).hexdigest()))
+        split.close();rel=os.path.relpath(game,root)
+        rows.append('%s\t%s\t%s\t%d\t%d\t%d\n'%(gid,rel,','.join(engines_of(items)),len(items),len(payload),size))
+        say('%s %s: %d files; diagnosis %.2fMiB'%(gid,rel,len(items),size/MB))
+    for name,data in {'games.tsv':''.join(rows),'manifest.tsv':''.join(manifest),'info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'rule':'new-games:dec30-diag','names':names,'missing':missing,'games':len(found),'bytes':total},ensure_ascii=False)}.items():
+        with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
+
+
 def main():
+    if RULES_RE is not None and RULES_RE.pattern=='^new-games:dec30-diag$':
+        collect_named_diag();return
     if RULES_RE is not None and RULES_RE.pattern in('^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^publisher:pcm-context$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
