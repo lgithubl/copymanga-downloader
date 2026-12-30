@@ -19,7 +19,7 @@ for game,sub in [('Game A','data/'),('Game B','')]:
     (d/'save').mkdir();(d/'save/s.dat').write_bytes(b'PRIVATE')
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'))   # 默认规则 = 本轮 ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_COLLECT_RULES='^publisher:anim-detail$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 j=json.loads((base/'out/info.json').read_text());assert j['rule']=='publisher:anim-detail'and j['publisher']=='ANIM'and j['games']==2,j
