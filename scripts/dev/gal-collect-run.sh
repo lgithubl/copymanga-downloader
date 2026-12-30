@@ -120,10 +120,11 @@ set -uo pipefail
 # 4.72 Liquid / WASABI：仅原生剧本载荷、档案索引和代表资源头，每作32MiB封顶；源只读，不执行程序。
 # 4.71 Liquid / シルキーズプラス WASABI：精确目录探测，完整清单及每作最多4MiB引擎证据，源只读。
 # 4.68 sprite 定向探测：每作完整文件清单及最多4MiB引擎样本，不执行游戏，源只读。
-VERSION="4.80"
+# 4.81 ANIM 精确目录探测：完整子游戏目录清单及每作最多4MiB引擎证据，源只读，不执行程序、不收完整媒体包或存档。
+VERSION="4.81"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:pcm-media$'
+ROUND_RULES='^publisher:anim-probe$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -238,7 +239,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^publisher:anim-probe$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -4527,6 +4528,7 @@ def liquid_wasabi_media_files(items,label):
 
 def collect_publisher_probe():
     import unicodedata
+    anim=RULES_RE.pattern=='^publisher:anim-probe$'
     liquid_wasabi=RULES_RE.pattern in('^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$')
     sprite=RULES_RE.pattern in('^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$')
     minori=RULES_RE.pattern in('^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$')
@@ -4539,12 +4541,12 @@ def collect_publisher_probe():
     faultsa=RULES_RE.pattern in('^new-games:faultsa-detail$','^new-games:faultsa-d240$')
     fault=RULES_RE.pattern in('^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')
     amuse=RULES_RE.pattern in('^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$')
-    publisher_name='Liquid / シルキーズプラス WASABI'if liquid_wasabi else'sprite'if sprite else'minori'if minori else'pcm'if pcm else'くまのみそふと'if kumanomi else'eRONDO'if erondo else'Heliodor'if heliodor else'MONAKO'if monako else'Casket'if casket else'FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
-    rule=RULES_RE.pattern.strip('^$')if liquid_wasabi or sprite or minori or pcm or kumanomi or erondo or heliodor or monako or amuse or fault or casket else'publisher:omega-probe'
+    publisher_name='ANIM'if anim else'Liquid / シルキーズプラス WASABI'if liquid_wasabi else'sprite'if sprite else'minori'if minori else'pcm'if pcm else'くまのみそふと'if kumanomi else'eRONDO'if erondo else'Heliodor'if heliodor else'MONAKO'if monako else'Casket'if casket else'FaultSA'if faultsa else'FaultA / FaultS'if fault else'AMUSE CRAFT EROTICA'if amuse else'ωstar'
+    rule=RULES_RE.pattern.strip('^$')if anim or liquid_wasabi or sprite or minori or pcm or kumanomi or erondo or heliodor or monako or amuse or fault or casket else'publisher:omega-probe'
     publishers=[];visited=0;directory_rows=['relpath\trecognized_game\n'];near=[]
     def publisher(name):
         normalized=re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',name).casefold())
-        return normalized in ('liquid','シルキーズプラスwasabi')if liquid_wasabi else normalized=='sprite'if sprite else normalized=='minori'if minori else normalized=='pcm'if pcm else normalized=='くまのみそふと'if kumanomi else normalized=='erondo'if erondo else normalized=='heliodor'if heliodor else normalized=='monako'if monako else normalized=='casket'if casket else normalized=='faultsa'if faultsa else normalized in ('faulta','faults') if fault else normalized==('amusecrafterotica'if amuse else'ωstar')
+        return normalized=='anim'if anim else normalized in ('liquid','シルキーズプラスwasabi')if liquid_wasabi else normalized=='sprite'if sprite else normalized=='minori'if minori else normalized=='pcm'if pcm else normalized=='くまのみそふと'if kumanomi else normalized=='erondo'if erondo else normalized=='heliodor'if heliodor else normalized=='monako'if monako else normalized=='casket'if casket else normalized=='faultsa'if faultsa else normalized in ('faulta','faults') if fault else normalized==('amusecrafterotica'if amuse else'ωstar')
     for base in (root,os.path.join(root,'[G]'),os.path.join(root,'Archive'),*([os.path.join(root,'[G]','[]')]if faultsa else [])):
         if not os.path.isdir(base):continue
         if publisher(os.path.basename(base)):publishers.append(base)
@@ -4588,7 +4590,7 @@ def collect_publisher_probe():
         games=[g for g in games if any(unicodedata.normalize('NFKC',os.path.basename(g)).startswith(t)for t in targets)]
         if len(games)!=4:raise RuntimeError('AMUSE four-game compatibility targets missing: '+json.dumps(games,ensure_ascii=False))
 
-    if not games or len(games)>(64 if amuse or liquid_wasabi else 32):raise RuntimeError(publisher_name+' game count outside allowed range: '+str(len(games)))
+    if not games or len(games)>(64 if amuse or liquid_wasabi or anim else 32):raise RuntimeError(publisher_name+' game count outside allowed range: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
@@ -4598,7 +4600,7 @@ def collect_publisher_probe():
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
         size=sum(len(data)for name,data,mtime in payload);total+=size
-        if total>min(TOTAL_MAX,(256 if liquid_wasabi or sprite or minori else 128 if pcm else 320 if erondo and RULES_RE.pattern=='^publisher:erondo-media$'else 160 if erondo or heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
+        if total>min(TOTAL_MAX,(256 if anim or liquid_wasabi or sprite or minori else 128 if pcm else 320 if erondo and RULES_RE.pattern=='^publisher:erondo-media$'else 160 if erondo or heliodor else 160 if casket else 320 if amuse else 512 if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else 64)*MB):raise RuntimeError('Publisher evidence byte limit exceeded')
         split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
         with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
             with tarfile.open(fileobj=gz,mode='w|')as archive:
@@ -4612,7 +4614,7 @@ def collect_publisher_probe():
         with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(data)
 
 def main():
-    if RULES_RE is not None and RULES_RE.pattern in('^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^publisher:pcm-context$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
+    if RULES_RE is not None and RULES_RE.pattern in('^publisher:anim-probe$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^publisher:pcm-context$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
         collect_publisher_probe();return
     if RULES_RE is not None and RULES_RE.pattern=='^directory:ddd-access$':
         collect_ddd_access();return
