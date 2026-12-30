@@ -61,6 +61,7 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 export const ADAPTER_RULES = {
   "sas5::sec5": {"dir":"arc","mainScript":"","maxCommands":200000,"maxBranches":64,"maxWait":3,"fade":0.25},
   "ciel::txt": {"dir":"arc","stage":[1024,768],"encoding":"shift_jis","indexKeys":["FaultSA","while"],"sharedResources":{},"maxCommands":150000,"maxBranches":128,"animationFps":60,"maxWait":3,"initialVariables":{},"animation":true},
+  "crowd::sce": {"dir":"arc","stage":[1280,720],"heroNames":{},"emoteSeed":null,"emoteOffset":[0,0],"initLabels":["SetPosInit"],"maxInstructions":2000000,"maxSteps":20000,"maxBranches":16,"maxPasses":8,"maxCommands":200000,"maxWait":3},
   "softpal::src": {"dir":"arc","stage":[1280,720],"encoding":"shift_jis","profile":"registered","maxCommands":1000000,"maxWait":3,"standingHeight":1.5},
   "qlie::scene": {"dir":"arc","stage":[1280,720],"maxCommands":300000,"maxWait":5,"initialVariables":{}},
   "fvp::hcb": {"dir":"arc","stage":[800,600],"maxCommands":20000000,"bodyTextSlot":0,"speakerTextSlot":5},
@@ -2054,6 +2055,119 @@ export const LAYOUTS = {
         ]
       }
     }
+  ]
+},
+  "crowd": {
+  "title": "CROWD / ANIM",
+  "kind": "crowd",
+  "detector": "classicNative",
+  "family": "crowd::",
+  "bases": [
+    "",
+    "data"
+  ],
+  "searchDepth": 3,
+  "anchors": [
+    "*_sce.dat"
+  ],
+  "siblings": [],
+  "markers": [
+    "*_system.dat"
+  ],
+  "scriptRoots": [
+    {
+      "id": "native",
+      "dir": "arc/script",
+      "label": "剧情"
+    }
+  ],
+  "resourceRoots": [
+    ""
+  ],
+  "adapters": [
+    "crowd::sce"
+  ],
+  "adapterOptions": {
+    "crowd::sce": {
+      "dir": {
+        "path": [
+          "arc"
+        ]
+      }
+    }
+  },
+  "ruleTables": [
+    "crowd::sce"
+  ],
+  "ruleOverrides": {},
+  "engine": {
+    "classify": [],
+    "containers": {
+      "enabled": true,
+      "dir": "arc",
+      "scan": [
+        "."
+      ],
+      "scriptExt": "crowd",
+      "mode": "hybrid",
+      "format": "crowd",
+      "flat": false,
+      "rules": [],
+      "maxEntries": 200000,
+      "maxTotalMB": 8192,
+      "scriptDecoder": "crowd-sce"
+    }
+  },
+  "config": {
+    "scriptExtensions": [
+      "crowd"
+    ],
+    "namesFiles": [],
+    "thumbsDirs": [],
+    "hiddenDirs": [],
+    "labels": {},
+    "merge": [],
+    "views": [],
+    "groups": [],
+    "dirThumbs": [],
+    "scriptThumbs": [],
+    "scriptIndex": [],
+    "thumbFallback": {
+      "overlays": true,
+      "prefer": [
+        "cg",
+        "stand",
+        "bg"
+      ],
+      "scanSteps": 300,
+      "max": 3
+    },
+    "sceneMarkers": [],
+    "pageSize": 100,
+    "thumbRender": {
+      "enabled": true
+    }
+  },
+  "count": [
+    {
+      "dir": "arc/script",
+      "ext": ".crowd",
+      "depth": 8
+    }
+  ],
+  "cover": [
+    {
+      "dir": ".",
+      "match": "\\.(?:png|jpe?g|webp|ico)$",
+      "flags": "i",
+      "pick": "first",
+      "fromMedia": true
+    }
+  ],
+  "avatars": [],
+  "expectedDirs": [],
+  "notes": [
+    "CROWD / ANIM 原生 *_sce.dat：操作码表从游戏自己的 exe 读取；GAX / EOG / PCK / psbpack（E-mote）按需解码。回想 = MemNN 到 VideoEnd，剧情按流程图节点 NNN-NNN 分脚本。抖动、色彩层、模糊、缩放等原生演出保留脚本偏移诊断。"
   ]
 },
   "softpal": {
@@ -5671,8 +5785,8 @@ function canonField(key, value) {
         scan: scan.length ? [...new Set(scan)] : ['.'],
         scriptDecoder: typeof value.scriptDecoder === 'string' && value.scriptDecoder ? value.scriptDecoder : 'advhd-ws2',
         scriptExt: typeof value.scriptExt === 'string' && /^[a-z0-9]{1,10}$/.test(value.scriptExt) ? value.scriptExt : 'advhd',
-        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'musica','catsystem2'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
-        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'musica','catsystem2'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
+        format: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'edo', 'sakana', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'musica','catsystem2','crowd'].includes(value.format) ? value.format : 'willplus', flat: value.flat === true,
+        mode: ['buriko', 'pf8', 'arcfam', 'krkr', 'xfl', 'dsm', 'mhp', 'arcdrama', 'tomoe', 'imys', 'pac', 'age', 'systemc', 'catsystem', 'exhibit', 'unity-native', 'nekopack', 'ypf', 'bishop', 'noncolor', 'kag', 'imel', 'qlie', 'fvp', 'ast', 'softpal', 'ciel', 'sas5', 'musica','catsystem2','crowd'].includes(value.format) || value.mode !== 'files' ? 'hybrid' : 'files',
         rules,
         maxEntries: numIn(value.maxEntries, 200000, 1, 1000000), maxTotalMB: numIn(value.maxTotalMB, 8192, 1, 65536),
         emote: (() => {   // 和 config.mjs 的 DEFAULT_CONTAINERS.emote / 校验一致

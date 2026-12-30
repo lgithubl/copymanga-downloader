@@ -1551,3 +1551,15 @@ Native replay lists feed the special-scene catalog, and normal thumbnail/scene-m
 FaultSA可作为一个G导入，layout按目录路径声明A/S共享图包，列表分剧情/原生回想/动态CG/GirlsSide。通用导入下拉选Ciel / RPM，再改rootDir、game.id及title。运行时使用现有Node和ffmpeg，图片/语音/视频按需读取原包并缓存；不执行游戏EXE。布局、配置、真实素材验证和已知限制见 [FaultSA分析](../../../scripts/dev/gal-fault-20261206.md)。
 
 本G的`adapterOptions["ciel::txt"]`可调整`stage`、`encoding`、`indexKeys`、`sharedResources`、`initialVariables`、`animationFps`、`maxCommands`、`maxBranches`、`maxWait`。`animation:false`禁用眨眼并优先使用循环CG声明的静态图。常规剧本按文件提供入口；跨文件下一段、未支持效果及原包缺失资源会记录源脚本/行号诊断。
+
+
+### CROWD / ANIM (`crowd::sce`)
+
+アニム（hs-crowd）系的自家引擎，`format: crowd`，走 classic-native 那一层。导入下拉选「CROWD / ANIM」，layout 按 `*_sce.dat` + `*_system.dat` 找本体（bases 含 `data/`，启动器在上一层的也能认）。不执行游戏 EXE，只读：
+- **加密**：`*_sce.dat` / `*_define.dat` / `*_system.dat` / `.gax` = `00 00 00 01` + 16 字节密钥 + 滚动 XOR（与 GARbro `Crowd/ImageGAX.cs` 相同）；`.gax` 解出 PNG，2 的幂贴图（如 1280×720 放在 2048×2048 左上）在外面全透明时裁到舞台。
+- **包**：`*_wave.pck` / `cg/psbpack.dat` = 条目数 + {0, 偏移, 大小} + 名字表；`.eog` = `CRM\0` + 4 字节 + Ogg。E-mote 头加密种子从同目录 `emotedriver.dll` 自动找（`emoteSeed` 可指定）；A8 贴图展开成 RGBA8。
+- **剧本**：body = 标签表偏移 + 字符串池偏移 + 字节码 + {名字, 偏移} + 按序号引用的字符串池。**操作码编号随引擎版本变**（已见 2017 / 2020 两版在 0xd7 之后错一位），所以「命令名 → 操作码」从游戏自己的 exe 里读（编译器的 push 命令名 → stricmp → push 操作码 → call emit），每个命令的操作数格式按命令名固定（取自同一 exe 的运行时解释器：u8 / u16 / u32 / 类型值 `40|41`+u16 变量、`43`+u32 立即数）；文本指令 = `TextSet − 4..1`（语音+名字+台词 / 名字+台词 / … / 台词）。
+- **场景**：回想 = `MemNN` 播到第一个 `VideoEnd`（或跳进 ViewEnd 块），标题与简介取自 `*_define.dat` 的 type-8 记录；剧情 = 每个流程图节点标签 `NNN-NNN[a-z]*` 一个脚本，播到下一个节点标签接着播那个节点，选项按 `SelectDefault N` case 表编进读取图。`@[漢字:かな]` 注音、`@n` 换行、`@k` / `@gn01` / `@gn02` 主人公名（`define.dat` 的名字表，`heroNames` 可改）。
+- **映射**：`CgFull` + 随后的 `Effect` → 带淡入的 bg；`CgMidAuto 槽, *.psb` → E-mote（`native` 坐标：舞台 1280×720、槽位 x 由 `SetPosInit` 系子程序算出、缩放 `EMOTESizeSetLocal`），`CgEmoteAnimSet` → 差分时间轴，`StackCommand` 的 EMT 序列取最后一个表情；`MusicPlay N` → `bgm/NN`，`WPD` → se，`SoundEffectPlayLoopABCD` / `SEPLADTalk` → bgvoice，`MoviePlay*` → movie（ffmpeg 转 mp4）。等待循环里的 `TimeGet` 用单调时钟、`ClickGet` 视为已点击。
+- **未实现**（只进 `stats.raw` / `stats.rawAt`，带脚本字节偏移）：`CycloneSet/Stop`、`AnimeStage`、`CFSC`、`ColorFilter` / `ColorLayerChange*`、`EmoteRotSet`、`CgEmoteUnionMove/Size`、`CgMidBlendMode`、StackCommand 的 `cmm` / `sleep` / `sep` 等。E-mote 的纵向基准（`emoteOffset`）需要对照真实画面再定。
+- 测试：`scripts/dev/gal-crowd-native-selftest.mjs`（合成：加解密、包、exe 操作码表、字节码、VM；`GAL_CROWD_FIXTURE=<目录>` 时用 `make-crowd-fixture.mjs` 从采集数据拼出的真实目录跑导入 → layout → 导出 → 每个脚本 → 读资源）。真实浏览器：`fe-gal-crowd-native-selftest.mjs`（背景 / CG、E-mote 出画、原生语音播放）。分析、采集轮次与验证记录见 [ANIM 接入记录](../../../scripts/dev/gal-anim-20261230.md)。

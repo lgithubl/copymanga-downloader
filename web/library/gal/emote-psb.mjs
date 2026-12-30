@@ -106,7 +106,20 @@ export function convertEmotePsb(buf, { seed = null, order = 'auto', maxDepth = 6
     }
     return convertEmotePsb(patchPsbString(appendTextureResources(data,replacements),'DXT5','RGBA8'),{order,maxDepth,stencilFallback})
   }
-  for (const t of textures) if (t.type !== 'RGBA8') throw new Error(`贴图格式 ${t.type} 没做（支持 RGBA8 / DXT5）`)
+  // A8 (alpha-only, e.g. CROWD/ANIM light layers): white RGB + stored alpha, written in the stored byte order.
+  if(textures.some(t=>t.type==='A8')){
+    const replacements=new Map(),resources=psb.resources(),stored=order==='auto'?(spec==='win'?'bgra':'rgba'):order,map=ORDERS[stored]
+    if(!map)throw Error('E-mote texture byte order invalid')
+    for(const t of textures.filter(t=>t.type==='A8')){
+      const source=resources[t.pixel.resource],w=Number(t.width),h=Number(t.height)
+      if(!source||source.length<w*h)throw Error('E-mote A8 texture resource absent or short')
+      const raw=Buffer.alloc(w*h*4,255)
+      for(let i=0;i<w*h;i++)raw[i*4+map[3]]=source[i]
+      replacements.set(t.pixel.resource,raw)
+    }
+    return convertEmotePsb(patchPsbString(appendTextureResources(data,replacements),'A8','RGBA8'),{order,maxDepth,stencilFallback})
+  }
+  for (const t of textures) if (t.type !== 'RGBA8') throw new Error(`贴图格式 ${t.type} 没做（支持 RGBA8 / DXT5 / A8）`)
   const stored = order === 'auto' ? (spec === 'win' ? 'bgra' : 'rgba') : order
   const map = ORDERS[stored]
   if (!map) throw new Error(`textureOrder 只能是 auto / ${EMOTE_TEXTURE_ORDERS.join(' / ')}`)

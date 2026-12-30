@@ -3,6 +3,7 @@ import {catsystem2CstAdapter} from './catsystem2-cst.mjs'
 import {sas5Sec5Adapter} from './sas5-sec5.mjs'
 import {nekopackTextAdapter} from './nekopack-text.mjs'
 import {cielTxtAdapter} from './ciel-txt.mjs'
+import { crowdSceAdapter } from './crowd-sce.mjs'
 import {softpalSrcAdapter} from './softpal-src.mjs'
 import {qlieSceneAdapter} from './qlie-scene.mjs'
 import {fvpHcbAdapter} from './fvp-hcb.mjs'
@@ -158,6 +159,7 @@ export function sniffGalAdapter(text, allowed = null, adapterOptions = null) {
 }
 
 registerGalAdapter(cielTxtAdapter)
+registerGalAdapter(crowdSceAdapter)
 registerGalAdapter(softpalSrcAdapter)
 registerGalAdapter(qlieSceneAdapter)
 registerGalAdapter(fvpHcbAdapter)

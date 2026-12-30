@@ -29,6 +29,7 @@ const MODULES = {
   'sas5::sec5':'sas5-sec5',
   'nekopack::text':'nekopack-text',
  "ciel::txt":"ciel-txt",
+ 'crowd::sce':'crowd-sce',
  "softpal::src":"softpal-src",
  "qlie::scene":"qlie-scene",
  "fvp::hcb":"fvp-hcb",
