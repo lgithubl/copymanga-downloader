@@ -10,7 +10,7 @@ mf=base/'data'/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json');mf.pare
 mf.write_text(json.dumps({'source':src,'adapters':['krkr::scn'],'title':'maid01','config':{'game':{'id':'krkr::game'},'adapterOptions':{},'secretish':'NOPE'},'tags':['Gal游戏: x','other']}))
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_DIAG_NAMES='maid01,SR_Syoujo2')   # 默认规则 = 本轮 ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_DIAG_NAMES='maid01,SR_Syoujo2',GAL_COLLECT_RULES='^new-games:dec30-diag$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 j=json.loads((base/'out/info.json').read_text());assert j['rule']=='new-games:dec30-diag'and j['games']==2 and j['missing']==[],j
