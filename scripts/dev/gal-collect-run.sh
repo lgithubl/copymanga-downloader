@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="4.93"
+VERSION="4.94"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec30-diag$'
@@ -4777,7 +4777,7 @@ def collect_named_diag():
     state files and small native control files (exe / rld / tpm / startup scripts). Read-only, 64MiB per game."""
     import unicodedata
     from pathlib import Path
-    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'isaku_re,yumeutsutsu').split(',')if n.strip()]
+    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'yumeutsutsu').split(',')if n.strip()]
     norm=lambda n:re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',n).casefold())
     want={norm(n):n for n in names};found={};visited=0
     for d,ds,fs in walk_follow(root):
@@ -4854,6 +4854,29 @@ def collect_named_diag():
                         name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
                         report['files'].append({'source':e.rel+'#'+nm,'bytes':len(b),'origSize':orig,'offset':off,'kind':'archive-entry','name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime))
             except(OSError,struct.error,UnicodeDecodeError)as err:report['files'].append({'source':e.rel,'kind':'archive-entry','error':str(err)[:120]})
+        # 4.94: TinkerBell image entries by Data00 index (file#k): {u32 files; per file 3 lists of u32 n + n*16 (a,size,offset,_)}
+        tpick=[x.strip()for x in(os.environ.get('GAL_DIAG_TOMOE_PICK')or'12#1,0#1,0#12,0#18,1#0,10#0,10#42,10#44,10#55,10#60,10#294,10#306,9#42,9#44,9#60,9#294,9#306,11#16,11#17,11#22').split(',')if re.fullmatch(r'\d+#\d+',x.strip())]
+        idxe=next((e for e in items if e.rel.lower()=='resources/data00.dat'),None)
+        if idxe and tpick and idxe.size<=16*MB:
+            with open(idxe.path,'rb')as f:ib=f.read()
+            table={};p=4;nfiles=struct.unpack('<I',ib[:4])[0]if len(ib)>=4 else 0
+            try:
+                for fi in range(min(nfiles,4096)):
+                    for lst in range(3):
+                        n=struct.unpack('<I',ib[p:p+4])[0];p+=4
+                        if lst==0:
+                            for k in range(n):a,size,off=struct.unpack('<III',ib[p+16*k:p+16*k+12]);table[(fi,k)]=(a,size,off)
+                        p+=16*n
+            except struct.error:report['files'].append({'source':idxe.rel,'kind':'tomoe-image','error':'index truncated'})
+            byname={e.rel.lower():e for e in items}
+            for key in tpick:
+                fi,k=map(int,key.split('#'));hit=table.get((fi,k));de=byname.get('resources/data%03d.dat'%fi)
+                if not hit or not de:report['files'].append({'source':'Data%03d#%d'%(fi,k),'kind':'tomoe-image','error':'absent'});continue
+                a,size,off=hit
+                if off+size>de.size or size>24*MB or used+size>60*MB:report['files'].append({'source':de.rel+'#'+str(k),'bytes':size,'kind':'tomoe-image','skipped':'byte limit'});continue
+                with open(de.path,'rb')as f:f.seek(off);b=f.read(size)
+                name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
+                report['files'].append({'source':de.rel+'#'+str(k),'bytes':len(b),'decoded':a,'offset':off,'kind':'tomoe-image','name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime if False else de.mtime))
         # 4.92: heads of movie sub-archives (dat/mov_*.arc) for dynamic CG identification
         for e in [e for e in sorted(items,key=lambda e:e.rel.lower())if re.search(r'(^|/)dat/mov_[^/]*\.arc$',e.rel.lower())][:3]:
             with open(e.path,'rb')as f:b=f.read(min(e.size,256*1024))
