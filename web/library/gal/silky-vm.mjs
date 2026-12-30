@@ -1,12 +1,18 @@
 import{initialState,applyCommand}from '../../static/gal-engine.js'
 // Bounded MES stack interpreter. Executes data instructions, never Windows code.
 export function silkyFunctions(lib){const result=new Map();for(let i=2;i<lib.ops.length;i++){const x=lib.ops[i];if(x.op!==22)continue;const id=lib.ops[i-1],argc=lib.ops[i-2];if(id.op!==50||argc.op!==50||argc.arg<0||argc.arg>32)throw Error('Silky library registration invalid');result.set(id.arg,{argc:argc.arg,start:i+1,end:x.arg})}return result}
-export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxSteps=20000,resolve=x=>x,isCg=name=>/^EV[0-9]/i.test(name),initialContext=null,onNative=null,profile='classic',emoteComposite='native'}={}){
+export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxSteps=20000,resolve=x=>x,isCg=name=>/^EV[0-9]/i.test(name),initialContext=null,onNative=null,profile='classic',emoteComposite='native',overlayModel='cg-diff',stage=[1280,720],hotspots=null}={}){
  const modern=profile!=='classic';const seed=initialContext?structuredClone(initialContext):null,display=seed?.display||initialState(),funcs=silkyFunctions(library),globals=new Map(seed?.globals||[]),events=[],diagnostics={},calls={},stackMaps=new WeakMap();let instructions=0,commands=[],source=0,message=-1,choiceIndex=0,options=[],pending=null,blocked=null,next='',actors=new Map(seed?.actors||[]),actorMemory=new Map(seed?.actorMemory||[])
  if(seed){if(display.bg)commands.push({op:'bg',...display.bg});if(display.bgZoom)commands.push({op:'bgZoom',...display.bgZoom});for(const overlay of display.overlays||[])commands.push({op:'overlay',...overlay});if(display.bgm)commands.push({op:'bgm',src:display.bgm})}
- const emoteSlots=new Set(),movieSlots=new Set()
+ const emoteSlots=new Set(),movieSlots=new Set(),layerSlots=new Set()
+ // overlayModel 'layers' (遺作 re): native(29,[layer,x,name,1,12]) draws a full-canvas AKB on its own numbered layer;
+ // higher layer numbers sit on top, inner 11 clears every layer. Default 'cg-diff' keeps the single WASABI diff slot.
+ const [stageW,stageH]=Array.isArray(stage)&&stage.length===2&&stage.every(v=>v>0)?stage.map(Number):[1280,720]
+ const clearLayers=()=>{for(const slot of layerSlots)emit({op:'overlayOff',slot});layerSlots.clear()}
+
  const get=(type,k)=>globals.get(type+':'+k)??0,set=(type,k,v)=>globals.set(type+':'+k,v)
- const emit=c=>{commands.push(c);applyCommand(display,c)},flush=()=>{if(commands.length){events.push({source,commands});commands=[];if(events.length>maxSteps)throw Error('Silky scene step limit')}}
+ let progressAt=0
+ const emit=c=>{commands.push(c);applyCommand(display,c);if(c.op==='text')progressAt=instructions},flush=()=>{if(commands.length){events.push({source,commands});commands=[];if(events.length>maxSteps)throw Error('Silky scene step limit')}}
  const diag=(op,at,args)=>{const key=op;diagnostics[key]=(diagnostics[key]||0)+1;emit({op:'raw',cmd:key,args:JSON.stringify({script:data.name,offset:at,message,args}).slice(0,700)})}
  const resource=(name,kind)=>{const video=modern&&kind==='image'&&/\.akb$/i.test(name)?resolve(name.replace(/\.akb$/i,'.mp4'),'video-optional'):'';const hit=video||resolve(name,kind);if(!hit)diag('unresolved-'+kind,source,name);return hit}
  const arithmetic=(op,a,b)=>{switch(op){case 52:return typeof a==='string'||typeof b==='string'?String(a)+String(b):(a+b)|0;case 53:return(a-b)|0;case 54:return Math.imul(a,b);case 55:return b?Math.trunc(a/b):0;case 56:return b?a%b:0;case 57:return 0;case 58:return +(!!a&&!!b);case 59:return +(!!a||!!b);case 60:return a&b;case 61:return a|b;case 62:return +(a<b);case 63:return +(a>b);case 64:return +(a<=b);case 65:return +(a>=b);case 66:return +(a===b);case 67:return +(a!==b)}}
@@ -27,7 +33,10 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
   }
   if(modern&&id===29&&sub===1002&&args.at(-2)===3){for(const slot of movieSlots)emit({op:'overlayOff',slot});movieSlots.clear();return undefined}
   if(modern&&id===29&&sub===5&&name){emit({op:'speaker',segments:[{text:name.replace(/^【|】$/g,'')}]});return undefined}
-  if(modern&&id===29&&(sub===42&&args.length===1||sub===43||sub===210&&args.length===2&&args[0]===4)){
+  // Only a call whose result the script consumes (store / compare / branch / arithmetic) is the exploration menu;
+  // titles such as 遺作 re issue native(29,…,43) as a plain UI call and continue straight into dialogue.
+  const consumed=(()=>{const nx=site?.program?.ops[site.next];return !!nx&&((nx.op>=12&&nx.op<=19)||nx.op===20||(nx.op>=52&&nx.op<=67))})()
+  if(modern&&id===29&&(sub===42&&args.length===1||sub===43&&consumed||sub===210&&args.length===2&&args[0]===4)){
    // This is the native exploration UI, not MES dialogue selection (syscall 20).
    // Its button hit map is not yet decoded: preserve a precise boundary instead
    // of inventing numbered options or choosing a fabricated engine return value.
@@ -39,7 +48,7 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
    if(sub===10)target=name.replace(/\.akb$/i,'.ui.png')
    if(modern&&sub===13&&inner===1&&/_H[0-9]+\.AKB$/i.test(name))target=name.replace(/\.akb$/i,'.face.png')
    const src=resource(target,'image');if(!src)return undefined
-   if(sub===12){if(inner===0||modern&&inner===10){emit({op:'overlayOff',slot:'silky:camera'});emit({op:'overlayOff',slot:'silky:cg-diff'});emit({op:'bgZoom',scale:1,x:0,y:0});emit({op:'overlayOff',slot:'silky:bg-video'});const movie=/\.mp4$/i.test(src),poster=movie?resolve(name.replace(/\.akb$/i,'.png'),'image'):src;if(poster)emit({op:'bg',src:poster,cg:isCg(name)});if(movie)emit({op:'overlay',slot:'silky:bg-video',src,video:true,under:true,stage:[1280,720],fit:'contain',z:-100,cg:isCg(name),loop:true})}else if(inner===1)emit({op:'overlay',slot:'silky:cg-diff',src,stage:[1280,720],fit:'none',anchor:[0,0],x:(nums.at(-1)||0)-640,y:(nums.at(-2)||0)-360,z:1,cg:true});else diag('image-12-'+inner,at,args);return undefined}
+   if(sub===12){if(inner===0||modern&&inner===10){emit({op:'overlayOff',slot:'silky:camera'});emit({op:'overlayOff',slot:'silky:cg-diff'});emit({op:'bgZoom',scale:1,x:0,y:0});emit({op:'overlayOff',slot:'silky:bg-video'});const movie=/\.mp4$/i.test(src),poster=movie?resolve(name.replace(/\.akb$/i,'.png'),'image'):src;if(poster)emit({op:'bg',src:poster,cg:isCg(name)});if(movie)emit({op:'overlay',slot:'silky:bg-video',src,video:true,under:true,stage:[1280,720],fit:'contain',z:-100,cg:isCg(name),loop:true})}else if(inner===1&&overlayModel==='layers'){const layer=Number(nums.at(-2))||0,slot='silky:layer:'+layer;layerSlots.add(slot);emit({op:'overlay',slot,src,stage:[stageW,stageH],fit:'none',anchor:[0,0],x:(Number(nums.at(-1))||0)-stageW/2,y:-stageH/2,z:1+layer/100,cg:isCg(name)})}else if(inner===1)emit({op:'overlay',slot:'silky:cg-diff',src,stage:[1280,720],fit:'none',anchor:[0,0],x:(nums.at(-1)||0)-640,y:(nums.at(-2)||0)-360,z:1,cg:true});else diag('image-12-'+inner,at,args);return undefined}
    if(sub===10){if([6,7,8].includes(inner))emit({op:'overlay',slot:'silky:ui:'+inner,src,stage:[1280,720],fit:'none',anchor:[0,0],x:-720,y:-40,scaleX:0.4,scaleY:0.4,z:100+inner});else diag('portrait-10-'+inner,at,args);return undefined}
    if(modern&&sub===13&&inner===17){
     const pos=Number(args.at(-3))||0,scale=Number(args[3])/100,src=resource(name,'image')
@@ -62,7 +71,7 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
   if(id===29&&sub===13&&args.at(-2)===4){const mask=args.at(-3);for(const pos of actors.keys()){if(Number.isInteger(mask)&&!(actorMemory.get(pos)?.flags&mask))continue;emit({op:'overlayOff',slot:'silky:actor:'+pos+':body'});emit({op:'overlayOff',slot:'silky:actor:'+pos+':face'});actors.delete(pos)}return undefined}
   if(id===29&&sub===13&&args.at(-2)===10){const n=args.slice(-5,-2),from=n[2],to=n[1],previous=actorMemory.get(from);if(!previous){diag('actor-move-without-body',at,args);return undefined}const position=i=>i===1?-300:i===2||i===3?300:0,geometry={...previous.geometry,x:previous.geometry.x+position(to)-position(from),z:10+to*2};for(const part of['body','face'])emit({op:'overlayOff',slot:'silky:actor:'+from+':'+part});actors.delete(from);actorMemory.delete(from);actors.set(to,geometry);actorMemory.set(to,{...previous,geometry});emit({op:'overlay',slot:'silky:actor:'+to+':body',src:previous.src,...geometry,kind:'stand'});if(previous.faceSrc)emit({op:'overlay',slot:'silky:actor:'+to+':face',src:previous.faceSrc,...geometry,z:geometry.z+1,kind:'stand'});return undefined}
   if(id===29&&sub===13&&args.at(-2)===2)return undefined // publish the prepared character set
-  if(id===29&&sub===12&&args.at(-2)===11){emit({op:'overlayOff',slot:'silky:cg-diff'});return undefined}
+  if(id===29&&sub===12&&args.at(-2)===11){emit({op:'overlayOff',slot:'silky:cg-diff'});clearLayers();return undefined}
   if(id===29&&sub===12&&args.at(-2)===4){emit({op:'bgZoom',merge:true,x:Number(args.at(-4))||0,y:Number(args.at(-3))||0});return undefined}
   if(id===29&&sub===12&&args.at(-2)===5){emit({op:'bgZoom',merge:true,scale:(Number(args.at(-3))||100)/100});return undefined}
   if(id===29&&sub===11){emit({op:'speaker',segments:name?[{text:name.replace(/^【|】$/g,'')}]:[]});return undefined}
@@ -70,8 +79,13 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
    flush();const key='silky:choice:'+choiceIndex,selected=decisions[choiceIndex++];if(selected===undefined){pending={key,options:options.map(x=>({...x})),source:at};throw STOP}
    if(!options.some(o=>o.value===selected))throw Error('Silky choice value invalid');options=[];return selected
   }
+  // 遺作 re (Azurite remake): the library menu loop polls native(1,[2]) for the picked op-27 value (raw, -1 = none yet).
+  if(modern&&id===1&&sub===2&&args.length===1&&options.length){
+   flush();const key='silky:choice:'+choiceIndex,selected=decisions[choiceIndex++];if(selected===undefined){pending={key,options:options.map(x=>({...x})),source:at};throw STOP}
+   if(!options.some(o=>o.value===selected))throw Error('Silky choice value invalid');options=[];return selected-1
+  }
   if((id===15||id===16||id===18)&&name&&/\.(ogg|wav|mp3)$/i.test(name)){const kind=id===15?'bgm':id===16?'se':/\.ogg$/i.test(name)?'voice':'se',src=resource(name,kind);if(src)emit({op:kind,src});return undefined}
-  if(id===21&&name&&/\.mes$/i.test(name)){next=name.replace(/\.mes$/i,'');return undefined}
+  if(id===21&&name&&/\.mes$/i.test(name)){next=name.replace(/\.mes$/i,'');if(args.at(-1)===0)throw STOP;return undefined} // mode 0 = jump: nothing after it runs (遺作 re loops back otherwise); mode 1 (Fuyukuru fk028a) keeps the last target
   if(id===22){if(sub===3)flush();return undefined}
   // Engine query defaults are deterministic reader values; no mouse/timer/main-menu loops.
   if(id===25)return 0
@@ -85,11 +99,40 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
   diag('syscall-'+id,at,args);return 0
  }
  const STOP=Symbol('choice')
+ // A native call always leaves a slot: discarded by the next call's argument splice, read as 0 when a later
+ // instruction consumes it (e.g. 遺作 re stores native(29,17) a few pushes later). Never fabricates arguments.
+ const VOID=Symbol('void')
+ // hotspots {type,verb,area} (遺作 re: 4/21/13): rooms poll the mouse each frame and dispatch
+ //   `if var[verb]==V && var[area]==A` blocks. Reading mode tours them in script order: every look/talk block once,
+ //   transfer blocks (a .mes jump inside) last; nothing left → the room is done. Off by default.
+ const tour=hotspots&&[hotspots.type,hotspots.verb,hotspots.area].every(Number.isInteger)?{...hotspots,chains:null,visited:new Set(),done:false,idle:0,seen:new Map(),fresh:0}:null
+ const hotspotChains=program=>{
+  const o=program.ops,map=new Map(o.map((x,i)=>[x.at,i])),blocks=[]
+  for(let i=0;i+9<o.length;i++){
+   const q=o.slice(i,i+10)
+   if(q[0].op===50&&q[0].arg===tour.verb&&q[1].op===tour.type&&q[2].op===50&&q[3].op===66&&q[4].op===50&&q[4].arg===tour.area&&q[5].op===tour.type&&q[6].op===50&&q[7].op===66&&q[8].op===58&&q[9].op===20){
+    const skip=map.get(q[9].arg);if(skip===undefined)continue
+    let exit=false;for(let j=i+10;j<skip;j++)if(o[j].op===51&&typeof o[j].arg==='string'&&/\.mes$/i.test(o[j].arg)){exit=true;break}
+    blocks.push({start:i,skip,verb:q[2].arg,area:q[6].arg,exit})
+   }
+  }
+  const byStart=new Map(blocks.map(b=>[b.start,b])),heads=new Map(),inner=new Set(blocks.filter(b=>byStart.has(b.skip)).map(b=>b.skip))
+  for(const b of blocks){if(inner.has(b.start))continue;const chain=[];let c=b;while(c&&chain.length<4096){chain.push(c);c=byStart.get(c.skip)}heads.set(b.start,chain)}
+  return heads
+ }
  function run(program,locals=[],start=0,end=Infinity,depth=0){
   if(depth>32)throw Error('Silky library call depth limit');let map=stackMaps.get(program);if(!map){map=new Map(program.ops.map((x,i)=>[x.at,i]));stackMaps.set(program,map)}
   const stack=[];let i=start
-  const pop=()=>{if(!stack.length)throw Error(`Silky ${program.name} stack underflow @${program.ops[i-1]?.at}`);return stack.pop()}
+  const pop=()=>{if(!stack.length)throw Error(`Silky ${program.name} stack underflow @${program.ops[i-1]?.at}`);const v=stack.pop();return v===VOID?0:v}
   while(i<program.ops.length&&program.ops[i].at<end){if(++instructions>maxInstructions)throw Error(`Silky ${data.name} instruction limit @${program.ops[i].at}`)
+   // Frame loops that only poll input (e.g. a final click-wait the engine leaves by switching scripts) end the reading run.
+   if(tour&&instructions-progressAt>200000){tour.idleEnd=true;throw STOP}
+   if(tour&&program===data){tour.chains||=hotspotChains(data);const chain=tour.chains.get(i);if(chain){
+    const all=[...tour.chains.values()].flat(),looks=all.some(b=>!b.exit&&!tour.visited.has(b.start))
+    const pick=chain.find(b=>!b.exit&&!tour.visited.has(b.start))||(!looks&&chain.find(b=>b.exit&&!tour.visited.has(b.start)))
+    if(pick){tour.idle=0;tour.visited.add(pick.start);set(tour.type,tour.verb,pick.verb);set(tour.type,tour.area,pick.area)}
+    else{set(tour.type,tour.verb,0);set(tour.type,tour.area,-1);if(++tour.idle>64||all.every(b=>tour.visited.has(b.start))){tour.done=true;throw STOP}} // other chains / timed events get their frames
+   }}
    const x=program.ops[i++],op=x.op,v=x.arg;if(program===data)source=x.at
    if(op===50||op===51)stack.push(v)
    else if([2,3,4,5,7,8,9].includes(op))stack.push(get(op,pop()))
@@ -100,8 +143,8 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
    else if(op===20||op===21){if(op===21||!pop()){const target=map.get(v);if(target===undefined){if(v===end)return stack;throw Error(`Silky ${program.name} bad jump @${x.at}`)}i=target}}
    else if(op===22)i=map.get(v)??program.ops.length
    else if(op===23){const id=pop(),f=funcs.get(id);if(!f)throw Error(`Silky ${data.name} @${source} missing library ${id}`);const args=Array.from({length:f.argc},pop).reverse(),returned=run(library,args,f.start,f.end,depth+1);stack.push(...returned)}
-   else if(op===24){const id=pop(),args=stack.splice(0),returned=native(id,args,x.at,{program,next:i});if(returned!==undefined)stack.push(returned)}
-   else if(op===25){flush();message=v;emit({op:'speaker',segments:[]})}
+   else if(op===24){const id=pop(),args=stack.splice(0).filter(v=>v!==VOID),returned=native(id,args,x.at,{program,next:i});stack.push(returned===undefined?VOID:returned)}
+   else if(op===25){if(tour&&program===data){const seen=tour.seen.get(v);if(seen===undefined)tour.fresh++;else if(seen===tour.fresh+':'+tour.visited.size){tour.idleEnd=true;throw STOP}tour.seen.set(v,tour.fresh+':'+tour.visited.size)}flush();message=v;emit({op:'speaker',segments:[]})} // replies re-said with no new message and no new hotspot since = idle frames: the tour ends
    else if(op===26)options=[]
    else if(op===27){const value=pop();let text='';for(let j=i;j<program.ops.length&&program.ops[j].at<v;j++){const o=program.ops[j];if(o.op===10||o.op===11)text+=o.arg;else if(o.op===28)text+='\n'}options.push({value:Number(value)+1,segments:[{text}]});i=map.get(v)??program.ops.length}
    else if(op===10||op===11){const last=commands.at(-1);if(last?.op==='text')last.segments[0].text+=v;else emit({op:'text',segments:[{text:v}]})}
@@ -112,5 +155,5 @@ export function runSilky(data,library,{decisions=[],maxInstructions=2000000,maxS
   return stack
  }
  try{run(data)}catch(e){if(e!==STOP)throw e}flush()
- return{events,pending,blocked,next,instructions,diagnostics,calls,context:{globals:[...globals],actors:[...actors],actorMemory:[...actorMemory],display}}
+ return{events,pending,blocked,next,...(tour?{hotspotTour:{visited:tour.visited.size,done:tour.done,...(tour.idleEnd?{idleEnd:true}:{})}}:{}),instructions,diagnostics,calls,context:{globals:[...globals],actors:[...actors],actorMemory:[...actorMemory],display}}
 }

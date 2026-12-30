@@ -4,7 +4,7 @@ import{createIndexResolver}from'../resolve.mjs'
 import{runSilky}from'../silky-vm.mjs'
 import{compileReadGraph}from'../read-graph.mjs'
 export const ADAPTER_ID='silky::mes'
-export const DEFAULT_OPTIONS={resDir:'arc/res',scriptDir:'arc/script',library:'LIBLARY',entryFrom:{},profile:'classic',emoteComposite:'native',storyPattern:'^FK[0-9_]',specialPattern:'',maxInstructions:2000000,maxSteps:20000,maxBranches:8,maxPasses:8,maxCommands:200000,cgMatch:'(?:^|/)EV[0-9]'}
+export const DEFAULT_OPTIONS={resDir:'arc/res',scriptDir:'arc/script',library:'LIBLARY',entryFrom:{},profile:'classic',emoteComposite:'native',storyPattern:'^FK[0-9_]',specialPattern:'',maxInstructions:2000000,maxSteps:20000,maxBranches:8,maxPasses:8,maxCommands:200000,cgMatch:'(?:^|/)EV[0-9]',overlayModel:'cg-diff',stage:[1280,720],hotspots:null}
 const options=createOptionsReader(DEFAULT_OPTIONS)
 export const sniff=t=>/^\s*\{\s*"format"\s*:\s*"silky-mes\/1"/.test(String(t))
 const data=t=>{try{const d=JSON.parse(t);return d.format==='silky-mes/1'&&Array.isArray(d.ops)?d:null}catch{return null}}
@@ -28,14 +28,17 @@ export function parse(text,ctx={},meta={}){
  const cfg=ctx.cfg||options(meta.options),nodes=[],stats={messages:0,choices:0,raw:{},unresolved:{},notes:['Silky MES 只读解释；随机数固定为0。未支持的原生效果保留脚本、偏移及源消息诊断；探索菜单尚未接入时停止于菜单，独立剧情可从列表进入。']};if(cfg.emoteComposite==='legacy-stencil')stats.notes.push('E-mote 三个以上区域的复合蒙版使用兼容裁剪；双区域眼部蒙版保留。复杂模型控制与嘴型仍见未支持指令。');const leaves=[];let branches=0
  const resolve=(name,kind)=>{const target=name.replace(/\.akb$/i,'.png'),hit=ctx.resolver?.resolve(target)||(!ctx.hasIndex?target:'');if(!hit&&kind!=='video-optional')stats.unresolved[target]=(stats.unresolved[target]||0)+1;return hit}
  const cg=safeRegex(cfg.cgMatch)
- const compile=(decisions,prefix=0)=>{
+ const compile=(decisions,prefix=0,seen=new Map())=>{
   if(++branches>cfg.maxBranches)throw Error('Silky choice branch limit')
-  const run=runSilky(d,ctx.library,{decisions,maxInstructions:cfg.maxInstructions,maxSteps:cfg.maxSteps,profile:cfg.profile,emoteComposite:cfg.emoteComposite,resolve,initialContext:ctx.entries?.[d.name.toUpperCase()],isCg:name=>Boolean(cg?.test(name))});if(run.blocked){stats.incomplete||=[];stats.incomplete.push(run.blocked)}Object.assign(stats.raw,run.diagnostics);for(const e of run.events)for(const c of e.commands)if(c.op==='stand'&&c.parts?.some(p=>p.emote)){stats.emote||={referenced:0,resolved:0};stats.emote.referenced++;stats.emote.resolved++}
+  const run=runSilky(d,ctx.library,{decisions,maxInstructions:cfg.maxInstructions,maxSteps:cfg.maxSteps,profile:cfg.profile,emoteComposite:cfg.emoteComposite,overlayModel:cfg.overlayModel,stage:cfg.stage,hotspots:cfg.hotspots,resolve,initialContext:ctx.entries?.[d.name.toUpperCase()],isCg:name=>Boolean(cg?.test(name))});if(run.blocked){stats.incomplete||=[];stats.incomplete.push(run.blocked)}Object.assign(stats.raw,run.diagnostics);for(const e of run.events)for(const c of e.commands)if(c.op==='stand'&&c.parts?.some(p=>p.emote)){stats.emote||={referenced:0,resolved:0};stats.emote.referenced++;stats.emote.resolved++}
   const start=nodes.length
   for(const e of run.events.slice(prefix)){nodes.push({commands:e.commands,source:e.source,endStep:e.commands.some(c=>c.op==='text'),next:nodes.length+1});for(const c of e.commands)if(c.op==='text')stats.messages++}
-  if(run.pending){const c=run.pending,choiceNode=nodes.length;stats.choices++;nodes.push({commands:[{op:'choice',var:c.key,options:c.options}],source:c.source,endStep:true,next:choiceNode+1})
+  // A menu that comes back with identical variables (遺作 re "keep climbing") links to its ancestor instead of unrolling forever.
+  const loopKey=run.pending&&run.pending.source+'|'+JSON.stringify([...run.context.globals].filter(([,v])=>v!==0).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0))
+  if(run.pending&&seen.has(loopKey)){const back=seen.get(loopKey);if(nodes.length===start)return back;nodes.at(-1).next=back;return start}
+  if(run.pending){const c=run.pending,choiceNode=nodes.length;stats.choices++;seen=new Map(seen).set(loopKey,choiceNode);nodes.push({commands:[{op:'choice',var:c.key,options:c.options}],source:c.source,endStep:true,next:choiceNode+1})
    const tests=c.options.slice(0,-1).map(option=>{const at=nodes.length;nodes.push({test:{var:c.key,op:'==',value:option.value},yes:-1,no:-1,commands:[],source:c.source});return at})
-   const children=c.options.map(option=>compile([...decisions,option.value],run.events.length))
+   const children=c.options.map(option=>compile([...decisions,option.value],run.events.length,seen))
    if(!tests.length)nodes[choiceNode].next=children[0]
    for(let i=0;i<tests.length;i++){nodes[tests[i]].yes=children[i];nodes[tests[i]].no=tests[i+1]??children.at(-1)}
   }else{if(nodes.length===start)nodes.push({commands:[],source:0,next:-1});nodes.at(-1).next=-1;leaves.push({node:nodes.length-1,script:run.next})}

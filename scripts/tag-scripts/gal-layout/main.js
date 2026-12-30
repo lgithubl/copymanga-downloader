@@ -169,7 +169,10 @@ export const ADAPTER_RULES = {
   "maxBranches": 8,
   "maxPasses": 8,
   "maxCommands": 200000,
-  "cgMatch": "(?:^|/)EV[0-9]"
+  "cgMatch": "(?:^|/)EV[0-9]",
+  "overlayModel": "cg-diff",
+  "stage": [1280, 720],
+  "hotspots": null
 },
   "edo::ikunyu": {
   "resDir": "arc/res",
@@ -6605,6 +6608,14 @@ async function detectSilky(scope){
   config.containers.emote={...config.containers.emote,enabled:!chapter,driver:'emotedriver.dll'}
   config.views=[];config.groups=[];config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:HG|EV_)',pick:'each',max:8},{label:'CG 切换',kind:'cmd',op:'overlay',match:'(?:HG|EV_)',pick:'each',max:8}]
   scope.logs.push('识别原生 Azurite MES 布局：按剧本章节/回想分组；图声、模型和视频按需读取')
+  // 遺作 re 类（FLOOR*.MES 探索型）：剧情 = 开场/事件/结局，回想 = EX_；整屏 AKB 按层号叠立绘（K*），1920×1080；没有 E-mote
+  if(!chapter&&names.some(n=>/^FLOOR[0-9]+\.MES$/i.test(n))&&names.some(n=>/^EX_[0-9]+-[0-9]+\.MES$/i.test(n))){
+   count=names.filter(n=>/^(?:OPENIN|A[0-9]|ENDING)[^.]*\.MES$/i.test(n)).length
+   Object.assign(config.adapterOptions['silky::mes'],{storyPattern:'^(?:OPENIN|A[0-9]|ENDING)',specialPattern:'^EX_',cgMatch:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',overlayModel:'layers',stage:[1920,1080],hotspots:{type:4,verb:21,area:13}})
+   config.containers.emote={...config.containers.emote,enabled:false}
+   config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',pick:'each',max:8}]
+   scope.logs.push('识别探索型 Azurite（遺作 re 类）：开场/事件/结局为剧情，EX_ 为回想；立绘按层号叠加（1920×1080）；房间热点按脚本顺序逐个调查后走出口；道具×区域回应表（*_A）不展开')
+  }
  }
  const found=makeFound(scope,loc.entry,loc,config,{count:async()=>count,cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||(modern?'silky::game':'silky::fuyukuru');if(!modern)for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
