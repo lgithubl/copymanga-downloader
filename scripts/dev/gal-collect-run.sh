@@ -130,7 +130,8 @@ set -uo pipefail
 # 4.88 诊断 yumeutsutsu + isaku_re（同 4.87 规则）。
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
-VERSION="4.90"
+# 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
+VERSION="4.91"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec30-diag$'
@@ -4776,7 +4777,7 @@ def collect_named_diag():
     state files and small native control files (exe / rld / tpm / startup scripts). Read-only, 64MiB per game."""
     import unicodedata
     from pathlib import Path
-    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'yumeutsutsu,isaku_re').split(',')if n.strip()]
+    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'isaku_re').split(',')if n.strip()]
     norm=lambda n:re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',n).casefold())
     want={norm(n):n for n in names};found={};visited=0
     for d,ds,fs in walk_follow(root):
@@ -4821,8 +4822,15 @@ def collect_named_diag():
             low=e.rel.lower();depth=low.count('/')
             if re.search(r'(^|/)(save|savedata|userdata)(/|$)',low):continue
             if depth<=1 and low.endswith('.exe')and not re.search(r'unins|setup|install|redist|dxsetup|directx',low):keep(e,'program')
-            elif depth<=2 and re.search(r'\.(rld|tpm|tjs|ks|ini|cfg)$',low)and e.size<=4*MB:keep(e,'control')
+            elif depth<=2 and re.search(r'\.(rld|tpm|tjs|ks|ini|cfg|xml)$',low)and e.size<=4*MB:keep(e,'control')
+            elif depth==0 and low=='script.arc'and e.size<=16*MB:keep(e,'script-archive')
             elif re.search(r'(^|/)arc/(native\.json|\.classic-stamp\.json|\.stamp\.json)$',low)or re.search(r'(^|/)arc/[^/]*report[^/]*\.json$',low):keep(e,'exporter')
+        # 4.91: heads of root-level archives (the probe may sample only sub-directory media)
+        for e in sorted(items,key=lambda e:e.rel.lower()):
+            if '/'not in e.rel and e.rel.lower().endswith('.arc')and e.rel.lower()!='script.arc':
+                with open(e.path,'rb')as f:b=f.read(min(e.size,256*1024))
+                name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
+                report['files'].append({'source':e.rel,'bytes':len(b),'sourceBytes':e.size,'kind':'archive-head','name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime))
         gal=next((p for p in Path(game).parents if p.name=='gal'and p.parent.name=='library'),None)
         if gal:
             relg=os.path.relpath(game,str(gal)).replace(os.sep,'/')
