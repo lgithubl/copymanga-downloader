@@ -16,6 +16,9 @@ def silky_arc(entries):
     off=4+len(idx);idx=b''
     for nm,b in entries:idx+=bytes([len(nm)])+bytes((ord(c)-(len(nm)-i))&255 for i,c in enumerate(nm))+struct.pack('>III',len(b),len(b),off);off+=len(b);data+=b
     return struct.pack('<I',len(idx))+idx+data
+yume=root/'[G]/W/夢現の作品'
+for n in['Arc00.dat','Arc04.dat','Arc06.dat']:(yume/n).write_bytes(n.encode()*10)
+(yume/'Resources').mkdir();(yume/'Resources/Data00.dat').write_bytes(b'IDX'*10);(yume/'Resources/Data001.dat').write_bytes(b'BIG'*10)
 isaku=root/'[G]/V/別タイトル'
 (isaku/'layer.arc').write_bytes(silky_arc([('A01.AKB',b'AKB '+b'A'*60),('NOPE.AKB',b'AKB '+b'N'*40),('K01F.AKB',b'AKB '+b'K'*30)]))
 (isaku/'dat').mkdir();(isaku/'dat/mov_a07_a.arc').write_bytes(b'MOVHEAD'+bytes(300000))
@@ -43,6 +46,7 @@ assert ('program','game.exe')in seen and ('control','ExHIBIT.ini')in seen and ('
 iso=[(f['kind'],f['source'])for f in []]
 assert ('archive-entry','layer.arc#A01.AKB')in seen and ('archive-entry','layer.arc#K01F.AKB')in seen and not any(x[1].endswith('#NOPE.AKB')for x in seen),seen
 assert ('archive-head','dat/mov_a07_a.arc')in seen,seen
+assert ('tomoe-script','Arc04.dat')in seen and ('tomoe-script','Arc00.dat')in seen and ('tomoe-script','Resources/Data00.dat')in seen and not any(x[1]in('Arc06.dat','Resources/Data001.dat')for x in seen),seen
 for archive in(base/'out').glob('*.part-*'):
     with tarfile.open(archive)as t:
         names=t.getnames();rep=json.load(t.extractfile(next(n for n in names if n.endswith('__diag/index.json'))))
