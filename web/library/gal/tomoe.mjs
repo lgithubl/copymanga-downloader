@@ -300,7 +300,9 @@ const BG_LAYERS = new Set([132, 120, 127, 117, 121, 9999])
 const CLEAR_FROM = 816
 const CG_LAYERS = new Set([2, 140, 141])   // H 场景的 CG 画在这几层（4 层多是标题 / 字幕）
 const CG_MIN_DRAWS = 4                    // 一节里这几层上画了至少这么多张图才算「有 CG」
-export function splitChapters(buf, { minTexts = 20, sceneTexts = 80, sceneMax = 300, indexTable } = {}) {
+// drawOps / clearFrom：同 tomoe::arc04 的参数（gal-layout 写）；默认 = 友恵 $204 [… 图号@2 … 层@4]、图号 ≥ 816 清层
+export function splitChapters(buf, { minTexts = 20, sceneTexts = 80, sceneMax = 300, indexTable, drawOps, clearFrom } = {}) {
+  const draw = sceneDraw(drawOps, clearFrom)
   const records = parseScriptRecords(buf)
   if (indexTable) {
     const table = parseResourceTable(indexTable).filter(row => row.type === 'a')
@@ -318,7 +320,7 @@ export function splitChapters(buf, { minTexts = 20, sceneTexts = 80, sceneMax = 
       const texts = events.filter(ev => ev[0] === 'T').length
       const control = events.filter(ev => ev[0] === '#' && [1,2,8,10,134,135,136].includes(ev[1]))
       if (!texts || control.length) { skipped.push({ resource: entry.id, texts, reason: control.length ? 'control-flow/menu/debug' : 'not-story', controls: [...new Set(control.map(ev => ev[1]))] }); continue }
-      chapters.push({ index: chapters.length, resource: entry.id, offset: entry.offset, start: first, events, texts, scenes: splitScenes(events, { sceneTexts, sceneMax }) })
+      chapters.push({ index: chapters.length, resource: entry.id, offset: entry.offset, start: first, events, texts, scenes: splitScenes(events, { sceneTexts, sceneMax, draw }) })
     }
     return { records: records.length, chapters, skipped, indexed: true, total: table.length }
   }
@@ -334,28 +336,34 @@ export function splitChapters(buf, { minTexts = 20, sceneTexts = 80, sceneMax = 
     if (parsed.kind === 'T') { cur.events.push(['T', parsed.text]); cur.texts += 1 } else cur.events.push([parsed.kind, ...parsed.args])
   })
   const kept = chapters.filter((c) => c.texts >= minTexts)
-  kept.forEach((c, i) => { c.index = i; c.scenes = splitScenes(c.events, { sceneTexts, sceneMax }) })
+  kept.forEach((c, i) => { c.index = i; c.scenes = splitScenes(c.events, { sceneTexts, sceneMax, draw }) })
   return { records: records.length, chapters: kept, total: chapters.length }
 }
 
-export const splitScenesForTest = (events, opts) => splitScenes(events, opts)   // 自测用
-const isDraw = (ev) => ev[0] === '$' && ev[1] === 204
-function splitScenes(events, { sceneTexts, sceneMax }) {
+export const splitScenesForTest = (events, opts) => splitScenes(events, { ...opts, draw: sceneDraw(opts?.drawOps, opts?.clearFrom) })   // 自测用
+// 绘图指令 → { op: { form(argc) → { id, layer, slot, clearSlot, clearLayer } } }；没站位的指令参与背景 / CG 判定，有站位的（立绘）只进接续画面
+function sceneDraw(drawOps, clearFrom) {
+  const ops = drawOps && typeof drawOps === 'object' && !Array.isArray(drawOps) ? drawOps : { 204: { forms: { '*': { id: 2, layer: 4 } } } }
+  const formOf = (ev) => { const spec = ev[0] === '$' ? ops[ev[1]] : null; return spec ? { spec, form: spec.forms?.[String(ev.length - 2)] || spec.forms?.['*'] } : null }
+  return { formOf, clearFrom: Number.isFinite(Number(clearFrom)) ? Number(clearFrom) : CLEAR_FROM }
+}
+function splitScenes(events, { sceneTexts, sceneMax, draw = sceneDraw() }) {
   const scenes = []
   let list = []
   let texts = 0
-  const live = []          // 每层最后一张完整画面；差分已按声明底图重建。
-  const visible = new Set()   // 上一次 #35 之后画过的层
+  const live = new Map()   // 层键 → 这一层（或这个角色）当前画面的事件；差分已按声明底图重建。立绘按指令一个键：一个角色同时只在一个站位
   let bgm = null
   let bgse = null
+  // 整屏绘制（没站位）：{ layer, id }；其余返回 null
+  const plain = (ev) => { const f = draw.formOf(ev); if (!f?.form || f.spec.slots || f.form.id === undefined || f.form.layer === undefined) return null; return { layer: Number(ev[2 + f.form.layer]), id: Number(ev[2 + f.form.id]) } }
   const snapshot = () => {
-    const out = live.filter(ev => visible.has(Number(ev[6]))).map((ev) => ev.slice())
+    const out = [...live.values()].flat().map((ev) => ev.slice())
     if (bgm !== null) out.push(['#', 131, bgm, -1])
     if (bgse !== null) out.push(['#', 114, bgse])
     return out
   }
   let snapLen = 0   // list 开头「接上一节的现场」的长度（不算这一节自己画的）
-  const hasCg = () => list.slice(snapLen).filter((ev) => isDraw(ev) && CG_LAYERS.has(Number(ev[6])) && Number(ev[4]) < CLEAR_FROM).length >= CG_MIN_DRAWS
+  const hasCg = () => list.slice(snapLen).filter((ev) => { const d = plain(ev); return d && CG_LAYERS.has(d.layer) && d.id < draw.clearFrom }).length >= CG_MIN_DRAWS
   const flush = () => { scenes.push({ index: scenes.length, texts, events: list, cg: hasCg() }) }
   for (let i = 0; i < events.length; i++) {
     const ev = events[i]
@@ -363,9 +371,10 @@ function splitScenes(events, { sceneTexts, sceneMax }) {
       let bgDraw = false
       let anyDraw = false
       for (let j = i + 1; j < Math.min(events.length, i + 5); j++) {
-        if (!isDraw(events[j])) continue
+        const d = plain(events[j])
+        if (!d) continue
         anyDraw = true
-        if (BG_LAYERS.has(Number(events[j][6])) && Number(events[j][4]) < CLEAR_FROM) bgDraw = true
+        if (BG_LAYERS.has(d.layer) && d.id < draw.clearFrom) bgDraw = true
       }
       if (bgDraw || (texts >= sceneMax && anyDraw)) {
         flush()
@@ -375,17 +384,19 @@ function splitScenes(events, { sceneTexts, sceneMax }) {
       }
     }
     list.push(ev)
+    const f = draw.formOf(ev)
     if (ev[0] === 'T') texts += 1
-    else if (isDraw(ev)) {
-      const layer = Number(ev[6])
-      if (Number(ev[4]) >= CLEAR_FROM) { for (let k = live.length - 1; k >= 0; k--) if (Number(live[k][6]) === layer) live.splice(k, 1); visible.delete(layer) }
-      else {
-        for (let k = live.length - 1; k >= 0; k--) if (Number(live[k][6]) === layer) live.splice(k, 1)
-        live.push(ev)
-        visible.add(layer)
-      }
+    else if (f?.form && !f.spec.slots) {
+      const d = plain(ev)
+      if (d) { const key = 'L' + d.layer; if (d.id >= draw.clearFrom) live.delete(key); else live.set(key, [ev]) }
+      else if (f.form.clearLayer !== undefined) { const v = Number(ev[2 + f.form.clearLayer]); for (const key of [...live.keys()]) if (key.startsWith('L') && (v === 9999 || key === 'L' + v)) live.delete(key) }
+    } else if (f?.form) {   // 立绘：整条状态 = 最近一次完整绘制 + 之后的换表情；清除就撤掉
+      const key = 'S' + ev[1]
+      if (f.form.clearSlot !== undefined || f.form.clearLayer !== undefined) live.delete(key)
+      else if (f.form.layer !== undefined) live.set(key, [ev])
+      else if (live.has(key)) live.get(key).push(ev)
     } else if (ev[0] === '#' && ev[1] === 35) {   // #35 清理绘制对象，快照不继承旧场景
-      visible.clear(); live.length = 0
+      live.clear()
     } else if (ev[0] === '#' && ev[1] === 131) bgm = Number(ev[2]) >= 0 ? Number(ev[2]) : null
     else if (ev[0] === '#' && ev[1] === 132) bgm = null   // #132 2000 = BGM 淡出（99 处全是 2000，紧跟换场景；整个剧本 #131 -1 只出现 1 次，游戏靠 #132 停音乐）：之后没有新的 #131 就是没有 BGM
     else if (ev[0] === '#' && ev[1] === 114) bgse = Number(ev[2]) >= 0 ? Number(ev[2]) : null

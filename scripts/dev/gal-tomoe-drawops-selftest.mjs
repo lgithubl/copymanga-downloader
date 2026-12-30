@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { tomoeLayoutDrawOps } from '../tag-scripts/gal-layout/main.js'
 import * as adapter from '../../web/library/gal/adapters/tomoe-arc04.mjs'
-import { encodePng, imageToBytes, probeImage, parseDrawTables, decodeArc } from '../../web/library/gal/tomoe.mjs'
+import { encodePng, imageToBytes, probeImage, parseDrawTables, decodeArc, splitScenesForTest } from '../../web/library/gal/tomoe.mjs'
 import { pngRgba } from '../../web/library/gal/crowd-assets.mjs'
 
 let n = 0
@@ -81,6 +81,16 @@ const yume = build([
   ok('默认（未配置）：$204 照旧，名字行照旧当正文、说话人来自 speakers 表')
 }
 
+{ // 切小节 / CG：配置里没站位的绘图指令参与背景切换与 CG 判定；立绘进接续画面；默认（$204）不认 $133
+  const drawOps = { 133: { forms: { 6: { id: 2, layer: 4 } } }, 134: { forms: { 6: { id: 2, layer: 4, slot: 3 }, 3: { clearSlot: 1 } }, slots: { 1: -320 } } }
+  const events = [['$', 133, 1, 0, 1, 0, 120, 1], ['$', 134, 1, 0, 3, 1, 2, 1], ['T', 'a'], ['T', 'b'], ['#', 29, 2], ['$', 133, 1, 0, 2, 0, 120, 1],
+    ...[5, 6, 7, 8].map((id) => ['$', 133, 1, 0, id, 0, 2, 1]), ['T', 'c'], ['T', 'd']]
+  const scenes = splitScenesForTest(events, { sceneTexts: 2, sceneMax: 300, drawOps, clearFrom: 100000 })
+  assert.equal(scenes.length, 2); assert.equal(scenes[0].cg, false); assert.equal(scenes[1].cg, true)
+  assert.deepEqual(scenes[1].events.slice(0, 2), [['$', 133, 1, 0, 1, 0, 120, 1], ['$', 134, 1, 0, 3, 1, 2, 1]])
+  assert.equal(splitScenesForTest(events, { sceneTexts: 2, sceneMax: 300 }).length, 1)
+  ok('切小节：$133 背景层切换、第 2 层 CG 判定、立绘带进接续画面；默认仍只认 $204')
+}
 { // 0x64 差分：底图 0x63 内嵌 PNG（2×2），改 1 个像素（遮罩按底图宽度逐像素，低位在前）
   const basePx = Buffer.from([10, 10, 10, 255, 20, 20, 20, 255, 30, 30, 30, 255, 40, 40, 40, 255])
   const base = Buffer.concat([Buffer.from([0x63, 0, 0, 0, 0, 0]), encodePng(2, 2, basePx, 4)])
