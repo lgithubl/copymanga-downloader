@@ -11,13 +11,13 @@ for pub in ['ANIM','ANIM-extra','Animation','sprite']:
   (d/'全CG存档').mkdir();(d/'全CG存档/system.dat').write_bytes(b'PRIVATE')
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'))   # 默认规则 = 本轮 ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_COLLECT_RULES='^publisher:anim-probe$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 rows=(base/'out/games.tsv').read_text();assert rows.count('\n')==3,rows
 assert 'ANIM-extra'not in rows and 'Animation'not in rows and 'sprite'not in rows and 'ANIM/Game A'in rows and 'ANIM/Group/Game B'in rows
 j=json.loads((base/'out/info.json').read_text());assert j['publisher']=='ANIM'and j['sourceReadOnly']
-assert j['rule']=='publisher:anim-probe'and j['version']=='4.81'
+assert j['rule']=='publisher:anim-probe'
 for archive in(base/'out').glob('*.part-*'):
  with tarfile.open(archive)as t:
   names=t.getnames();j=json.load(t.extractfile(next(n for n in names if n.endswith('__engine_probe/index.json'))))
