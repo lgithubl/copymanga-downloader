@@ -5624,6 +5624,32 @@ export async function generateTags(ctx) {
     appliedFields.push({ rule: i + 1, fields })
   })
   if (applied.length) logs.push(`命中覆盖项：第 ${applied.join('、')} 条`)
+  // compatibility.silky / .tomoe：条目配置或路径覆盖项显式开启才写预设（覆盖项里写了 compatibility 就以覆盖项为准）
+  {
+    const compatOverridden = applied.some(i => Object.prototype.hasOwnProperty.call(options.overrides?.[i - 1]?.config || {}, 'compatibility'))
+    const compat = (key) => (compatOverridden ? config.compatibility?.[key] : (config.compatibility?.[key] ?? ctx.item?.config?.compatibility?.[key]))
+    if (found.silkyExplore) {
+      if (compat('silky') === 'azurite-explore-v1') {
+        config.compatibility = { ...config.compatibility, silky: 'azurite-explore-v1' }
+        config.adapterOptions = config.adapterOptions || {}
+        config.adapterOptions['silky::mes'] = { ...(config.adapterOptions['silky::mes'] || {}), storyPattern: '^(?:OPENIN|A[0-9]|ENDING)', specialPattern: '^EX_', cgMatch: '(?:^|/)(?:A[0-9]|EX_|E[0-9])', overlayModel: 'layers', stage: [1920, 1080], hotspots: { tests: [[4, 21], [4, 13]] }, menuNative: { id: 1, sub: 2 }, transferJumpMode: 0, explorationMenu: [], idleEnd: { instructions: 200000, repeat: true } }
+        config.containers = { ...config.containers, emote: { ...config.containers?.emote, enabled: false } }
+        config.sceneMarkers = [{ label: 'CG 切换', kind: 'cmd', op: 'bg', match: '(?:^|/)(?:A[0-9]|EX_|E[0-9])', pick: 'each', max: 8 }]
+        found.silkyExplore.useStoryCount()
+        logs.push('按 compatibility.silky = azurite-explore-v1 启用探索型 Azurite：开场/事件/结局为剧情，EX_ 为回想；立绘按层号叠加（1920×1080）；房间热点按脚本顺序逐个调查后走出口；道具×区域回应表（*_A）不展开')
+      } else logs.push('结构像探索型 Azurite（FLOOR*/EX_* 脚本）：如需按探索型播放，在导入配置或路径覆盖项写 config.compatibility.silky = "azurite-explore-v1"')
+    }
+    if (found.tinkerDraw) {
+      const draw = found.tinkerDraw
+      if (compat('tomoe') === 'tinker-draw-v1') {
+        config.compatibility = { ...config.compatibility, tomoe: 'tinker-draw-v1' }
+        config.adapterOptions = config.adapterOptions || {}
+        config.adapterOptions['tomoe::arc04'] = { ...(config.adapterOptions['tomoe::arc04'] || {}), ...draw }
+        logs.push(`按 compatibility.tomoe = tinker-draw-v1 启用 TinkerBell 绘图指令：${Object.keys(draw.drawOps).map(op => '$' + op + (draw.drawOps[op].slots ? '（立绘，站位 ' + Object.keys(draw.drawOps[op].slots).join('/') + '）' : '')).join('、')}${draw.speakerLine ? '；说话人取【名字】行' : ''}；站位横坐标为估算值`)
+      } else logs.push('TinkerBell：剧本用 ' + Object.keys(draw.drawOps).map(op => '$' + op).join('、') + ' 画图（不是友恵的 $204）：如需显示这些图，在导入配置或路径覆盖项写 config.compatibility.tomoe = "tinker-draw-v1"')
+    }
+    delete found.silkyExplore; delete found.tinkerDraw
+  }
   if (found.kind === 'artemis') {
     const compatibilityOverridden=applied.some(i=>Object.prototype.hasOwnProperty.call(options.overrides?.[i-1]?.config||{},'compatibility'))
     const profile=compatibilityOverridden?config.compatibility?.artemis:(config.compatibility?.artemis ?? ctx.item?.config?.compatibility?.artemis)
@@ -6615,7 +6641,7 @@ async function detectSilky(scope){
  const f=await open(file,'r');let count=0;const names=[]
  try{const h=Buffer.alloc(4);await f.read(h,0,4,0);const size=h.readUInt32LE();if(size>64*1024*1024)return null;const table=Buffer.alloc(size);if((await f.read(table,0,size,4)).bytesRead!==size)return null;let p=0,mes=0;while(p<size){const n=table[p++];let name='';for(let i=0;i<n;i++)name+=String.fromCharCode((table[p+i]+n-i)&255);p+=n+12;names.push(name);if(/\.MES$/i.test(name))mes++;if(/^FK[0-9_].*\.MES$/i.test(name))count++}if(!mes)return null}finally{await f.close()}
  const config=await buildConfig(scope.media,loc.entry,loc.base);config.containers.dir=join(loc.base,'arc');config.containers.scan=[loc.base||'.']
- const chapter=names.some(n=>/^CHAPTER_.*\.MES$/i.test(n)),modern=chapter||names.some(n=>/^A01\.MES$/i.test(n))
+ const chapter=names.some(n=>/^CHAPTER_.*\.MES$/i.test(n)),modern=chapter||names.some(n=>/^A01\.MES$/i.test(n));let exploreLike=false
  if(modern){
   count=names.filter(n=>(chapter?/^CHAPTER_.*\.MES$/i:/^(?:A[0-9]|H[0-9]).*\.MES$/i).test(n)).length
   Object.assign(config.adapterOptions['silky::mes'],{profile:chapter?'azurite-modern':'azurite-emote',emoteComposite:chapter?'native':'legacy-stencil',storyPattern:chapter?'^CHAPTER_':'^(?:A[0-9]|H[0-9])',specialPattern:chapter?'_H$':'^H[0-9]+$',entryFrom:{},cgMatch:'(?:^|/)(?:HG|EV_)'})
@@ -6623,19 +6649,10 @@ async function detectSilky(scope){
   config.containers.emote={...config.containers.emote,enabled:!chapter,driver:'emotedriver.dll'}
   config.views=[];config.groups=[];config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:HG|EV_)',pick:'each',max:8},{label:'CG 切换',kind:'cmd',op:'overlay',match:'(?:HG|EV_)',pick:'each',max:8}]
   scope.logs.push('识别原生 Azurite MES 布局：按剧本章节/回想分组；图声、模型和视频按需读取')
-  // compatibility.silky = azurite-explore-v1（遺作 re 类探索型）：剧情 = 开场/事件/结局，回想 = EX_；整屏 AKB 按层号叠立绘（K*），1920×1080；没有 E-mote。只按显式配置启用
-  const silkyProfile=scope.item?.config?.compatibility?.silky,exploreLike=!chapter&&names.some(n=>/^FLOOR[0-9]+\.MES$/i.test(n))&&names.some(n=>/^EX_[0-9]+-[0-9]+\.MES$/i.test(n))
-  if(exploreLike&&silkyProfile!=='azurite-explore-v1')scope.logs.push('结构像探索型 Azurite（FLOOR*/EX_* 脚本）：如需按探索型播放，在导入配置写 config.compatibility.silky = "azurite-explore-v1"')
-  if(silkyProfile==='azurite-explore-v1'){
-   config.compatibility={...config.compatibility,silky:silkyProfile}
-   count=names.filter(n=>/^(?:OPENIN|A[0-9]|ENDING)[^.]*\.MES$/i.test(n)).length
-   Object.assign(config.adapterOptions['silky::mes'],{storyPattern:'^(?:OPENIN|A[0-9]|ENDING)',specialPattern:'^EX_',cgMatch:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',overlayModel:'layers',stage:[1920,1080],hotspots:{tests:[[4,21],[4,13]]},menuNative:{id:1,sub:2},transferJumpMode:0,explorationMenu:[],idleEnd:{instructions:200000,repeat:true}})
-   config.containers.emote={...config.containers.emote,enabled:false}
-   config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',pick:'each',max:8}]
-   scope.logs.push('按 compatibility.silky = azurite-explore-v1 启用探索型 Azurite：开场/事件/结局为剧情，EX_ 为回想；立绘按层号叠加（1920×1080）；房间热点按脚本顺序逐个调查后走出口；道具×区域回应表（*_A）不展开')
-  }
+  // compatibility.silky = azurite-explore-v1（遺作 re 类探索型）：这里只记结构，覆盖项合并后才决定（见 generateTags「覆盖」之后的 compatibility 段）
+  exploreLike=!chapter&&names.some(n=>/^FLOOR[0-9]+\.MES$/i.test(n))&&names.some(n=>/^EX_[0-9]+-[0-9]+\.MES$/i.test(n))
  }
- const found=makeFound(scope,loc.entry,loc,config,{count:async()=>count,cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||(modern?'silky::game':'silky::fuyukuru');if(!modern)for(const note of loc.entry.notes)scope.logs.push(note);return found
+ const found=makeFound(scope,loc.entry,loc,config,{count:async()=>count,cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||(modern?'silky::game':'silky::fuyukuru');if(exploreLike)found.silkyExplore={useStoryCount:()=>{count=names.filter(n=>/^(?:OPENIN|A[0-9]|ENDING)[^.]*\.MES$/i.test(n)).length}};if(!modern)for(const note of loc.entry.notes)scope.logs.push(note);return found
 }
 
 async function detectArcfam(scope) {
@@ -7021,16 +7038,10 @@ async function detectTomoe(scope) {
   if (!ok) { if (declared) logs.push('友恵の探偵物語：Arc04.dat 开头不是 [长度][正文][9999] 记录流（不是 TinkerBell 剧本）'); return null }
   announce(logs, scope.gameId || scope.id, loc)
   const config = await buildConfig(media, entry, base)
+  let tinkerDraw = null
   try {
     const arc01 = await readFile(path.join(media, ...splitRel(join(base, 'Arc01.dat')))), arc04 = await readFile(script)
-    const draw = tomoeLayoutDrawOps(arc01, arc04), tomoeProfile = scope.item?.config?.compatibility?.tomoe
-    if (draw && tomoeProfile !== 'tinker-draw-v1') logs.push('TinkerBell：剧本用 ' + Object.keys(draw.drawOps).map(op => '$' + op).join('、') + ' 画图（不是友恵的 $204）：如需显示这些图，在导入配置写 config.compatibility.tomoe = "tinker-draw-v1"')
-    if (draw && tomoeProfile === 'tinker-draw-v1') {
-      config.compatibility = { ...config.compatibility, tomoe: tomoeProfile }
-      config.adapterOptions = config.adapterOptions || {}
-      config.adapterOptions['tomoe::arc04'] = { ...(config.adapterOptions['tomoe::arc04'] || {}), ...draw }
-      logs.push(`按 compatibility.tomoe = tinker-draw-v1 启用 TinkerBell 绘图指令：${Object.keys(draw.drawOps).map(op => '$' + op + (draw.drawOps[op].slots ? '（立绘，站位 ' + Object.keys(draw.drawOps[op].slots).join('/') + '）' : '')).join('、')}${draw.speakerLine ? '；说话人取【名字】行' : ''}；站位横坐标为估算值`)
-    }
+    tinkerDraw = tomoeLayoutDrawOps(arc01, arc04)   // 覆盖项合并后按 compatibility.tomoe 决定是否写（见 generateTags「覆盖」之后的 compatibility 段）
   } catch (e) { logs.push('TinkerBell 绘图指令：读 Arc01 / Arc04 失败，用默认 $204（' + String(e.message).slice(0, 80) + '）') }
   if (config.containers) config.containers = { ...config.containers, dir: join(base, config.containers.dir || 'arc'), scan: (config.containers.scan || ['.']).map((rel) => join(base, rel === '.' ? '' : rel) || '.') }
   const found = makeFound(scope, entry, loc, config, { cover: await coverFromRules(media, entry, base) })
@@ -7038,6 +7049,7 @@ async function detectTomoe(scope) {
   const slug = gameDir.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 30)
   found.id = scope.gameId || `tomoe::${slug || 'game'}`
   found.kind = entry.kind || 'tomoe'
+  if (tinkerDraw) found.tinkerDraw = tinkerDraw
   logs.push(`友恵の探偵物語 根：${base || '.'}；game.id：${found.id}`)
   for (const line of entry.notes) logs.push(line)
   return found
