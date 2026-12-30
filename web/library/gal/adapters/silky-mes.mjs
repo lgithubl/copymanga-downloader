@@ -4,7 +4,7 @@ import{createIndexResolver}from'../resolve.mjs'
 import{runSilky}from'../silky-vm.mjs'
 import{compileReadGraph}from'../read-graph.mjs'
 export const ADAPTER_ID='silky::mes'
-export const DEFAULT_OPTIONS={resDir:'arc/res',scriptDir:'arc/script',library:'LIBLARY',entryFrom:{},profile:'classic',emoteComposite:'native',storyPattern:'^FK[0-9_]',specialPattern:'',maxInstructions:2000000,maxSteps:20000,maxBranches:8,maxPasses:8,maxCommands:200000,cgMatch:'(?:^|/)EV[0-9]',overlayModel:'cg-diff',stage:[1280,720],hotspots:null}
+export const DEFAULT_OPTIONS={resDir:'arc/res',scriptDir:'arc/script',library:'LIBLARY',entryFrom:{},profile:'classic',emoteComposite:'native',storyPattern:'^FK[0-9_]',specialPattern:'',maxInstructions:2000000,maxSteps:20000,maxBranches:8,maxPasses:8,maxCommands:200000,cgMatch:'(?:^|/)EV[0-9]',overlayModel:'cg-diff',stage:[1280,720],hotspots:null,menuNative:null,transferJumpMode:null,explorationMenu:null,idleEnd:null}
 const options=createOptionsReader(DEFAULT_OPTIONS)
 export const sniff=t=>/^\s*\{\s*"format"\s*:\s*"silky-mes\/1"/.test(String(t))
 const data=t=>{try{const d=JSON.parse(t);return d.format==='silky-mes/1'&&Array.isArray(d.ops)?d:null}catch{return null}}
@@ -30,7 +30,7 @@ export function parse(text,ctx={},meta={}){
  const cg=safeRegex(cfg.cgMatch)
  const compile=(decisions,prefix=0,seen=new Map())=>{
   if(++branches>cfg.maxBranches)throw Error('Silky choice branch limit')
-  const run=runSilky(d,ctx.library,{decisions,maxInstructions:cfg.maxInstructions,maxSteps:cfg.maxSteps,profile:cfg.profile,emoteComposite:cfg.emoteComposite,overlayModel:cfg.overlayModel,stage:cfg.stage,hotspots:cfg.hotspots,resolve,initialContext:ctx.entries?.[d.name.toUpperCase()],isCg:name=>Boolean(cg?.test(name))});if(run.blocked){stats.incomplete||=[];stats.incomplete.push(run.blocked)}Object.assign(stats.raw,run.diagnostics);for(const e of run.events)for(const c of e.commands)if(c.op==='stand'&&c.parts?.some(p=>p.emote)){stats.emote||={referenced:0,resolved:0};stats.emote.referenced++;stats.emote.resolved++}
+  const run=runSilky(d,ctx.library,{decisions,maxInstructions:cfg.maxInstructions,maxSteps:cfg.maxSteps,profile:cfg.profile,emoteComposite:cfg.emoteComposite,overlayModel:cfg.overlayModel,stage:cfg.stage,hotspots:cfg.hotspots,menuNative:cfg.menuNative,transferJumpMode:cfg.transferJumpMode,explorationMenu:cfg.explorationMenu,idleEnd:cfg.idleEnd,resolve,initialContext:ctx.entries?.[d.name.toUpperCase()],isCg:name=>Boolean(cg?.test(name))});if(run.blocked){stats.incomplete||=[];stats.incomplete.push(run.blocked)}Object.assign(stats.raw,run.diagnostics);for(const e of run.events)for(const c of e.commands)if(c.op==='stand'&&c.parts?.some(p=>p.emote)){stats.emote||={referenced:0,resolved:0};stats.emote.referenced++;stats.emote.resolved++}
   const start=nodes.length
   for(const e of run.events.slice(prefix)){nodes.push({commands:e.commands,source:e.source,endStep:e.commands.some(c=>c.op==='text'),next:nodes.length+1});for(const c of e.commands)if(c.op==='text')stats.messages++}
   // A menu that comes back with identical variables (遺作 re "keep climbing") links to its ancestor instead of unrolling forever.

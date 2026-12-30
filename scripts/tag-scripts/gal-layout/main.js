@@ -172,7 +172,11 @@ export const ADAPTER_RULES = {
   "cgMatch": "(?:^|/)EV[0-9]",
   "overlayModel": "cg-diff",
   "stage": [1280, 720],
-  "hotspots": null
+  "hotspots": null,
+  "menuNative": null,
+  "transferJumpMode": null,
+  "explorationMenu": null,
+  "idleEnd": null
 },
   "edo::ikunyu": {
   "resDir": "arc/res",
@@ -6611,7 +6615,7 @@ async function detectSilky(scope){
   // 遺作 re 类（FLOOR*.MES 探索型）：剧情 = 开场/事件/结局，回想 = EX_；整屏 AKB 按层号叠立绘（K*），1920×1080；没有 E-mote
   if(!chapter&&names.some(n=>/^FLOOR[0-9]+\.MES$/i.test(n))&&names.some(n=>/^EX_[0-9]+-[0-9]+\.MES$/i.test(n))){
    count=names.filter(n=>/^(?:OPENIN|A[0-9]|ENDING)[^.]*\.MES$/i.test(n)).length
-   Object.assign(config.adapterOptions['silky::mes'],{storyPattern:'^(?:OPENIN|A[0-9]|ENDING)',specialPattern:'^EX_',cgMatch:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',overlayModel:'layers',stage:[1920,1080],hotspots:{type:4,verb:21,area:13}})
+   Object.assign(config.adapterOptions['silky::mes'],{storyPattern:'^(?:OPENIN|A[0-9]|ENDING)',specialPattern:'^EX_',cgMatch:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',overlayModel:'layers',stage:[1920,1080],hotspots:{tests:[[4,21],[4,13]]},menuNative:{id:1,sub:2},transferJumpMode:0,explorationMenu:[],idleEnd:{instructions:200000,repeat:true}})
    config.containers.emote={...config.containers.emote,enabled:false}
    config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',pick:'each',max:8}]
    scope.logs.push('识别探索型 Azurite（遺作 re 类）：开场/事件/结局为剧情，EX_ 为回想；立绘按层号叠加（1920×1080）；房间热点按脚本顺序逐个调查后走出口；道具×区域回应表（*_A）不展开')

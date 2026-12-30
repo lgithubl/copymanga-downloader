@@ -10,6 +10,8 @@ const lib = { name: 'LIBLARY', ops: [] }
 const prog = (name, list) => ({ format: 'silky-mes/1', name, ops: list.map(([op, arg], at) => (arg === undefined ? { at, op } : { at, op, arg })) })
 const texts = (run) => run.events.flatMap((e) => e.commands).filter((c) => c.op === 'text').map((c) => c.segments[0].text)
 const azurite = { profile: 'azurite-emote', resolve: (x, kind) => (kind === 'video-optional' ? '' : x) }
+// gal-layout 给遺作 re 类写的配置（服务端只照做；默认值全部保持原行为）
+const explore = { ...azurite, menuNative: { id: 1, sub: 2 }, transferJumpMode: 0, explorationMenu: [], idleEnd: { instructions: 200000, repeat: true } }
 let n = 0
 const ok = (label) => { n++; console.log('PASS', label) }
 
@@ -19,24 +21,28 @@ const ok = (label) => { n++; console.log('PASS', label) }
   ok('原生调用返回槽：被读取 = 0，不会栈下溢')
 }
 { // native(21,[x.mes,0]) = 跳转：后面的指令不再执行；模式 1（调用）继续
-  const jump = runSilky(prog('jump', [[51, 'next.mes'], [50, 0], [50, 21], [24], [25, 1], [10, 'after']]), lib, azurite)
+  const jumpOps = [[51, 'next.mes'], [50, 0], [50, 21], [24], [25, 1], [10, 'after']]
+  const jump = runSilky(prog('jump', jumpOps), lib, explore)
   assert.equal(jump.next, 'next'); assert.deepEqual(texts(jump), [])
-  const call = runSilky(prog('call', [[51, 'sub.mes'], [50, 1], [50, 21], [24], [25, 1], [10, 'after']]), lib, azurite)
+  const call = runSilky(prog('call', [[51, 'sub.mes'], [50, 1], [50, 21], [24], [25, 1], [10, 'after']]), lib, explore)
   assert.equal(call.next, 'sub'); assert.deepEqual(texts(call), ['after'])
-  ok('脚本跳转：模式 0 立即结束，模式 1 继续执行')
+  const legacy = runSilky(prog('jump', jumpOps), lib, azurite)
+  assert.equal(legacy.next, 'next'); assert.deepEqual(texts(legacy), ['after'])
+  ok('脚本跳转：transferJumpMode=0 时模式 0 立即结束、模式 1 继续；未配置保持原行为（只记目标）')
 }
 { // op27 选项 + 库菜单 native(1,[2]) 返回原始选项值
   const ops = [[26], [50, 0], [27, 4], [10, 'A'], [50, 1], [27, 7], [10, 'B'], [50, 2], [50, 1], [24], [50, 13], [14]]
-  const first = runSilky(prog('menu', ops), lib, azurite)
+  const first = runSilky(prog('menu', ops), lib, explore)
   assert.deepEqual(first.pending.options.map((o) => [o.value, o.segments[0].text]), [[1, 'A'], [2, 'B']])
-  const picked = runSilky(prog('menu', ops), lib, { ...azurite, decisions: [2] })
+  const picked = runSilky(prog('menu', ops), lib, { ...explore, decisions: [2] })
   assert.equal(picked.context.globals.find(([k]) => k === '4:13')?.[1], 1)
-  ok('native(1,[2]) 菜单：列出 op27 选项，选中后返回原始值（选项值 - 1）')
+  assert.equal(runSilky(prog('menu', ops), lib, azurite).pending, null)
+  ok('menuNative {1,2}：列出 op27 选项，选中后返回原始值（选项值 - 1）；未配置不当菜单')
 }
 { // 选 0 = 回到同一菜单（变量不变）→ 连回祖先选项节点，不无限展开
   const ops = [[25, 1], [10, 'q'], [26], [50, 0], [27, 6], [10, 'again'], [50, 1], [27, 9], [10, 'leave'], [50, 2], [50, 1], [24], [50, 13], [14],
     [50, 13], [4], [50, 0], [66], [20, 20], [21, 2], [25, 2], [10, 'bye']]
-  const scene = parse(JSON.stringify(prog('loop', ops)), { library: lib }, { options: { profile: 'azurite-emote', maxBranches: 8 } })
+  const scene = parse(JSON.stringify(prog('loop', ops)), { library: lib }, { options: { profile: 'azurite-emote', maxBranches: 8, menuNative: { id: 1, sub: 2 } } })
   assert.ok(scene.stats.messages >= 2)
   ok('回环菜单：同位置同变量的菜单连回祖先，不触发分支上限')
 }
@@ -60,14 +66,31 @@ const ok = (label) => { n++; console.log('PASS', label) }
     ...block(6, 40, [[25, 3], [10, 'look6'], [21, 0]]),                    // 27..39
     [21, 0],                                                               // 40 没点到：下一帧
   ]
-  const run = runSilky(prog('room', ops), lib, { ...azurite, hotspots: { type: 4, verb: 21, area: 13 } })
+  const run = runSilky(prog('room', ops), lib, { ...explore, hotspots: { tests: [[4, 21], [4, 13]] } })
   assert.deepEqual(texts(run), ['look5', 'look6']); assert.equal(run.next, 'next'); assert.equal(run.hotspotTour.visited, 3)
   assert.throws(() => runSilky(prog('room', ops), lib, { ...azurite, maxInstructions: 50000 }), /instruction limit/)
   ok('热点巡访：调查类按顺序各一次，出口最后；未开启时行为不变')
 }
 { // 空转：同一条回应反复出现、期间没有新消息也没有新热点 → 结束
-  const run = runSilky(prog('idle', [[25, 1], [10, 'once'], [25, 2], [10, 'nag'], [21, 2]]), lib, { ...azurite, hotspots: { type: 4, verb: 21, area: 13 } })
-  assert.deepEqual(texts(run), ['once', 'nag']); assert.equal(run.hotspotTour.idleEnd, true)
-  ok('空转帧：默认回应每帧重说 → 结束，不报指令上限')
+  const idleOps = [[25, 1], [10, 'once'], [25, 2], [10, 'nag'], [21, 2]]
+  const run = runSilky(prog('idle', idleOps), lib, explore)
+  assert.deepEqual(texts(run), ['once', 'nag']); assert.equal(run.idleEnd, true)
+  const quiet = runSilky(prog('quiet', [[25, 1], [10, 'once'], [21, 2]]), lib, { ...azurite, idleEnd: { instructions: 1000, repeat: false } })
+  assert.equal(quiet.idleEnd, true)
+  assert.throws(() => runSilky(prog('idle', idleOps), lib, { ...azurite, maxInstructions: 50000 }), /instruction limit/)
+  ok('idleEnd：默认回应每帧重说 / 长时间没有新台词 → 结束；未配置仍报指令上限')
+}
+{ // 三条件热点块（道具×动作×区域）：tests 写几项就认几项
+  const block = [[50, 30], [4], [50, 7], [66], [50, 21], [4], [50, 1], [66], [58], [50, 13], [4], [50, 2], [66], [58], [20, 18], [25, 1], [10, 'use7'], [21, 0], [21, 0]]
+  const run = runSilky(prog('item', block), lib, { ...explore, hotspots: { tests: [[4, 30], [4, 21], [4, 13]] } })
+  assert.deepEqual(texts(run), ['use7']); assert.equal(run.hotspotTour.done, true)
+  ok('热点 tests 可配：三条件块按配置识别')
+}
+{ // explorationMenu：默认仍按 WASABI 在 29/43 停下；[] = 不当探索菜单
+  const ops = [[50, 0], [50, 1], [50, 43], [50, 29], [24], [25, 1], [10, 'go']]
+  const wasabi = runSilky(prog('m43', ops), lib, azurite)
+  assert.equal(wasabi.blocked?.opcode, 'native-29-43'); assert.deepEqual(texts(wasabi), [])
+  assert.deepEqual(texts(runSilky(prog('m43', ops), lib, explore)), ['go'])
+  ok('explorationMenu：默认 29/42|43|210 停在探索菜单；[] 时继续播放')
 }
 console.log(`${n} passed, 0 failed`)
