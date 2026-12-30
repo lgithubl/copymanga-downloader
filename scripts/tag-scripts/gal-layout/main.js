@@ -1298,6 +1298,17 @@ export const ADAPTER_RULES = {
     "fade": 0.5,
     "pageMode": "sentence",
     "pageLimit": 12,
+    "drawOps": {
+      "204": {
+        "forms": {
+          "*": {
+            "id": 2,
+            "layer": 4
+          }
+        }
+      }
+    },
+    "speakerLine": "",
     "maxPatches": 96,
     "speakers": {
       "1": "友恵",
@@ -6852,6 +6863,141 @@ async function detectImys(scope) {
 }
 
 // ---- 友恵の探偵物語（TinkerBell）：见 LAYOUTS.tomoe。id：声明了 game.id 就用它（tomoe::<游戏>），没声明 = tomoe::<目录名的小写字母数字>；没声明时要求 Arc04.dat 开头是 [u32 长度][正文][u32 9999] 记录
+// ---- TinkerBell（友恵 / ユメウツツ）绘图指令：gal-layout 看 Arc01 描述表 + Arc04 里实际用到的 $ 指令，写 tomoe::arc04 drawOps；服务端只照做。
+// 下面 TINKER 里是 web/library/gal/tomoe.mjs 的逐字副本（gal-tomoe-layout-drawops-selftest 把关漂移）
+const TINKER = (() => {
+  const N = 4096
+  const F = 18
+  const THRESHOLD = 2
+
+  // Okumura LZSS。outSize 给了就解到够为止
+  function lzssDecode(src, outSize = 0) {
+    const ring = new Uint8Array(N)
+    let r = N - F
+    const out = outSize > 0 ? Buffer.alloc(outSize) : []
+    let o = 0
+    const push = (c) => { if (outSize > 0) out[o] = c; else out.push(c); o += 1; ring[r] = c; r = (r + 1) & (N - 1) }
+    let i = 0
+    let flags = 0
+    while (i < src.length) {
+      flags >>= 1
+      if (!(flags & 0x100)) {
+        flags = src[i++] | 0xff00
+        if (i >= src.length) break
+      }
+      if (flags & 1) push(src[i++])
+      else {
+        if (i + 1 >= src.length) break
+        const a = src[i++]
+        const b = src[i++]
+        const pos = a | ((b & 0xf0) << 4)
+        const len = (b & 0x0f) + THRESHOLD
+        for (let k = 0; k <= len; k++) { if (outSize > 0 && o >= outSize) break; push(ring[(pos + k) & (N - 1)]) }
+      }
+      if (outSize > 0 && o >= outSize) break
+    }
+    return outSize > 0 ? out.subarray(0, o) : Buffer.from(out)
+  }
+
+  const dec8 = (buf, at) => { let v = 0; for (let i = 0; i < 8; i++) { const c = buf[at + i]; v = v * 10 + (c === 0xff ? 0 : c ^ 0x7f) }; return v }
+  // Arc0x.dat → 解压后的内容
+  function decodeArc(buf) {
+    if (buf.length < 16) throw new Error('文件太小，不是 Arc')
+    const a = dec8(buf, 0)
+    const b = dec8(buf, 8)
+    if (!a || !b || 16 + b > buf.length + 8) throw new Error(`头里的大小不合理（${a} / ${b}）`)
+    return lzssDecode(buf.subarray(16, 16 + b), a)
+  }
+
+  // Arc01/03 use 27-byte rows. Keep native type and stored length, not just table position.
+  function parseResourceTable(table) {
+    if (table.length % 27) throw new Error('TinkerBell 资源表长度无效')
+    const rows = []
+    for (let p = 0; p < table.length; p += 27) {
+      if (table.readUInt32LE(p) !== 0x17) throw new Error('TinkerBell 资源表记录无效')
+      rows.push({ id: p / 27, nativeId: table.readUInt32LE(p + 4), decodedSize: table.readUInt32LE(p + 8), size: table.readUInt32LE(p + 12), offset: table.readUInt32LE(p + 16), type: String.fromCharCode(table.readUInt16LE(p + 20) ^ 0x3000) })
+    }
+    return rows
+  }
+  // Every f descriptor whose payload is a key table [u32 n][n × u32 (file+1)*1e7+k]: draw op N reads table N
+  // (友恵 $204 → f[204]; ユメウツツ $133–$136 → f[133]–f[136]). Tables that are not key tables are skipped.
+  function parseDrawTables(indexTable, script) {
+    const out = new Map()
+    parseResourceTable(indexTable).filter(row => row.type === 'f').forEach((descriptor, table) => {
+      if (!descriptor.size || descriptor.offset + descriptor.size > script.length) return
+      let data
+      try { const stored = script.subarray(descriptor.offset, descriptor.offset + descriptor.size); data = descriptor.decodedSize !== descriptor.size ? lzssDecode(stored, descriptor.decodedSize) : stored } catch { return }
+      if (data.length < 4) return
+      const count = data.readUInt32LE(0)
+      if (!count || count > 100000 || 4 + count * 4 !== data.length && 4 + count * 4 > data.length) return
+      const keys = Array.from({ length: count }, (_, i) => data.readUInt32LE(4 + i * 4))
+      if (keys.every(k => k >= 10000000)) out.set(table, keys)
+    })
+    return out
+  }
+  function parseScriptRecords(buf) {
+    const records = []
+    let pos = 0
+    while (pos + 8 <= buf.length) {
+      const len = buf.readUInt32LE(pos)
+      if (len < 4 || pos + len + 4 > buf.length) break
+      if (buf.readUInt32LE(pos + len) !== 9999) break
+      records.push({ at: pos, body: buf.subarray(pos + 4, pos + len) })
+      pos += len + 4
+    }
+    return records
+  }
+  function readText(b, i) {
+    const n = b.readUInt32LE(i + 5)
+    if (n > 100000 || i + 9 + 2 * n > b.length) throw new Error('文本令牌越界')
+    let s = ''
+    for (let k = 0; k < n; k++) s += String.fromCharCode(b.readUInt16LE(i + 9 + 2 * k) ^ (n & 0xffff))
+    return { text: s, end: i + 9 + 2 * n }
+  }
+  // 一条记录的正文 → { kind: 'T', text } | { kind: '#'|'$'|'L', args: [数字 | 字符串] }
+  function parseRecord(body) {
+    if (!body.length) return null
+    if (body[0] === 0x54) { const t = readText(body, 0); return { kind: 'T', text: t.text } }
+    if (body[0] !== 0x4d) return null
+    const kind = String.fromCharCode(body[1])
+    const args = []
+    let i = 2
+    while (i < body.length) {
+      const t = body[i]
+      if (t === 0x4e && i + 5 <= body.length) { args.push(body.readInt32LE(i + 1)); i += 5 }
+      else if (t === 0x41 && i + 5 <= body.length) { args.push(body.readUInt32LE(i + 1)); i += 5 }
+      else if (t === 0x54 && i + 9 <= body.length) { const x = readText(body, i); args.push(x.text); i = x.end }
+      else break
+    }
+    return { kind, args }
+  }
+  return { decodeArc, parseResourceTable, parseDrawTables, parseScriptRecords, parseRecord }
+})()
+// 站位横坐标（相对画面中心，1920 宽）：exe 加壳读不到表，按共现规律估算——三人 0/2/4，两人 1/3，单人 11（10 与 1 同侧）
+const TINKER_SLOTS = { 0: -560, 1: -320, 2: 0, 3: 320, 4: 560, 10: -320, 11: 0 }
+export function tomoeLayoutDrawOps(arc01, arc04) {
+  const tables = TINKER.parseDrawTables(TINKER.decodeArc(arc01), arc04), stats = new Map()
+  let names = 0
+  for (const rec of TINKER.parseScriptRecords(arc04)) {
+    let r = null
+    try { r = TINKER.parseRecord(rec.body) } catch { r = null }
+    if (!r) continue
+    if (r.kind === 'T') { if (/^【[^】]+】\n?$/.test(r.text)) names++; continue }
+    if (r.kind !== '$' || !tables.has(r.args[0])) continue
+    const op = r.args[0], a = r.args.slice(1), st = stats.get(op) || { n: 0, argc: new Set(), slot: new Set() }
+    st.n++; st.argc.add(a.length); if (a.length === 6) st.slot.add(a[3]); stats.set(op, st)
+  }
+  const used = [...stats].filter(([, st]) => st.n >= 4).map(([op]) => op).sort((x, y) => x - y)
+  if (!used.length || used.includes(204)) return null   // 友恵：默认 $204 就对
+  const drawOps = {}
+  for (const op of used) {
+    const st = stats.get(op), slot = st.slot.size > 1, forms = { 6: slot ? { id: 2, layer: 4, slot: 3 } : { id: 2, layer: 4 } }
+    if (slot && st.argc.has(5)) forms[5] = { id: 1, slot: 2 }
+    if (st.argc.has(3)) forms[3] = slot ? { clearSlot: 1 } : { clearLayer: 1 }
+    drawOps[op] = { forms, ...(slot ? { slots: Object.fromEntries([...st.slot].sort((x, y) => x - y).map(v => [v, TINKER_SLOTS[v] ?? 0])) } : {}) }
+  }
+  return { drawOps, clearFrom: 100000, ...(names >= 100 ? { speakerLine: '^【(.+)】$' } : {}) }
+}
 async function detectTomoe(scope) {
   const { media, declared, logs } = scope
   const loc = await locateGame(scope, scope.gameId || scope.id)
@@ -6872,6 +7018,15 @@ async function detectTomoe(scope) {
   if (!ok) { if (declared) logs.push('友恵の探偵物語：Arc04.dat 开头不是 [长度][正文][9999] 记录流（不是 TinkerBell 剧本）'); return null }
   announce(logs, scope.gameId || scope.id, loc)
   const config = await buildConfig(media, entry, base)
+  try {
+    const arc01 = await readFile(path.join(media, ...splitRel(join(base, 'Arc01.dat')))), arc04 = await readFile(script)
+    const draw = tomoeLayoutDrawOps(arc01, arc04)
+    if (draw) {
+      config.adapterOptions = config.adapterOptions || {}
+      config.adapterOptions['tomoe::arc04'] = { ...(config.adapterOptions['tomoe::arc04'] || {}), ...draw }
+      logs.push(`TinkerBell 绘图指令：${Object.keys(draw.drawOps).map(op => '$' + op + (draw.drawOps[op].slots ? '（立绘，站位 ' + Object.keys(draw.drawOps[op].slots).join('/') + '）' : '')).join('、')}${draw.speakerLine ? '；说话人取【名字】行' : ''}；站位横坐标为估算值`)
+    }
+  } catch (e) { logs.push('TinkerBell 绘图指令：读 Arc01 / Arc04 失败，用默认 $204（' + String(e.message).slice(0, 80) + '）') }
   if (config.containers) config.containers = { ...config.containers, dir: join(base, config.containers.dir || 'arc'), scan: (config.containers.scan || ['.']).map((rel) => join(base, rel === '.' ? '' : rel) || '.') }
   const found = makeFound(scope, entry, loc, config, { cover: await coverFromRules(media, entry, base) })
   const gameDir = path.basename(path.resolve(media, ...splitRel(base)))

@@ -6,6 +6,7 @@
 //   图条目（解压后）：第 0 字节 0x61 = 位图（头 33 字节：w@9 h@13 标志@17；0 = BGR 24 位自上而下；7 = Alpha 平面（3 字节 / 像素取第一个）+ BGR；1 = 1 位遮罩（大小@25，LSB 先）+ 遮罩里为 1 的像素的 BGR = 差分 / 抠图补丁），0x62 = JPEG（找 ff d8 ff），0x63 = PNG（头 6 字节）
 //   剧本 Arc04.dat（没压缩）：前面是记录流 [u32 长度（含自己）][正文][u32 9999]，正文 = 令牌：M# / M$ / ML + 若干项 N（i32）/ A（u32）/ T（u32 id, u32 n, n 个 UTF-16 单元各异或 n）；后面是对象表 + JS 源，不用
 import { deflateSync } from 'node:zlib'
+import { pngRgba } from './crowd-assets.mjs'
 
 const N = 4096
 const F = 18
@@ -61,6 +62,22 @@ export function parseResourceTable(table) {
   return rows
 }
 // $204 selects an image from f descriptor index 204, not from Data00 file order.
+// Every f descriptor whose payload is a key table [u32 n][n × u32 (file+1)*1e7+k]: draw op N reads table N
+// (友恵 $204 → f[204]; ユメウツツ $133–$136 → f[133]–f[136]). Tables that are not key tables are skipped.
+export function parseDrawTables(indexTable, script) {
+  const out = new Map()
+  parseResourceTable(indexTable).filter(row => row.type === 'f').forEach((descriptor, table) => {
+    if (!descriptor.size || descriptor.offset + descriptor.size > script.length) return
+    let data
+    try { const stored = script.subarray(descriptor.offset, descriptor.offset + descriptor.size); data = descriptor.decodedSize !== descriptor.size ? lzssDecode(stored, descriptor.decodedSize) : stored } catch { return }
+    if (data.length < 4) return
+    const count = data.readUInt32LE(0)
+    if (!count || count > 100000 || 4 + count * 4 !== data.length && 4 + count * 4 > data.length) return
+    const keys = Array.from({ length: count }, (_, i) => data.readUInt32LE(4 + i * 4))
+    if (keys.every(k => k >= 10000000)) out.set(table, keys)
+  })
+  return out
+}
 export function parseDrawImageKeys(indexTable, script) {
   const descriptor = parseResourceTable(indexTable).filter(row => row.type === 'f')[204]
   if (!descriptor) return []
@@ -115,6 +132,7 @@ export function probeImage(stored, compressed) {
   if (!head.length) return { type: '' }
   if (head[0] === 0x62) return { type: 'jpg' }
   if (head[0] === 0x63) return { type: 'png' }
+  if (head[0] === 0x64 && head.length >= 25) return { type: 'patch', flag: 1, baseKey: head.readUInt32LE(1) }   // ユメウツツ立绘差分（见 decodePatch64）
   if (head[0] === 0x61 && head.length >= 21) {
     const flag = head.readUInt32LE(17)
     const w = head.readUInt32LE(9)
@@ -191,8 +209,37 @@ export function decodeBitmap(d, { base } = {}) {
   throw new Error(`不认识的位图标志 ${flag}`)
 }
 
+// 0x64 差分（ユメウツツ立绘表情）：[0]=0x64 [1..4]=底图键 … [21..24]=改动像素数 N；N 字节透明度；u32 遮罩字节数 + 遮罩
+// （按底图宽度逐像素，低位在前）；u32 色彩字节数（= 3N）+ BGR。底图是 0x63 内嵌 PNG 或 0x61 位图。
+function baseRgba(base) {
+  if (base[0] === 0x63) { const png = pngRgba(base.subarray(6)); if (!png) throw new Error('差分底图 PNG 无法解码'); return { w: png.width, h: png.height, pixels: Buffer.from(png.pixels) } }
+  if (base[0] === 0x61) { const b = decodeBitmap(base), n = b.w * b.h, px = Buffer.alloc(n * 4); for (let i = 0; i < n; i++) { b.pixels.copy(px, i * 4, i * b.channels, i * b.channels + 3); px[i * 4 + 3] = b.channels === 4 ? b.pixels[i * 4 + 3] : 255 } return { w: b.w, h: b.h, pixels: px } }
+  throw new Error(`差分底图类型 0x${(base[0] || 0).toString(16)} 不支持`)
+}
+export function decodePatch64(d, base) {
+  if (d.length < 29) throw new Error('0x64 差分头被截断')
+  const n = d.readUInt32LE(21), maskAt = 29 + n
+  if (maskAt > d.length) throw new Error('0x64 差分透明度被截断')
+  const maskLen = d.readUInt32LE(25 + n), colorAt = maskAt + maskLen + 4
+  if (colorAt > d.length) throw new Error('0x64 差分遮罩被截断')
+  const colorLen = d.readUInt32LE(maskAt + maskLen)
+  if (colorLen !== n * 3 || colorAt + colorLen !== d.length) throw new Error('0x64 差分色彩长度无效')
+  const img = baseRgba(base), total = img.w * img.h
+  if (maskLen * 8 < total) throw new Error('0x64 差分遮罩小于底图')
+  let ci = 0
+  for (let i = 0; i < total; i++) {
+    if (!((d[maskAt + (i >> 3)] >> (i & 7)) & 1)) continue
+    if (ci >= n) throw new Error('差分遮罩与色彩像素数量不一致')
+    const o = i * 4, c = colorAt + ci * 3
+    img.pixels[o] = d[c + 2]; img.pixels[o + 1] = d[c + 1]; img.pixels[o + 2] = d[c]; img.pixels[o + 3] = d[25 + ci]; ci++
+  }
+  if (ci !== n) throw new Error('差分遮罩与色彩像素数量不一致')
+  return img
+}
+
 // 解压后的图条目 → PNG / JPEG 字节
 export function imageToBytes(d, options) {
+  if (d[0] === 0x64) { if (!options?.base) throw new Error('差分图缺少指定底图，拒绝输出错误画面'); const img = decodePatch64(d, options.base); return encodePng(img.w, img.h, img.pixels, 4) }
   if (d[0] === 0x63) return d.subarray(6)
   if (d[0] === 0x62) { const at = d.indexOf(Buffer.from([0xff, 0xd8, 0xff])); if (at < 0) throw new Error('JPEG 条目里没有 FF D8 FF'); return d.subarray(at) }
   if (d[0] === 0x61) { const bmp = decodeBitmap(d, options); return encodePng(bmp.w, bmp.h, bmp.pixels, bmp.channels) }

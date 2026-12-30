@@ -27,6 +27,10 @@ export const DEFAULT_OPTIONS = {
   fade: 0.5,                                       // 画面切换的淡入淡出秒数
   pageMode: 'sentence',                            // 'sentence' = 一次点击一步，只显示这一次点击对应的那一段（一句句）；'page' = 游戏原样：同一页的行累计显示到页末（#70）才清
   pageLimit: 12,                                   // pageMode = page 时，一页最多累计几行（防止没有页末记号时无限变长）
+  // drawOps：绘图指令 → { table（Arc01 f 描述表号，默认 = 指令号）, forms: { '<参数个数>'|'*': { id, layer, slot（参数下标）, clearSlot, clearLayer } }, slots: { 站位: x } }
+  //   默认只有友恵的 $204（[…, 图号, …, 层]）；ユメウツツ等由 gal-layout 写（$133 背景 / $134–$136 分角色立绘）
+  drawOps: { 204: { forms: { '*': { id: 2, layer: 4 } } } },
+  speakerLine: '',                                  // 正则：整行命中（如 ^【(.+)】$）= 下一句的说话人，不当正文；空 = 关
   maxPatches: 96,                                  // 一层最多累计几张补丁（超过的丢掉最早的，整张图保留；补丁是累计的，丢早的会丢像素，所以放宽）
   speakers: { 1: '友恵', 2: '真由美', 3: '依子', 4: '聡子', 5: 'えみり', 6: '豊子', 7: 'れいか', 8: '宇佐美', 9: '直美', 10: 'プリン', 11: 'のぞみ', 12: 'るい子', 13: 'みちる', 14: 'さおり', 15: '香子', 16: 'ユイナ', 17: 'カフェ店員', 18: '純代', 19: '恵子', 20: 'かおり', 21: 'じゅん子', 22: 'えりな', 23: 'ちひろ' },
 }
@@ -108,32 +112,37 @@ export function parse(text, ctx = null, meta = {}) {
   let line = ''
   let hasLine = false
   let voice = null
+  let named = ''   // speakerLine 命中的名字，给下一句用
+  const nameRe = (() => { if (!opt.speakerLine) return null; try { return new RegExp(String(opt.speakerLine).slice(0, 200)) } catch { return null } })()
+  const drawOps = opt.drawOps && typeof opt.drawOps === 'object' && !Array.isArray(opt.drawOps) ? opt.drawOps : {}
+  const opKeys = new Map()    // 绘图指令 → 画过的层键（清除 9999 = 这个指令画的全部）
+  const opLayer = new Map()   // 绘图指令（角色）→ 它当前占的层键：同一角色换站位时旧位置要撤掉
   let transition = false
   const emit = (command) => cmds.push(command)
   let drawSeq = 0   // 绘制先后：叠放顺序按「最近画的在上面」（H 场景里 140 层的特写和 2 层的帧交替出现，只有最近画的才是想让人看到的）
   const layerState = (layer) => { let s = layers.get(layer); if (!s) { s = { stack: [], visible: false, seq: 0 }; layers.set(layer, s) } return s }
-  const imageSrc = (id) => {
+  const imageSrc = (id, table = 204) => {
     stats.images.referenced += 1
     for (const ext of opt.imageMode === 'legacy' ? ['p.png', 'png', 'jpg'] : ['png', 'jpg', 'p.png']) {
-      const src = find(`${data.imageDir || opt.imgDir}/${id}`, [ext])
+      const src = find(`${data.imageDir || opt.imgDir}/${table === 204 ? '' : table + '/'}${id}`, [ext])
       if (src) { stats.images.resolved += 1; return { src, patch: opt.imageMode === 'legacy' && ext === 'p.png' } }
     }
     stats.images.unresolved += 1
     if (hasIndex) count('unresolved', `image:${id}`)
     return null
   }
-  const showLayer = (layer, id) => {
+  const showLayer = (layer, id, table = 204, geometry = null) => {
     const state = layerState(layer)
     if (id >= opt.clearFrom) { state.stack = []; state.visible = false; return }   // 817 / 818 …：清空这一层
-    const img = imageSrc(id)
+    const img = imageSrc(id, table)
     if (!img) return
     state.seq = ++drawSeq
     state.visible = true
     if (img.patch) {   // 补丁：累计盖在这一层现有内容上
-      state.stack.push({ id, src: img.src, patch: true })
+      state.stack.push({ id, src: img.src, patch: true, geometry })
       const patches = state.stack.filter((x) => x.patch)
       if (patches.length > opt.maxPatches) state.stack.splice(state.stack.indexOf(patches[0]), 1)
-    } else state.stack = [{ id, src: img.src, patch: false }]
+    } else state.stack = [{ id, src: img.src, patch: false, geometry }]
   }
   // 把可见的层和「已经发出去的」比一下，只发有变的。叠放：可见的层按最近一次往上画的先后，后画的在上；背景 = 可见的背景层里最近画的那个的整张图
   const applyLayers = (fade) => {
@@ -148,26 +157,26 @@ export function parse(text, ctx = null, meta = {}) {
       let k = 0
       state.stack.forEach((item, idx) => {
         const z = zBase + state.seq * 0.001 + idx * 0.000001
-        if (item.patch) { want.set(`${prefix}p${k}`, { src: item.src, z }); k += 1 } else if (prefix.startsWith('L')) want.set(prefix, { src: item.src, z })
+        if (item.patch) { want.set(`${prefix}p${k}`, { src: item.src, z, geometry: item.geometry }); k += 1 } else if (prefix.startsWith('L')) want.set(prefix, { src: item.src, z, geometry: item.geometry })
       })
     }
     if (top) addStack(`B${top[0]}`, top[1], 1)
     for (const [layer, state] of visible) if (!bgLayers.has(layer)) addStack(`L${layer}`, state, 10)
     for (const [slot, item] of want) {
-      const key = `${item.src}|${item.z}`
+      const key = `${item.src}|${item.z}|${item.geometry ? item.geometry.x : ''}`
       if (applied.overlays.get(slot) === key) continue
       applied.overlays.set(slot, key)
-      emit({ op: 'overlay', slot, src: item.src, fit: 'none', stage: opt.stage, z: item.z, fade })
+      emit({ op: 'overlay', slot, src: item.src, fit: 'none', stage: opt.stage, z: item.z, fade, ...(item.geometry || {}) })
     }
     for (const slot of [...applied.overlays.keys()]) if (!want.has(slot)) { applied.overlays.delete(slot); emit({ op: 'overlayOff', slot }) }
   }
   // 引擎模型：所有有内容的层都在，前面（号小）的盖住后面的。从前往后找第一个有整张图的层：它的整张图 = 背景，它的补丁和更前面的层 = 叠加层；更后面的层被盖住，不发
   const applyEngine = (fade) => {
     const present = [...layers.entries()].filter(([, s]) => s.visible && s.stack.length).sort((a, b) => a[0] - b[0])
-    let at = present.findIndex(([, s]) => s.stack.some((x) => !x.patch))
+    let at = present.findIndex(([, s]) => s.stack.some((x) => !x.patch && !x.geometry))   // 带站位的立绘（drawOps.slots）不是整屏图，只能叠加
     const used = at < 0 ? present : present.slice(0, at + 1)
     const bgLayer = at < 0 ? null : used[used.length - 1]
-    const wantBg = bgLayer?.[1].stack.find((x) => !x.patch)?.src || ''
+    const wantBg = bgLayer?.[1].stack.find((x) => !x.patch && !x.geometry)?.src || ''
     if (wantBg !== applied.bg) { applied.bg = wantBg; emit(wantBg ? { op: 'bg', src: wantBg, fade } : { op: 'bg', color: [0, 0, 0], fade }) }
     const want = new Map()
     for (const [layer, state] of used) {
@@ -175,22 +184,24 @@ export function parse(text, ctx = null, meta = {}) {
       let k = 0
       state.stack.forEach((item, idx) => {
         const z = zBase + idx * 0.000001
-        if (item.patch) { want.set(`L${layer}p${k}`, { src: item.src, z }); k += 1 } else if (!(bgLayer && bgLayer[0] === layer)) want.set(`L${layer}`, { src: item.src, z })
+        if (item.patch) { want.set(`L${layer}p${k}`, { src: item.src, z, geometry: item.geometry }); k += 1 } else if (!(bgLayer && bgLayer[0] === layer)) want.set(`L${layer}`, { src: item.src, z, geometry: item.geometry })
       })
     }
     for (const [slot, item] of want) {
-      const key = `${item.src}|${item.z}`
+      const key = `${item.src}|${item.z}|${item.geometry ? item.geometry.x : ''}`
       if (applied.overlays.get(slot) === key) continue
       applied.overlays.set(slot, key)
-      emit({ op: 'overlay', slot, src: item.src, fit: 'none', stage: opt.stage, z: item.z, fade })
+      emit({ op: 'overlay', slot, src: item.src, fit: 'none', stage: opt.stage, z: item.z, fade, ...(item.geometry || {}) })
     }
     for (const slot of [...applied.overlays.keys()]) if (!want.has(slot)) { applied.overlays.delete(slot); emit({ op: 'overlayOff', slot }) }
   }
   const flushLine = () => {
     if (!hasLine) return
     hasLine = false
-    page.push({ text: line, speaker: voice?.speaker || '' })
-    since.push({ text: line, speaker: voice?.speaker || '' })
+    const speaker = named || (nameRe ? '' : voice?.speaker || '')   // 开了 speakerLine：名字只来自正文的名字行，不查 speakers（逐键合并去不掉默认表）
+    named = ''
+    page.push({ text: line, speaker })
+    since.push({ text: line, speaker })
     voice = voice && { ...voice, used: true }
     line = ''
   }
@@ -214,7 +225,7 @@ export function parse(text, ctx = null, meta = {}) {
   }
   for (const ev of data.events) {
     const kind = ev[0]
-    if (kind === 'T') { line += String(ev[1]).replace(/\n$/, ''); hasLine = true; continue }
+    if (kind === 'T') { const t = String(ev[1]).replace(/\n$/, ''), m = !hasLine && nameRe ? nameRe.exec(t) : null; if (m) { named = m[1] ?? m[0]; continue } line += t; hasLine = true; continue }
     flushLine()
     const op = ev[1]
     if (kind === '#') {
@@ -237,7 +248,27 @@ export function parse(text, ctx = null, meta = {}) {
       else if (op === 29) transition = true
       else if (op === 13) { applyLayers(transition ? opt.fade : 0); transition = false }
       else count('ignored', `#${op}`)
-    } else if (kind === '$' && op === 204) showLayer(Number(ev[6]), Number(ev[4]))
+    } else if (kind === '$' && drawOps[op]) {
+      const spec = drawOps[op], a = ev.slice(2), form = spec.forms?.[String(a.length)] || spec.forms?.['*'], table = Number(spec.table ?? op)
+      if (!form) { count('ignored', `${kind}${op}/${a.length}`); continue }
+      const prev = opLayer.get(op)
+      if (form.clearSlot !== undefined || form.clearLayer !== undefined) {   // 9999 = 这个指令的全部；否则只清指定站位 / 层
+        const v = Number(a[form.clearSlot ?? form.clearLayer]), drawn = opKeys.get(op) || new Set()
+        for (const key of [...drawn]) {
+          const hit = v === 9999 || (spec.slots ? form.clearSlot !== undefined && prev?.key === key && prev.slot === v || form.clearLayer !== undefined && Math.floor(key) === v : Math.floor(key) === v)
+          if (!hit) continue
+          const st = layerState(key); st.visible = false; st.stack = []; drawn.delete(key); if (prev?.key === key) opLayer.delete(op)
+        }
+        continue
+      }
+      const id = Number(a[form.id]), layer = form.layer !== undefined ? Number(a[form.layer]) : prev?.layer ?? Number(spec.layer ?? 2), slot = form.slot !== undefined ? Number(a[form.slot]) : prev?.slot
+      const key = slot === undefined || !spec.slots ? layer : layer + (slot + 1) / 1000
+      if (spec.slots && prev && prev.key !== key) { const st = layerState(prev.key); st.visible = false; st.stack = [] }   // 一个指令 = 一个角色（配了站位）才撤旧位置；友恵 $204 一个指令画多层
+      const x = slot !== undefined && spec.slots ? spec.slots[slot] : undefined
+      showLayer(key, id, table, x !== undefined ? { anchor: [0.5, 0], x: Number(x) || 0, y: -opt.stage[1] / 2 } : null)
+      if (spec.slots) opLayer.set(op, { key, layer, slot })
+      if (!opKeys.has(op)) opKeys.set(op, new Set()); opKeys.get(op).add(key)
+    }
     else count('ignored', `${kind}${op}`)
   }
   flushLine()

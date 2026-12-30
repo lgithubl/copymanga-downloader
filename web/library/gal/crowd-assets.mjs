@@ -80,7 +80,7 @@ export function eogOgg(b) {
 }
 
 // 8-bit RGBA PNG → raw pixels (non-interlaced). Other PNG kinds return null (served unchanged).
-function pngRgba(png) {
+export function pngRgba(png) {
   if (png.length < 33 || png.readUInt32BE(0) !== 0x89504e47) return null
   let pos = 8, width = 0, height = 0
   const idat = []

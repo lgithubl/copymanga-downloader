@@ -41,7 +41,7 @@ import { imysDecrypt, readTextAssets } from './unity-bundle.mjs'
 import { readAcb, readAcbCues } from './cri-acb.mjs'
 import { backgroundPng, tatiComposePng } from './unity-assets.mjs'
 import { IMYS_HCA_KEY, decodeHca, pcmToWav } from './cri-hca.mjs'
-import { decodeArc, parseDrawImageKeys, parseImageIndex, parseSoundTable, probeImage, splitChapters, tinkDecrypt, tomoeImageTransform } from './tomoe.mjs'
+import { decodeArc, parseDrawImageKeys, parseDrawTables, parseImageIndex, parseSoundTable, probeImage, splitChapters, tinkDecrypt, tomoeImageTransform } from './tomoe.mjs'
 import { DSM_MAX_BYTES, decryptDsm, isPsm, psmToPng, splitDsm } from './unity-dsm.mjs'
 import { normalizeKeyBundles } from './config.mjs'
 import { Hxv4Filter, adler32, applyState, decodeKirikiriText, nameHash, openHxv4Archive } from './krkr-hxv4.mjs'
@@ -461,7 +461,7 @@ function compileRules(cfg) {
     gallery: rule.gallery || null,
   }))
 }
-const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, ...(cfg.format==='silky'?['silky-modern-v4',cfg.nativeOptions]:[]), ...(cfg.format==='ypf'?['yuris-text-v3',cfg.nativeOptions]:[]), ...(cfg.scriptDecoder==='bgi-native'?['bgi-native-v4',cfg.nativeOptions]:[]), cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(cfg.format)?[['qlie','fvp','ast'].includes(cfg.format)?['omega-native-v2',cfg.encoding||'shift_jis']:cfg.format==='catsystem2'?['catsystem2-native-v2',cfg.encoding||'shift_jis']:cfg.format==='sas5'?['sas5-native-v6',cfg.encoding||'shift_jis']:cfg.format==='crowd'?['crowd-native-v3',cfg.encoding||'shift_jis']:cfg.format==='ciel'?['ciel-native-v3',cfg.encoding||'shift_jis']:cfg.format==='softpal'?['softpal-native-v5',cfg.encoding||'shift_jis']:cfg.format==='imel'?'imel-native-v1':'jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._nativeArtemis || cfg._reaani2 ? ['native-table-v6', cfg._reaani2 === true] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-monako-v5'] : []), ...(cfg.format === 'tomoe' ? [3] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
+const fingerprint = (cfg) => createHash('sha1').update(JSON.stringify([CONTAINER_FORMAT_VERSION, ...(cfg.format==='silky'?['silky-modern-v4',cfg.nativeOptions]:[]), ...(cfg.format==='ypf'?['yuris-text-v3',cfg.nativeOptions]:[]), ...(cfg.scriptDecoder==='bgi-native'?['bgi-native-v4',cfg.nativeOptions]:[]), cfg.rules, cfg.scriptDecoder, cfg.scriptExt, cfg.dir, cfg.mode || 'hybrid', cfg.format || 'willplus', Boolean(cfg.flat), cfg.maxEntries, cfg.maxTotalMB, ...(cfg.scriptDecoder === 'advhd-ws2' ? ['ws2-encoding-v2',cfg.encoding || 'auto',cfg.ws2Encoding || ''] : []), cfg.emote || null, cfg.video || null, ...(['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(cfg.format)?[['qlie','fvp','ast'].includes(cfg.format)?['omega-native-v2',cfg.encoding||'shift_jis']:cfg.format==='catsystem2'?['catsystem2-native-v2',cfg.encoding||'shift_jis']:cfg.format==='sas5'?['sas5-native-v6',cfg.encoding||'shift_jis']:cfg.format==='crowd'?['crowd-native-v3',cfg.encoding||'shift_jis']:cfg.format==='ciel'?['ciel-native-v3',cfg.encoding||'shift_jis']:cfg.format==='softpal'?['softpal-native-v5',cfg.encoding||'shift_jis']:cfg.format==='imel'?'imel-native-v1':'jitaku-native-v3',cfg.nativeOptions]:[]), createHash('sha1').update(JSON.stringify(effectiveKeys(cfg))).digest('hex'), ...(NATIVE_FORMATS.includes(cfg.format)?['native-vn-v3']:[]), ...(cfg.format === 'pf8' ? ['pfs6-ipt-v1', ...(cfg._nativeArtemis || cfg._reaani2 ? ['native-table-v6', cfg._reaani2 === true] : [])] : []), ...(cfg.format === 'ypf' ? ['yuris-monako-v5'] : []), ...(cfg.format === 'tomoe' ? [3, ...(cfg.drawTables && JSON.stringify(cfg.drawTables) !== '[204]' ? [cfg.drawTables] : [])] : cfg.scriptDecoder === 'arcfam-scre' ? ['scre2'] : cfg.scriptDecoder === 'krkr-scn' ? ['scn-eventx1'] : [])])).digest('hex').slice(0, 16)
 const kindOf = (name, scriptKinds) => {
   const ext = extOf(name)
   if (SCRIPT_EXTS.has(ext)) return scriptKinds
@@ -531,6 +531,20 @@ async function expandDsm({ file, arcName, rule, cfg, outRoot, budget }) {
 
 // ---------- 友恵の探偵物語（TinkerBell）：Arc04.dat（剧本）/ Arc03 + Arc06（声音）/ Data00 + DataNNN（图） ----------
 // Arc04.dat：按 ML 记录切成章节，每章一个脚本文件 script/Arc04/<序号>.<ext>（tomoe-arc04/1 JSON：events = [['T', 文本] | ['#', 操作号, …] | ['$', 操作号, …]]）；别的文件只进 hybrid 的虚拟索引，这里什么都不展开
+// TinkerBell draw tables come from the layout-decided adapter option tomoe::arc04 drawOps ({op: {table?}}); unset = 友恵 f[204].
+function tomoeDrawTables(config) {
+  const ops = config?.adapterOptions?.['tomoe::arc04']?.drawOps
+  if (!ops || typeof ops !== 'object' || Array.isArray(ops)) return [204]
+  const tables = [...new Set(Object.entries(ops).map(([op, form]) => Number(form?.table ?? op)).filter(n => Number.isInteger(n) && n >= 0 && n < 4096))].sort((a, b) => a - b)
+  return tables.length ? tables : [204]
+}
+const tomoeImagePath = (table, id) => (table === 204 ? `native/${id}` : `native/${table}/${id}`)
+async function selectedDrawTables(cfg, indexTable, script) {
+  const wanted = cfg.drawTables || [204]
+  if (wanted.length === 1 && wanted[0] === 204) { const keys = parseDrawImageKeys(indexTable, script); return keys.length ? new Map([[204, keys]]) : new Map() }
+  const all = parseDrawTables(indexTable, script)
+  return new Map(wanted.filter(t => all.has(t)).map(t => [t, all.get(t)]))
+}
 async function expandTomoe({ file, arcName, rule, cfg, outRoot, budget }) {
   const stem = withoutExt(arcName)
   const result = { entries: 1, scripts: 0, res: 0, pna: 0, pnaFrames: 0, skipped: 0, excluded: 0, bad: [], truncatedScripts: 0 }
@@ -541,7 +555,7 @@ async function expandTomoe({ file, arcName, rule, cfg, outRoot, budget }) {
   const indexName = (await readdir(path.dirname(file))).find(name => /^arc01\.dat$/i.test(name))
   if (!indexName) throw new Error('缺少 Arc01.dat 剧本索引，拒绝将调试段混入正式剧情')
   const script = await readFile(file), indexTable = decodeArc(await readFile(path.join(path.dirname(file), indexName)))
-  const imageKeys = parseDrawImageKeys(indexTable, script)
+  const drawTables = await selectedDrawTables(cfg, indexTable, script)
   const { chapters, records, skipped } = splitChapters(script, { indexTable })
   result.chapterScheme = 'Arc01 resource index'
   result.skippedResources = skipped
@@ -553,7 +567,7 @@ async function expandTomoe({ file, arcName, rule, cfg, outRoot, budget }) {
     for (const scene of chapter.scenes) {
       if (written >= cfg.maxEntries) break
       const name = `${chapterName}/${chapterName}_${String(scene.index + 1).padStart(2, '0')}${scene.cg ? '_cg' : ''}`   // 有 CG 的小节名字带 _cg（虚拟目录「CG 场景」按它收集）； script/Arc04/<章>/<节>.tomoe：章 = Arc01 的正式剧情资源，节 = 章里按场景切开的小节
-      const text = JSON.stringify({ format: 'tomoe-arc04/1', arc: arcName, name, resource: chapter.resource, imageMode: 'reconstructed-v3', ...(imageKeys.length ? { imageDir: 'img/native' } : {}), chapter: chapter.index + 1, scene: scene.index + 1, record: chapter.start, texts: scene.texts, events: scene.events })
+      const text = JSON.stringify({ format: 'tomoe-arc04/1', arc: arcName, name, resource: chapter.resource, imageMode: 'reconstructed-v3', ...(drawTables.size ? { imageDir: 'img/native' } : {}), chapter: chapter.index + 1, scene: scene.index + 1, record: chapter.start, texts: scene.texts, events: scene.events })
       budget.bytes += text.length
       if (budget.bytes > budget.limit) throw new Error(`展开的总大小超过上限 ${cfg.maxTotalMB} MB（config.containers.maxTotalMB）`)
       const target = path.join(outRoot, 'script', stem, `${name}.${cfg.scriptExt || 'tomoe'}`)
@@ -1468,15 +1482,15 @@ async function buildVirtual(mediaDir, cfg, arcs, sig) {
     if (indexArc && allowed('img', indexArc.rule)) {
       let table = []
       try { table = parseImageIndex(await readFile(indexArc.file)) } catch { table = [] }
-      let imageKeys = []
+      let drawTables = new Map()
       const scriptData = by.get('arc04.dat')
       if (scriptData) {
         const index = (await readdir(path.dirname(scriptData.file))).find(name => /^arc01\.dat$/i.test(name))
         if (!index) throw new Error('缺少 Arc01.dat 绘图索引')
-        imageKeys = parseDrawImageKeys(decodeArc(await readFile(path.join(path.dirname(scriptData.file), index))), await readFile(scriptData.file))
+        drawTables = await selectedDrawTables(cfg, decodeArc(await readFile(path.join(path.dirname(scriptData.file), index))), await readFile(scriptData.file))
       }
-      const logicalIds = new Map()
-      imageKeys.forEach((key, id) => { if (!logicalIds.has(key)) logicalIds.set(key, []); logicalIds.get(key).push(id) })
+      const logicalIds = new Map()   // physical key → logical image paths (table 204 keeps native/<id>; others native/<table>/<id>)
+      for (const [table, keys] of drawTables) keys.forEach((key, id) => { if (!logicalIds.has(key)) logicalIds.set(key, []); logicalIds.get(key).push(tomoeImagePath(table, id)) })
       if (table.length <= cfg.maxEntries) {
         const perFile = new Map()
         table.forEach((entry, gid) => { if (!perFile.has(entry.file)) perFile.set(entry.file, []); perFile.get(entry.file).push({ entry, gid }) })
@@ -1501,7 +1515,7 @@ async function buildVirtual(mediaDir, cfg, arcs, sig) {
                 hit.base = { file: baseArc.file, offset: baseEntry.offset, size: baseEntry.size, a: baseEntry.a }
               }
               // All difference images now become complete PNGs. Keep an alias for old scripts.
-              for (const id of logicalIds.get((entry.file + 1) * 10000000 + entry.k) || []) add(`${cfg.dir}/res/img/native/${id}.${probe.type === 'jpg' ? 'jpg' : 'png'}`, hit)
+              for (const rel of logicalIds.get((entry.file + 1) * 10000000 + entry.k) || []) add(`${cfg.dir}/res/img/${rel}.${probe.type === 'jpg' ? 'jpg' : 'png'}`, hit)
               add(`${cfg.dir}/res/img/${gid}.${probe.type === 'jpg' ? 'jpg' : 'png'}`, hit)
               if (probe.flag === 1) add(`${cfg.dir}/res/img/${gid}.p.png`, hit)
             }
@@ -1679,7 +1693,7 @@ async function readSilkyAkb(hit,seen=new Set()){
 
 // 当前的虚拟索引（不是 hybrid / 没启用 = null）。.arc 没变就沿用；并发调用共用一次重建
 export async function virtualIndex({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'ypf' ? {...config.containers,nativeOptions:config.adapterOptions?.['yuris::ystb']||{}} : config?.containers?.format === 'silky' ? {...config.containers,nativeOptions:config.adapterOptions?.['silky::mes']||{}} : config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst',crowd:'crowd::sce'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = config?.containers?.format === 'tomoe' ? {...config.containers,drawTables:tomoeDrawTables(config)} : config?.containers?.format === 'ypf' ? {...config.containers,nativeOptions:config.adapterOptions?.['yuris::ystb']||{}} : config?.containers?.format === 'silky' ? {...config.containers,nativeOptions:config.adapterOptions?.['silky::mes']||{}} : config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst',crowd:'crowd::sce'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!isHybrid(cfg) || !mediaDir) return null
   if(cfg.scriptDecoder==='bgi-native')return classicNativeIndex(mediaDir,cfg)
   if(['sas5','systemc','catsystem','exhibit','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(cfg.format))return classicNativeIndex(mediaDir,cfg)
@@ -1772,7 +1786,7 @@ export function invalidateContainers(mediaDir) { invalidateClassicNative(mediaDi
 
 // 保证容器已展开（没配置 / 没启用 = 什么都不做）。幂等：容器没变（大小 + mtime + 规则指纹）就跳过；同一个目录并发调用只做一次
 export function ensureContainers({ mediaDir, config }) {
-  const cfg = config?.containers?.format === 'ypf' ? {...config.containers,nativeOptions:config.adapterOptions?.['yuris::ystb']||{}} : config?.containers?.format === 'silky' ? {...config.containers,nativeOptions:config.adapterOptions?.['silky::mes']||{}} : config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst',crowd:'crowd::sce'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
+  const cfg = config?.containers?.format === 'tomoe' ? {...config.containers,drawTables:tomoeDrawTables(config)} : config?.containers?.format === 'ypf' ? {...config.containers,nativeOptions:config.adapterOptions?.['yuris::ystb']||{}} : config?.containers?.format === 'silky' ? {...config.containers,nativeOptions:config.adapterOptions?.['silky::mes']||{}} : config?.containers?.scriptDecoder === 'bgi-native' ? {...config.containers,nativeOptions:config.adapterOptions?.['bgi::bs']||{}} : ['sas5','noncolor','kag','imel','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config?.containers?.format) ? {...config.containers,...(['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?{encoding:config.encoding||'shift_jis'}:{}),nativeOptions:config.adapterOptions?.[['sas5','qlie','fvp','ast','softpal','ciel','musica','catsystem2','crowd'].includes(config.containers.format)?({sas5:'sas5::sec5',qlie:'qlie::scene',fvp:'fvp::hcb',ast:'ast::adv',softpal:'softpal::src',ciel:'ciel::txt',musica:'musica::sc',catsystem2:'catsystem2::cst',crowd:'crowd::sce'}[config.containers.format]):config.containers.format==='imel'?'artemis::ast':config.containers.format==='kag'?'kag::ks':'noncolor::script']||{}} : config?.containers?.format === 'catsystem' ? { ...config.containers, encoding: config.encoding && config.encoding !== 'auto' ? config.encoding : 'utf-8' } : config?.containers?.format === 'exhibit' ? { ...config.containers, encoding: config.encoding || 'shift_jis' } : config?.containers?.scriptDecoder === 'advhd-ws2' ? { ...config.containers, encoding: config.encoding || 'auto' } : config?.containers
   if (!cfg?.enabled || !mediaDir) return Promise.resolve(null)
   const key = `${mediaDir}|${cfg.dir}|${fingerprint(cfg)}`
   let promise = inflight.get(key)
