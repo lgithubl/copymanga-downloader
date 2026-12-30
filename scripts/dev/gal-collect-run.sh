@@ -123,8 +123,9 @@ set -uo pipefail
 # 4.81 ANIM 精确目录探测：完整子游戏目录清单及每作最多4MiB引擎证据，源只读，不执行程序、不收完整媒体包或存档。
 # 4.82 ANIM（CROWD 引擎）第二轮：完整EXE/emotedriver/三个剧本dat、pck与psbpack索引+少量条目、gax/eog/mpg有界样本；每作64MiB，源只读。
 # 4.83 ANIM 媒体核验：按两作回想01实际引用的CG/语音/BGM头段及各一个E-mote模型定向采样；每作64MiB，源只读。
+# 4.85 修 4.84：查找时不进入其他游戏的根目录、深度≤5（4.84 在大库里遍历超过 5 万个目录后中止）。
 # 4.84 诊断 maid01（KiriKiri 被套成 UViewer 布局）与 SR_Syoujo2（ExHIBIT RLD 种子校验失败）：按目录名精确查找，完整清单、标准引擎证据、已保存条目配置（脱敏）、导出状态、exe / rld 等小控制文件；每作64MiB，源只读。
-VERSION="4.84"
+VERSION="4.85"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec30-diag$'
@@ -4721,11 +4722,13 @@ def collect_named_diag():
     want={norm(n):n for n in names};found={};visited=0
     for d,ds,fs in walk_follow(root):
         visited+=1
-        if visited>50000:raise RuntimeError('Named diagnosis directory limit')
+        if visited>200000:raise RuntimeError('Named diagnosis directory limit')
         rel=os.path.relpath(d,root);depth=0 if rel=='.'else rel.count(os.sep)+1
         k=norm(os.path.basename(d))
         if k in want and k not in found:found[k]=d;ds[:]=[];continue
-        ds[:]=sorted(n for n in ds if depth<7 and not EXCL.search(n+'/')and n.lower()not in('arc','cache','00script','gal-download','node_modules','bundles','runs','repair-backups'))
+        # other games' roots (exe / xp3 / arc …) are not searched into: only publisher / group folders are walked
+        if any(MARK.search(n)for n in fs):ds[:]=[];continue
+        ds[:]=sorted(n for n in ds if depth<5 and not EXCL.search(n+'/')and n.lower()not in('arc','cache','00script','gal-download','node_modules','bundles','runs','repair-backups'))
     missing=[want[k]for k in want if k not in found]
     if not found:raise RuntimeError('Named diagnosis targets absent: '+', '.join(names))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
