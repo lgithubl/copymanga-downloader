@@ -6647,6 +6647,15 @@ async function xp3IsHxv4(file) {
 async function detectKrkr(scope) {
   const { media, declared, logs } = scope
   let loc = await locateGame(scope, scope.gameId || scope.id)
+  // Declared KiriKiri Z without scn.xp3: when data.xp3 is Hxv4, the scenario archive is data.xp3 (the krkr::twiv
+  // layout). Only for an explicit krkr:: id — undeclared auto-detection keeps its old scope.
+  if (!loc && declared && String(scope.gameId || scope.id || '').startsWith('krkr::')) {
+    const alt = await locateGame({ ...scope, declared: false }, 'krkr::twiv')
+    if (alt && !(await xp3IsHxv4(path.join(media, ...splitRel(join(alt.base, 'scn.xp3'))))) && await xp3IsHxv4(path.join(media, ...splitRel(join(alt.base, 'data.xp3'))))) {
+      loc = alt
+      logs.push('KiriKiri Z：没有 scn.xp3，data.xp3 是 Hxv4 加密：剧本包改用 data.xp3（沿用 krkr::twiv 的布局规则）；需要这个游戏自己的 Hxv4 密钥包（gal-krkr-keys.json）')
+    }
+  }
   if (!loc) return null
   let repairedLegacy = false
   if(loc.entry.scriptArchive==='data.xp3' && await xp3IsHxv4(path.join(media,...splitRel(join(loc.base,'scn.xp3'))))){

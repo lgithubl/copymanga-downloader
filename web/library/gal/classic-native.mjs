@@ -26,7 +26,7 @@ import { gyuPng } from './exhibit-gyu.mjs'
 const recent = new Map(),
   pending = new Map(),
   VERSION = 3,
-  EXHIBIT_VERSION = 4,
+  EXHIBIT_VERSION = 5,
   CATSYSTEM_VERSION = 3,
   cp932 = new TextDecoder('shift_jis', { fatal: true }),
   safe = (p) => p && !path.isAbsolute(p) && !p.split(/[\\/]/).some((s) => s === '..')
@@ -209,16 +209,21 @@ async function exhibit({ root, cfg, names, scripts, media, add }) {
     } catch {}
   if (!seeds.length) throw Error('ExHIBIT EXE native key bitmap not found')
   const scenes = [],
-    definitions = {}
+    definitions = {},
+    skipped = []
+  // Candidates: EXE-derived ordinary keys, the shared definition key, then unencrypted (0) — retail packages can
+  // ship a leftover plain RLD (SR少女たち2: rld/title_trial.rld). One unreadable RLD is skipped with a diagnostic
+  // instead of failing every scene of the game.
   for (const name of names.filter((n) => /\.rld$/i.test(n))) {
     const id = path.basename(name, '.rld')
     let data
-    try { data = decodeExhibit(await readFile(path.join(root, name)), [...seeds, 0xae85a916], decoder.encoding) }
-    catch (e) { throw Error(name + ': ' + e.message, { cause: e }) }
+    try { data = decodeExhibit(await readFile(path.join(root, name)), [...seeds, 0xae85a916, 0], decoder.encoding) }
+    catch (e) { skipped.push({ source: name, error: e.message.slice(0, 400) }); continue }
     if (['defChara', 'library'].includes(id)) definitions[id] = data.records
     scripts.push({ name: id + '.exhibit', data: { format: 'exhibit-rld/1', id, source: name, records: data.records } })
     scenes.push({ id, script: cfg.dir + '/script/' + id + '.exhibit' })
   }
+  if (!scenes.length) throw Error('ExHIBIT: no RLD could be decoded: ' + skipped.slice(0, 3).map((x) => x.source + ': ' + x.error).join('; '))
   const images = {}
   for (const name of names.filter((n) => /\.(?:gyu|ogg|wav|wmv|mp4)$/i.test(n))) {
     const file = path.join(root, name),
@@ -312,6 +317,7 @@ async function exhibit({ root, cfg, names, scripts, media, add }) {
     replayState: exhibitReplayState(scripts, gallery),
     characters: exhibitCharacters(definitions.defChara || []),
     library: definitions.library || [],
+    skipped,
   }
 }
 export async function expandClassicNative(root, cfg) {

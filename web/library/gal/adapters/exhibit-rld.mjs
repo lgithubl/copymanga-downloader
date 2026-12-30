@@ -43,7 +43,7 @@ export function parse(text, ctx, meta = {}) {
   if (d.format !== 'exhibit-rld/1') throw Error('ExHIBIT script format')
   const stage = ctx.options.stage,
     steps = [],
-    stats = { messages: 0, voices: 0, raw: {}, unresolved: {}, warnings: [] },
+    stats = { messages: 0, voices: 0, raw: {}, unresolved: {}, warnings: (ctx.skipped || []).slice(0, 20).map((x) => ({ script: x.source, reason: 'native RLD skipped: ' + x.error })) },
     actors = new Map(),
     overlays = new Map(),
     replay = ctx.gallery.some((g) => g.scene.toLowerCase() === d.id.toLowerCase()),
