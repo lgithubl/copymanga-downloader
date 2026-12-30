@@ -7,6 +7,7 @@ import { tomoeLayoutDrawOps } from '../tag-scripts/gal-layout/main.js'
 import * as adapter from '../../web/library/gal/adapters/tomoe-arc04.mjs'
 import { encodePng, imageToBytes, probeImage, parseDrawTables, decodeArc, splitScenesForTest } from '../../web/library/gal/tomoe.mjs'
 import { pngRgba } from '../../web/library/gal/crowd-assets.mjs'
+import { normalizeGalConfigWithWarnings } from '../../web/library/gal/config.mjs'
 
 let n = 0
 const ok = (label) => { n++; console.log('PASS', label) }
@@ -90,6 +91,12 @@ const yume = build([
   assert.deepEqual(scenes[1].events.slice(0, 2), [['$', 133, 1, 0, 1, 0, 120, 1], ['$', 134, 1, 0, 3, 1, 2, 1]])
   assert.equal(splitScenesForTest(events, { sceneTexts: 2, sceneMax: 300 }).length, 1)
   ok('切小节：$133 背景层切换、第 2 层 CG 判定、立绘带进接续画面；默认仍只认 $204')
+}
+{ // compatibility：tomoe / silky 预设只收认识的值
+  const { config, warnings } = normalizeGalConfigWithWarnings({ compatibility: { tomoe: 'tinker-draw-v1', silky: 'nope', artemis: 'imel-text-v1' } })
+  assert.deepEqual(config.compatibility, { tomoe: 'tinker-draw-v1', artemis: 'imel-text-v1' }); assert.ok(warnings.some((w) => /compatibility\.silky/.test(JSON.stringify(w))))
+  assert.deepEqual(normalizeGalConfigWithWarnings({ compatibility: { silky: 'azurite-explore-v1' } }).config.compatibility, { silky: 'azurite-explore-v1' })
+  ok('compatibility.tomoe = tinker-draw-v1 / silky = azurite-explore-v1 通过校验，未知值丢弃并警告')
 }
 { // 0x64 差分：底图 0x63 内嵌 PNG（2×2），改 1 个像素（遮罩按底图宽度逐像素，低位在前）
   const basePx = Buffer.from([10, 10, 10, 255, 20, 20, 20, 255, 30, 30, 30, 255, 40, 40, 40, 255])

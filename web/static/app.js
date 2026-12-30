@@ -2580,7 +2580,7 @@ function refreshGalPresetJson() {
   try { current = JSON.parse(els.mediaImportProfileConfig.value || '{}') } catch { /* 文本框写坏了也能直接用模板替换 */ }
   const first = Array.isArray(current) ? current[0] : current
   const rootDir = (first && typeof first === 'object' && first.rootDir) || '/data/gal/游戏目录'
-  els.mediaImportProfileConfig.value = JSON.stringify({ rootDir, adapters: [...preset.adapters], config: { game: { ...preset.game } } }, null, 2)
+  els.mediaImportProfileConfig.value = JSON.stringify({ rootDir, adapters: [...preset.adapters], config: { game: { ...preset.game }, ...structuredClone(preset.config || {}) } }, null, 2)
 }
 
 const JSON_CONFIG_PROFILES = new Set(['rj-media', 'archive-gallery', 'lrr-init', 'gal-import', 'text-media'])

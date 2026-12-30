@@ -6623,13 +6623,16 @@ async function detectSilky(scope){
   config.containers.emote={...config.containers.emote,enabled:!chapter,driver:'emotedriver.dll'}
   config.views=[];config.groups=[];config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:HG|EV_)',pick:'each',max:8},{label:'CG 切换',kind:'cmd',op:'overlay',match:'(?:HG|EV_)',pick:'each',max:8}]
   scope.logs.push('识别原生 Azurite MES 布局：按剧本章节/回想分组；图声、模型和视频按需读取')
-  // 遺作 re 类（FLOOR*.MES 探索型）：剧情 = 开场/事件/结局，回想 = EX_；整屏 AKB 按层号叠立绘（K*），1920×1080；没有 E-mote
-  if(!chapter&&names.some(n=>/^FLOOR[0-9]+\.MES$/i.test(n))&&names.some(n=>/^EX_[0-9]+-[0-9]+\.MES$/i.test(n))){
+  // compatibility.silky = azurite-explore-v1（遺作 re 类探索型）：剧情 = 开场/事件/结局，回想 = EX_；整屏 AKB 按层号叠立绘（K*），1920×1080；没有 E-mote。只按显式配置启用
+  const silkyProfile=scope.item?.config?.compatibility?.silky,exploreLike=!chapter&&names.some(n=>/^FLOOR[0-9]+\.MES$/i.test(n))&&names.some(n=>/^EX_[0-9]+-[0-9]+\.MES$/i.test(n))
+  if(exploreLike&&silkyProfile!=='azurite-explore-v1')scope.logs.push('结构像探索型 Azurite（FLOOR*/EX_* 脚本）：如需按探索型播放，在导入配置写 config.compatibility.silky = "azurite-explore-v1"')
+  if(silkyProfile==='azurite-explore-v1'){
+   config.compatibility={...config.compatibility,silky:silkyProfile}
    count=names.filter(n=>/^(?:OPENIN|A[0-9]|ENDING)[^.]*\.MES$/i.test(n)).length
    Object.assign(config.adapterOptions['silky::mes'],{storyPattern:'^(?:OPENIN|A[0-9]|ENDING)',specialPattern:'^EX_',cgMatch:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',overlayModel:'layers',stage:[1920,1080],hotspots:{tests:[[4,21],[4,13]]},menuNative:{id:1,sub:2},transferJumpMode:0,explorationMenu:[],idleEnd:{instructions:200000,repeat:true}})
    config.containers.emote={...config.containers.emote,enabled:false}
    config.sceneMarkers=[{label:'CG 切换',kind:'cmd',op:'bg',match:'(?:^|/)(?:A[0-9]|EX_|E[0-9])',pick:'each',max:8}]
-   scope.logs.push('识别探索型 Azurite（遺作 re 类）：开场/事件/结局为剧情，EX_ 为回想；立绘按层号叠加（1920×1080）；房间热点按脚本顺序逐个调查后走出口；道具×区域回应表（*_A）不展开')
+   scope.logs.push('按 compatibility.silky = azurite-explore-v1 启用探索型 Azurite：开场/事件/结局为剧情，EX_ 为回想；立绘按层号叠加（1920×1080）；房间热点按脚本顺序逐个调查后走出口；道具×区域回应表（*_A）不展开')
   }
  }
  const found=makeFound(scope,loc.entry,loc,config,{count:async()=>count,cover:await coverFromRules(scope.media,loc.entry,loc.base)});found.id=scope.gameId||(modern?'silky::game':'silky::fuyukuru');if(!modern)for(const note of loc.entry.notes)scope.logs.push(note);return found
@@ -7020,11 +7023,13 @@ async function detectTomoe(scope) {
   const config = await buildConfig(media, entry, base)
   try {
     const arc01 = await readFile(path.join(media, ...splitRel(join(base, 'Arc01.dat')))), arc04 = await readFile(script)
-    const draw = tomoeLayoutDrawOps(arc01, arc04)
-    if (draw) {
+    const draw = tomoeLayoutDrawOps(arc01, arc04), tomoeProfile = scope.item?.config?.compatibility?.tomoe
+    if (draw && tomoeProfile !== 'tinker-draw-v1') logs.push('TinkerBell：剧本用 ' + Object.keys(draw.drawOps).map(op => '$' + op).join('、') + ' 画图（不是友恵的 $204）：如需显示这些图，在导入配置写 config.compatibility.tomoe = "tinker-draw-v1"')
+    if (draw && tomoeProfile === 'tinker-draw-v1') {
+      config.compatibility = { ...config.compatibility, tomoe: tomoeProfile }
       config.adapterOptions = config.adapterOptions || {}
       config.adapterOptions['tomoe::arc04'] = { ...(config.adapterOptions['tomoe::arc04'] || {}), ...draw }
-      logs.push(`TinkerBell 绘图指令：${Object.keys(draw.drawOps).map(op => '$' + op + (draw.drawOps[op].slots ? '（立绘，站位 ' + Object.keys(draw.drawOps[op].slots).join('/') + '）' : '')).join('、')}${draw.speakerLine ? '；说话人取【名字】行' : ''}；站位横坐标为估算值`)
+      logs.push(`按 compatibility.tomoe = tinker-draw-v1 启用 TinkerBell 绘图指令：${Object.keys(draw.drawOps).map(op => '$' + op + (draw.drawOps[op].slots ? '（立绘，站位 ' + Object.keys(draw.drawOps[op].slots).join('/') + '）' : '')).join('、')}${draw.speakerLine ? '；说话人取【名字】行' : ''}；站位横坐标为估算值`)
     }
   } catch (e) { logs.push('TinkerBell 绘图指令：读 Arc01 / Arc04 失败，用默认 $204（' + String(e.message).slice(0, 80) + '）') }
   if (config.containers) config.containers = { ...config.containers, dir: join(base, config.containers.dir || 'arc'), scan: (config.containers.scan || ['.']).map((rel) => join(base, rel === '.' ? '' : rel) || '.') }

@@ -753,10 +753,14 @@ export function normalizeGalConfigWithWarnings(raw) {
   if (v.compatibility !== undefined && v.compatibility !== null) {
     if (!isPlainObject(v.compatibility)) warn('compatibility', '必须是对象，已关闭兼容模式', v.compatibility)
     else {
-      for (const key of Object.keys(v.compatibility)) if (key !== 'artemis') warn(`compatibility.${key}`, '不认识的兼容项，已丢掉', v.compatibility[key])
-      const profile = v.compatibility.artemis
-      if (['native-table-v1','sequential-table-v1','imel-lua-v1','imel-text-v1'].includes(profile)) compatibility.artemis = profile
-      else if (profile !== undefined && profile !== null && profile !== '') warn('compatibility.artemis', '仅支持 native-table-v1 / sequential-table-v1 / imel-lua-v1 / imel-text-v1；已关闭兼容模式', profile)
+      // 引擎 → 允许的兼容预设（gal-layout 读到后写对应的 adapterOptions；服务端这里只校验）
+      const allowed = { artemis: ['native-table-v1','sequential-table-v1','imel-lua-v1','imel-text-v1'], silky: ['azurite-explore-v1'], tomoe: ['tinker-draw-v1'] }
+      for (const key of Object.keys(v.compatibility)) if (!allowed[key]) warn(`compatibility.${key}`, '不认识的兼容项，已丢掉', v.compatibility[key])
+      for (const [key, list] of Object.entries(allowed)) {
+        const profile = v.compatibility[key]
+        if (list.includes(profile)) compatibility[key] = profile
+        else if (profile !== undefined && profile !== null && profile !== '') warn(`compatibility.${key}`, `仅支持 ${list.join(' / ')}；已关闭兼容模式`, profile)
+      }
     }
   }
 
