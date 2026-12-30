@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="4.91"
+VERSION="4.92"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec30-diag$'
@@ -4777,7 +4777,7 @@ def collect_named_diag():
     state files and small native control files (exe / rld / tpm / startup scripts). Read-only, 64MiB per game."""
     import unicodedata
     from pathlib import Path
-    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'isaku_re').split(',')if n.strip()]
+    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'isaku_re,yumeutsutsu').split(',')if n.strip()]
     norm=lambda n:re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',n).casefold())
     want={norm(n):n for n in names};found={};visited=0
     for d,ds,fs in walk_follow(root):
@@ -4831,6 +4831,32 @@ def collect_named_diag():
                 with open(e.path,'rb')as f:b=f.read(min(e.size,256*1024))
                 name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
                 report['files'].append({'source':e.rel,'bytes':len(b),'sourceBytes':e.size,'kind':'archive-head','name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime))
+        # 4.92: whole named entries from Silky-style root archives (u32 LE index bytes; len, name+(len-i), BE size/orig/offset)
+        pick={n.strip().upper()for n in(os.environ.get('GAL_DIAG_ARC_PICK')or'7_22.AKB,A01.AKB,A01_02.AKB,A03.AKB,BLB.AKB,H03.AKB,K01F.AKB,K01F_03.AKB,K02BG.AKB,EX_01-01_01.AKB,EX_01-01_02.AKB,EX_01-03_03B.AKB,B09A_AREA.AKB').split(',')if n.strip()}
+        for e in sorted(items,key=lambda e:e.rel.lower()):
+            if '/'in e.rel or not e.rel.lower().endswith('.arc')or e.rel.lower()=='script.arc':continue
+            try:
+                with open(e.path,'rb')as f:
+                    head=f.read(4);n=struct.unpack('<I',head)[0]if len(head)==4 else 0
+                    if not 8<=n<=min(e.size,16*MB):continue
+                    idx=f.read(n);p=0;hits=[]
+                    while p<len(idx):
+                        l=idx[p];p+=1
+                        if l==0 or p+l+12>len(idx):hits=[];break
+                        nm=bytes((idx[p+i]+(l-i))&255 for i in range(l)).decode('latin1').upper();p+=l
+                        size,orig,off=struct.unpack('>III',idx[p:p+12]);p+=12
+                        if nm in pick:hits.append((nm,size,orig,off))
+                    for nm,size,orig,off in hits:
+                        if off+size>e.size or size>24*MB or used+size>60*MB:report['files'].append({'source':e.rel+'#'+nm,'bytes':size,'kind':'archive-entry','skipped':'byte limit'});continue
+                        f.seek(off);b=f.read(size)
+                        name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
+                        report['files'].append({'source':e.rel+'#'+nm,'bytes':len(b),'origSize':orig,'offset':off,'kind':'archive-entry','name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime))
+            except(OSError,struct.error,UnicodeDecodeError)as err:report['files'].append({'source':e.rel,'kind':'archive-entry','error':str(err)[:120]})
+        # 4.92: heads of movie sub-archives (dat/mov_*.arc) for dynamic CG identification
+        for e in [e for e in sorted(items,key=lambda e:e.rel.lower())if re.search(r'(^|/)dat/mov_[^/]*\.arc$',e.rel.lower())][:3]:
+            with open(e.path,'rb')as f:b=f.read(min(e.size,256*1024))
+            name='__diag/files/%04d.bin'%len(report['files']);used+=len(b)
+            report['files'].append({'source':e.rel,'bytes':len(b),'sourceBytes':e.size,'kind':'archive-head','name':name,'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,e.mtime))
         gal=next((p for p in Path(game).parents if p.name=='gal'and p.parent.name=='library'),None)
         if gal:
             relg=os.path.relpath(game,str(gal)).replace(os.sep,'/')
