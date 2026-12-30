@@ -19,7 +19,7 @@ mf=base/'data'/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json');mf.pare
 mf.write_text(json.dumps({'adapters':['crowd::sce'],'config':{'game':{'id':'crowd::game'},'secret':'x'},'tags':['Gal游戏: a']}))
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'))   # 默认规则 = 本轮 ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_COLLECT_RULES='^publisher:anim-scripts$')
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 j=json.loads((base/'out/info.json').read_text());assert j['rule']=='publisher:anim-scripts'and j['games']==2,j

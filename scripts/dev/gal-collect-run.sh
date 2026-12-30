@@ -129,10 +129,11 @@ set -uo pipefail
 # 4.87 诊断 yumeutsutsu：按目录名精确查找，完整清单、标准引擎证据、已保存条目配置（脱敏）、exe / 控制文件；每作64MiB，源只读。
 # 4.88 诊断 yumeutsutsu + isaku_re（同 4.87 规则）。
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
-VERSION="4.89"
+# 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
+VERSION="4.90"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:anim-scripts$'
+ROUND_RULES='^new-games:dec30-diag$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -4787,6 +4788,17 @@ def collect_named_diag():
         # 4.86: the ExHIBIT title is not its directory name; also match by native layout / name fragment
         lowfs={n.lower()for n in fs}
         if 'srsyoujo2'in want and 'srsyoujo2'not in found and(('exhibit.ini'in lowfs and os.path.isfile(os.path.join(d,'rld','title_trial.rld')))or re.search(r'syoujo|shoujo',k)):found['srsyoujo2']=d;ds[:]=[];continue
+        # 4.90: names may be exe names (crowd::<exe> style ids): match a game root that holds <name>.exe
+        hit=next((want_k for want_k in want if want_k not in found and any(norm(os.path.splitext(n)[0])==want_k and n.lower().endswith('.exe')for n in fs)),None)
+        if hit:found[hit]=d;ds[:]=[];continue
+        if any(norm(os.path.splitext(n)[0])in want and n.lower().endswith('.exe')for n in fs):pass
+        # a launcher-only root may keep the engine in data/: look one level down before skipping this game
+        sub=os.path.join(d,'data')
+        if os.path.isdir(sub):
+            try:
+                hit=next((want_k for want_k in want if want_k not in found and any(norm(os.path.splitext(n)[0])==want_k and n.lower().endswith('.exe')for n in os.listdir(sub))),None)
+                if hit:found[hit]=d;ds[:]=[];continue
+            except OSError:pass
         # other games' roots (exe / xp3 / arc …) are not searched into: only publisher / group folders are walked
         if any(MARK.search(n)for n in fs):ds[:]=[];continue
         ds[:]=sorted(n for n in ds if depth<5 and not EXCL.search(n+'/')and n.lower()not in('arc','cache','00script','gal-download','node_modules','bundles','runs','repair-backups'))
