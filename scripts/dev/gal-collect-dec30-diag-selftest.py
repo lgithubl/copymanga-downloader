@@ -1,7 +1,7 @@
 """Named diagnosis: exact directory names anywhere under gal, sanitized saved config, small control files; read-only."""
 import hashlib,json,os,pathlib,subprocess,tarfile,tempfile,unicodedata
 base=pathlib.Path(tempfile.mkdtemp(prefix='gal-diag-'));lib=base/'data'/'library';root=lib/'gal'
-for rel in ['[G]/X/maid01','[G]/Y/SR_Syoujo2','[G]/Z/maid01-extra']:
+for rel in ['[G]/X/maid01','[G]/Y/少女2 trial','[G]/Z/maid01-extra']:
     d=root/rel;(d/'rld').mkdir(parents=True)
     (d/'game.exe').write_bytes(b'MZ'+bytes(3000));(d/'ExHIBIT.ini').write_text('CLASS=x\n');(d/'rld/title_trial.rld').write_bytes(b'\0DLR'+bytes(600))
     (d/'data.xp3').write_bytes(b'XP3\r\n'+bytes(900000));(d/'save').mkdir();(d/'save/a.sav').write_bytes(b'PRIVATE')
@@ -10,11 +10,11 @@ mf=base/'data'/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json');mf.pare
 mf.write_text(json.dumps({'source':src,'adapters':['krkr::scn'],'title':'maid01','config':{'game':{'id':'krkr::game'},'adapterOptions':{},'secretish':'NOPE'},'tags':['Gal游戏: x','other']}))
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in root.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'))   # 默认规则 = 本轮 ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_DIAG_NAMES='maid01,SR_Syoujo2')   # 默认规则 = 本轮 ROUND_RULES
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 j=json.loads((base/'out/info.json').read_text());assert j['rule']=='new-games:dec30-diag'and j['games']==2 and j['missing']==[],j
-rows=(base/'out/games.tsv').read_text();assert 'maid01-extra'not in rows and 'X/maid01'in rows and 'SR_Syoujo2'in rows
+rows=(base/'out/games.tsv').read_text();assert 'Z/maid01-extra'not in rows and 'X/maid01'in rows and '少女2 trial'in rows,rows
 seen=set()
 for archive in(base/'out').glob('*.part-*'):
     with tarfile.open(archive)as t:

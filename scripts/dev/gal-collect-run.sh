@@ -125,7 +125,8 @@ set -uo pipefail
 # 4.83 ANIM 媒体核验：按两作回想01实际引用的CG/语音/BGM头段及各一个E-mote模型定向采样；每作64MiB，源只读。
 # 4.85 修 4.84：查找时不进入其他游戏的根目录、深度≤5（4.84 在大库里遍历超过 5 万个目录后中止）。
 # 4.84 诊断 maid01（KiriKiri 被套成 UViewer 布局）与 SR_Syoujo2（ExHIBIT RLD 种子校验失败）：按目录名精确查找，完整清单、标准引擎证据、已保存条目配置（脱敏）、导出状态、exe / rld 等小控制文件；每作64MiB，源只读。
-VERSION="4.85"
+# 4.86 只补 SR_Syoujo2：目录名不是条目标题，改按 ExHIBIT.ini + rld/title_trial.rld 或名字含 syoujo/shoujo 查找（maid01 已在 4.85 收到）。
+VERSION="4.86"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^new-games:dec30-diag$'
@@ -4717,7 +4718,7 @@ def collect_named_diag():
     state files and small native control files (exe / rld / tpm / startup scripts). Read-only, 64MiB per game."""
     import unicodedata
     from pathlib import Path
-    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'maid01,SR_Syoujo2').split(',')if n.strip()]
+    names=[n.strip()for n in(os.environ.get('GAL_DIAG_NAMES')or'SR_Syoujo2').split(',')if n.strip()]
     norm=lambda n:re.sub(r'[\s_]+','',unicodedata.normalize('NFKC',n).casefold())
     want={norm(n):n for n in names};found={};visited=0
     for d,ds,fs in walk_follow(root):
@@ -4726,6 +4727,9 @@ def collect_named_diag():
         rel=os.path.relpath(d,root);depth=0 if rel=='.'else rel.count(os.sep)+1
         k=norm(os.path.basename(d))
         if k in want and k not in found:found[k]=d;ds[:]=[];continue
+        # 4.86: the ExHIBIT title is not its directory name; also match by native layout / name fragment
+        lowfs={n.lower()for n in fs}
+        if 'srsyoujo2'in want and 'srsyoujo2'not in found and(('exhibit.ini'in lowfs and os.path.isfile(os.path.join(d,'rld','title_trial.rld')))or re.search(r'syoujo|shoujo',k)):found['srsyoujo2']=d;ds[:]=[];continue
         # other games' roots (exe / xp3 / arc …) are not searched into: only publisher / group folders are walked
         if any(MARK.search(n)for n in fs):ds[:]=[];continue
         ds[:]=sorted(n for n in ds if depth<5 and not EXCL.search(n+'/')and n.lower()not in('arc','cache','00script','gal-download','node_modules','bundles','runs','repair-backups'))
