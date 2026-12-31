@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="4.98"
+VERSION="4.99"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:blank-probe$'
@@ -4784,13 +4784,15 @@ def collect_publisher_probe():
                         if low.endswith('globalgamemanagers.assets')and e.size<=4*MB:limit=e.size
                         name='__unity/'+e.rel+('.whole.bin'if limit==e.size else'.meta.bin')
                     elif low.endswith('il2cpp_data/metadata/global-metadata.dat')and e.size<=24*MB:limit=e.size;name='__unity/'+e.rel+'.whole.bin'
+                    elif re.search(r'_data/globalgamemanagers$',low)and e.size<=16*MB:limit=e.size;name='__unity/'+e.rel+'.whole.bin'   # 4.99: ResourceManager (Resources/ paths)
                     if not name or not limit or used+limit>48*MB:continue
+                    if 'global-metadata'in name and os.environ.get('GAL_BLANK_SKIP_IL2CPP','1')=='1':continue   # 4.99: already collected in 4.97
                     with open(e.path,'rb')as f:b=f.read(limit)
                     used+=len(b);out.append((name,b,e.mtime))
                 return out
             payload.extend(blank_unity_extra(items))
-            # 4.98: exact Unity object ranges (file:offset:size, computed from the 4.97 metadata) — Utage AdvImportBook / AdvChapterData
-            for spec in (os.environ.get('GAL_BLANK_RANGES')or'sharedassets0.assets:102417152:134276,sharedassets0.assets:102552336:3542868').split(','):
+            # 4.98/4.99: exact Unity object ranges (file:offset:size, computed from the 4.97 metadata) — 4.99: the 62 Utage.DicingTextures span
+            for spec in (os.environ.get('GAL_BLANK_RANGES')or'resources.assets:116209968:6455408').split(','):
                 m=re.fullmatch(r'([^:/]+\.assets):(\d+):(\d+)',spec.strip())
                 if not m:continue
                 hit=next((e for e in items if e.rel.lower().endswith('_data/'+m.group(1).lower())),None);off,size=int(m.group(2)),int(m.group(3))
