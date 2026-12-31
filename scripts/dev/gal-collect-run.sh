@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="5.07"
+VERSION="5.08"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:anim-program-sections$'
@@ -4813,8 +4813,8 @@ def collect_anim_parser():
                             if len(header)<pe+24+opt+count*40:continue
                             sections=[]
                             for i in range(count):
-                                q=pe+24+opt+i*40;section=header[q:q+8].rstrip(b'\0').decode('ascii','replace');size,offset=struct.unpack_from('<II',header,q+16)
-                                if section not in('.text','.rdata','.data'):continue
+                                q=pe+24+opt+i*40;section=header[q:q+8].split(b'\0',1)[0].decode('ascii','replace').rstrip();size,offset=struct.unpack_from('<II',header,q+16);flags=struct.unpack_from('<I',header,q+36)[0]
+                                if section not in('.text','.rdata','.data')and not flags&0x20000000:continue
                                 if size>8*MB or origin+offset+size>st.st_size:continue
                                 sections.append((section,offset,size))
                             images+=1
