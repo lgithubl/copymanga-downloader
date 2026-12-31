@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="4.96"
+VERSION="4.97"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:blank-probe$'
@@ -4769,6 +4769,26 @@ def collect_publisher_probe():
         gid='g%02d'%i;items=list_files(game)
         if len(items)>100000:raise RuntimeError('Publisher file count limit: '+game)
         payload=anim_scripts_files(items,game)if RULES_RE.pattern=='^publisher:anim-scripts$'else anim_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:anim-media$'else anim_detail_files(items)if RULES_RE.pattern=='^publisher:anim-detail$'else liquid_wasabi_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:liquid-wasabi-media$'else liquid_wasabi_detail_files(items)if RULES_RE.pattern=='^publisher:liquid-wasabi-detail$'else sprite_detail_files(items)if RULES_RE.pattern in('^publisher:sprite-detail$','^publisher:sprite-media$')else list(pcm_context_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:pcm-context$'else minori_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:minori-media$'else minori_detail_files(items)if RULES_RE.pattern=='^publisher:minori-detail$'else pcm_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:pcm-media$'else pcm_detail_files(items)if RULES_RE.pattern=='^publisher:pcm-detail$'else erondo_engine_files(items)if RULES_RE.pattern=='^publisher:erondo-engine$'else erondo_detail_files(items)if RULES_RE.pattern in('^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$')else heliodor_detail_files(items)if RULES_RE.pattern in('^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$')else monako_media_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-media$'else monako_detail_files(items,os.path.basename(game))if RULES_RE.pattern=='^publisher:monako-detail$'else list(yuris_audit_files(items,os.path.basename(game)))if RULES_RE.pattern=='^publisher:casket-detail$'else fault_detail_files(items)if RULES_RE.pattern in('^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$')else amuse_detail_files(items)if RULES_RE.pattern in('^publisher:kumanomi-detail$','^publisher:amuse-detail$','^publisher:amuse-compat$')else omega_detail_files(items)if RULES_RE.pattern in('^publisher:omega-detail$','^publisher:omega-followup$')else list(new_game_probe_files(items,max_bytes=4*MB,binary_limit=12,text_limit=12))
+        if blank:
+            # 4.97: Unity titles: whole SerializedFile metadata of every *_Data/*.assets, whole globalgamemanagers.assets
+            # (MonoScript class names) and IL2CPP global-metadata.dat (type / method names); bounded, read-only
+            def blank_unity_extra(items):
+                out=[];used=0
+                for e in sorted(items,key=lambda e:e.rel):
+                    low=e.rel.lower();name=None;limit=0
+                    if re.search(r'_data/[^/]+\.assets$',low):
+                        with open(e.path,'rb')as f:h=f.read(48)
+                        if len(h)<48:continue
+                        v=struct.unpack('>I',h[8:12])[0];off=struct.unpack('>Q',h[32:40])[0]if v>=22 else struct.unpack('>I',h[12:16])[0]
+                        limit=min(off,e.size)if 20<=off<=16*MB else 0
+                        if low.endswith('globalgamemanagers.assets')and e.size<=4*MB:limit=e.size
+                        name='__unity/'+e.rel+('.whole.bin'if limit==e.size else'.meta.bin')
+                    elif low.endswith('il2cpp_data/metadata/global-metadata.dat')and e.size<=24*MB:limit=e.size;name='__unity/'+e.rel+'.whole.bin'
+                    if not name or not limit or used+limit>48*MB:continue
+                    with open(e.path,'rb')as f:b=f.read(limit)
+                    used+=len(b);out.append((name,b,e.mtime))
+                return out
+            payload.extend(blank_unity_extra(items))
         if RULES_RE.pattern=='^new-games:faultsa-d240$':payload.extend(faultsa_runtime_audit(game))
         listing=('rel\tsize\tmtime\n'+''.join('%s\t%d\t%d\n'%(e.rel,e.size,e.mtime)for e in items)).encode()
         payload.insert(0,('__listing.tsv',listing,int(time.time())))
