@@ -131,10 +131,10 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="5.04"
+VERSION="5.05"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:anim-errors$'
+ROUND_RULES='^publisher:anim-parser$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -249,7 +249,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec30-diag$','^publisher:anim-scripts$','^publisher:anim-errors$','^publisher:anim-status$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec30-diag$','^publisher:anim-scripts$','^publisher:anim-parser$','^publisher:anim-errors$','^publisher:anim-status$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -4775,6 +4775,62 @@ def liquid_wasabi_media_files(items,label):
     payload.append(('__liquid_wasabi_media/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
+def collect_anim_parser():
+    """Read scenario files and existing parser definitions. One archive; no media, exe, DLL or credentials."""
+    import unicodedata
+    from pathlib import Path
+    folders=[]
+    for base in[root,os.path.join(root,'[G]')]:
+        if not os.path.isdir(base):continue
+        if os.path.basename(base).casefold()=='anim':folders.append(base)
+        for n in os.listdir(base):
+            if n.casefold()=='anim'and os.path.isdir(os.path.join(base,n)):folders.append(os.path.join(base,n))
+    games=[]
+    for folder in dict.fromkeys(folders):
+        for d,ds,fs in walk_follow(folder):
+            depth=os.path.relpath(d,folder).count(os.sep)
+            if any(n.lower().endswith('.exe')or n.lower().endswith('_sce.dat')for n in fs):games.append(d);ds[:]=[]
+            else:ds[:]=[n for n in ds if depth<4 and n.lower()not in('arc','cache','save','savedata','node_modules')]
+    games=sorted(set(games))
+    if not 0<len(games)<=128:raise RuntimeError('ANIM parser game count bounds')
+    rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n'];total=0
+    split=Split(os.path.join(out,'gal-collect-%s-%s-g01.tar.gz'%(ts,host)),lambda p:print('PART\t%s'%p,flush=True))
+    with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
+        with tarfile.open(fileobj=gz,mode='w|')as archive:
+            for i,game in enumerate(games,1):
+                gid='g%02d'%i;report={'sourceReadOnly':True,'game':os.path.relpath(game,root),'files':[],'existingTables':[]};payload=[]
+                for base in[game,os.path.join(game,'data')]:
+                    if not os.path.isdir(base):continue
+                    for n in sorted(os.listdir(base)):
+                        if not re.fullmatch(r'.+_(sce|define|system)\.dat',n,re.I):continue
+                        f=Path(base)/n
+                        if not f.is_file():continue
+                        st=f.stat()
+                        if st.st_size>16*MB:raise RuntimeError('ANIM scenario exceeds16MiB: '+str(f))
+                        b=f.read_bytes();name='__anim_parser/files/%04d.bin'%len(payload)
+                        report['files'].append({'source':os.path.relpath(f,game),'name':name,'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()});payload.append((name,b,int(st.st_mtime)))
+                gal=next((p for p in Path(game).parents if p.name=='gal'and p.parent.name=='library'),None)
+                if gal:
+                    for directory in dict.fromkeys([Path(game),Path(game).parent]):
+                        rel=os.path.relpath(directory,gal).replace(os.sep,'/')
+                        for source in dict.fromkeys(['/data/library/gal/'+rel,str(directory)]):
+                            ident=hashlib.sha1(('gal:'+unicodedata.normalize('NFC',source)).encode()).hexdigest();mf=gal.parent.parent/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json')
+                            if not mf.is_file()or mf.stat().st_size>4*MB:continue
+                            cfg=json.loads(mf.read_text()).get('config',{});op=cfg.get('adapterOptions',{}).get('crowd::sce',{}).get('opcodes');table=op.get('table')if isinstance(op,dict)else None
+                            if isinstance(table,dict)and 8<=len(table)<=256 and all(re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,80}',k)and type(v)is int and 0<=v<=255 for k,v in table.items()):report['existingTables'].append({'game':cfg.get('game',{}).get('id'),'table':table})
+                payload.append(('__anim_parser/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
+                size=sum(len(b)for _,b,_ in payload);total+=size
+                if total>512*MB:raise RuntimeError('ANIM parser total exceeds512MiB')
+                for name,b,mtime in payload:
+                    info=tarfile.TarInfo(gid+'/'+name);info.size=len(b);info.mtime=mtime;archive.addfile(info,io.BytesIO(b))
+                    manifest.append('%s\t%s\tparser\tpublisher:anim-parser\t%d\t%d\t%s\n'%(gid,name,len(b),len(b),hashlib.sha256(b).hexdigest()))
+                rows.append('%s\t%s\tcrowd\t%d\t%d\t%d\n'%(gid,report['game'],len(report['files']),len(payload),size))
+                say('%s %s: parser files %d, %.2fMiB'%(gid,report['game'],len(report['files']),size/MB))
+    split.close()
+    for name,b in{'games.tsv':''.join(rows),'manifest.tsv':''.join(manifest),'info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'rule':'publisher:anim-parser','games':len(games),'bytes':total})}.items():
+        with open(os.path.join(out,name),'w',encoding='utf8')as f:f.write(b)
+
+
 def collect_anim_errors():
     """Read existing ANIM layout jobs through a verified local app endpoint. No reader/rebuild calls."""
     import socket,unicodedata,urllib.request,urllib.parse
@@ -5154,6 +5210,8 @@ def collect_named_diag():
 
 
 def main():
+    if RULES_RE is not None and RULES_RE.pattern=='^publisher:anim-parser$':
+        collect_anim_parser();return
     if RULES_RE is not None and RULES_RE.pattern=='^publisher:anim-errors$':
         collect_anim_errors();return
     if RULES_RE is not None and RULES_RE.pattern=='^new-games:dec30-diag$':
