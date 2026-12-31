@@ -23,3 +23,22 @@ for f in report['files']:assert hashlib.sha256(files['g01/'+f['name']]).hexdiges
 assert(game/'data/test_sce.dat').read_bytes()==b'SYNTHETIC_SCENARIO'
 assert len(list(game.iterdir()))==3
 print('PASS one archive, exact scenario payloads and parser table whitelist, no media/program/secrets; source unchanged:',base)
+
+# A normal PE plus a stored, uncompressed embedded image. Resource bodies are
+# deliberately distinct so the section whitelist is checked against real bytes.
+import struct
+image=bytearray(0x500);image[:2]=b'MZ';struct.pack_into('<I',image,60,0x80);image[0x80:0x84]=b'PE\0\0';struct.pack_into('<HH',image,0x84,0x14c,3);struct.pack_into('<H',image,0x94,0xe0)
+for i,(name,off,data)in enumerate([(b'.text',0x200,b'CODE_ONLY'),(b'.rdata',0x220,b'READONLY_ONLY'),(b'.rsrc',0x300,b'NO_RESOURCE_BODY')]):
+ q=0x80+24+0xe0+i*40;image[q:q+len(name)]=name;struct.pack_into('<II',image,q+16,len(data),off);image[off:off+len(data)]=data
+other=root/'[G]/ANIM/Unparsed';other.mkdir();original=bytes(image)+bytes(4096-len(image))+bytes(image);(other/'game.exe').write_bytes(original)
+env.update(GAL_COLLECT_RULES='^publisher:anim-program-sections$',GAL_COLLECT_OUT=str(base/'program-out'))
+r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root/'[G]/[]')],env=env,capture_output=True,text=True,timeout=30)
+assert r.returncode==0,(r.stdout+r.stderr)[-3000:]
+archives=list((base/'program-out').glob('*.part-*'));assert len(archives)==1
+with tarfile.open(archives[0])as t:files={m.name:t.extractfile(m).read()for m in t if m.isfile()}
+reports=[json.loads(b)for n,b in files.items()if n.endswith('index.json')];parts=[p for report in reports for p in report['files']]
+assert len(parts)==6 and {p['section']for p in parts}=={'header','.text','.rdata'}
+assert {p['imageOffset']for p in parts}=={0,4096}
+assert all(b'NO_RESOURCE_BODY'not in b and b'SYNTHETIC_SCENARIO'not in b and b'NO_SECRET'not in b for b in files.values())
+assert(other/'game.exe').read_bytes()==original
+print('PASS normal/embedded plain PE sections only; known items skipped, resources and source files unchanged')
