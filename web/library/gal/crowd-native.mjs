@@ -56,8 +56,8 @@ export async function indexCrowd({ root, cfg, names, scripts, media, add }) {
   if (opts.opcodes?.table) {
     // decided by gal-layout (exe table or inference, already validated there); the server only decodes
     table = opts.opcodes.table
-    try { program = decodeSce(plain, table) } catch (e) { throw Error('配置里的 CROWD 操作码表与剧本不匹配（' + e.message.slice(0, 120) + '），请重跑 gal-layout') }
-    opcodeSource = { source: opts.opcodes.source || 'config', profile: opts.opcodes.profile, repairs: opts.opcodes.repairs || [], exe: opts.opcodes.exe }
+    try { program = decodeSce(plain, table, { valueTypeBase: opts.opcodes.valueTypeBase, stackLayout: opts.opcodes.stackLayout, textEncoding: opts.opcodes.textEncoding }) } catch (e) { throw Error('配置里的 CROWD 操作码表与剧本不匹配（' + e.message.slice(0, 120) + '），请重跑 gal-layout') }
+    opcodeSource = { source: opts.opcodes.source || 'config', profile: opts.opcodes.profile, repairs: opts.opcodes.repairs || [], exe: opts.opcodes.exe, valueTypeBase: opts.opcodes.valueTypeBase, stackLayout: opts.opcodes.stackLayout, textEncoding: program.textEncoding || 'shift_jis' }
     exeName = opts.opcodes.exe || ''
   } else {
     // configs written before gal-layout recorded the table: read it from an unprotected exe (deterministic)
@@ -76,7 +76,8 @@ export async function indexCrowd({ root, cfg, names, scripts, media, add }) {
     program, opcodeSource, media, recollections: define.length ? crowdRecollections(define) : [], heroNames: { ...heroNames(define), ...(opts.heroNames || {}) },
     scenes: [], special: [], warnings: [], emote: {},
   }
-  if (opcodeSource.source === 'inferred') context.warnings.push('操作码表由 gal-layout 按已知版本推断（exe 受保护）：基于 ' + opcodeSource.profile + '，修正 ' + JSON.stringify(opcodeSource.repairs) + '；整段字节码、跳转与字符串引用已全部校验')
+  if (opcodeSource.source === 'inferred') context.warnings.push('操作码表由 gal-layout 按已验证版本匹配：基于 ' + opcodeSource.profile + '，修正 ' + JSON.stringify(opcodeSource.repairs) + '；字节码结构、跳转与字符串引用已校验')
+  if (program.labelFormat === 'inline') context.warnings.push('早期二进制标签表：入口名称从已解析的 Label 指令建立；未将原生指针当作名称读取')
   const key = (kind, name) => kind + '/' + String(name).toLowerCase()
   // scene paths are relative to the resource root (the layout base, e.g. data/), the virtual index to the media dir
   const scanRoot = cfg.scan?.[0] && cfg.scan[0] !== '.' ? cfg.scan[0].replace(/\/+$/, '') + '/' : ''

@@ -56,3 +56,7 @@ assert.ok(aliased.steps.flatMap(s=>s.commands).some(c=>c.op==='bg'&&c.src==='act
 const missing=parse(descriptor,alias,{options:{maxChoiceStates:1}})
 assert.ok(missing.stats.unresolvedAt['cg/opening.svg'].length)
 console.log('PASS audio classify survives browser continuation, explicit media aliases and missing-reference source offsets')
+const union={format:'crowd-context/1',program:{labels:{Mem01:1},strings:['actor.psb','extra.psb','union-face','line'],ops:[[1,'Label',['Mem01']],[2,'CgMidAuto',[1,0]],[3,'CgEmoteUnion',[1,1]],[4,'Stack',[1,[[0,'CEUEMT',[1,2,0]]]]],[5,'Text',[3]],[6,'VideoEnd',[]]]},media:{'emote/actor':'actor.psb','emote/extra':'extra.psb'}}
+const unionScene=parse(JSON.stringify({format:'crowd-scene/1',start:'Mem01',mode:'replay',number:1}),union)
+assert.ok(unionScene.steps.flatMap(s=>s.commands).some(c=>c.op==='stand'&&c.parts[1]?.emote?.diff==='union-face'))
+console.log('PASS decoded Stack CEUEMT updates the union model expression')

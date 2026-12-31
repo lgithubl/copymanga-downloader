@@ -3,12 +3,13 @@
 // real library built by make-crowd-fixture.mjs: GAL_CROWD_FIXTURE=<dir containing [G]/ANIM/...>.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readdir, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, stat, writeFile, open } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { crowdDecrypt, crowdOpcodes, crowdPackIndex, decodeSce, eogOgg, gaxPng, crowdRecollections, crowdInferTable, crowdStringCoverage } from '../../web/library/gal/crowd-assets.mjs'
 import { galAdapter } from '../../web/library/gal/adapters/index.mjs'
 import { encodePng } from '../../web/library/gal/bgi.mjs'
+import { readCrowdProgram } from '../tag-scripts/gal-layout/main.js'
 
 let passed = 0
 const check = (name, fn) => { fn(); passed++; console.log('PASS', name) }
@@ -38,24 +39,26 @@ function crowdEncrypt(plain, key = Buffer.from('0123456789abcdef')) {
 // Opcodes as in the 2017-era build (kabef.exe); the synthetic exe exposes them through the compiler pattern.
 const BASE_OPS = { Label: 0x0a, Goto: 0x0b, Gosub: 0x0c, Return: 0x0d, FlagSet: 0x1e, CgFull: 0x4b, CgMidAuto: 0x52, CgMidClear: 0x57, CgEmoteAnimSet: 0x81, MusicPlay: 0x86, MemoryGet: 0xac, StackCommand: 0xb8, StackCommandSingle: 0xb9, SelectPrint: 0xd0, SelectDefault: 0xd1, TextSet: 0xe2, VideoStart: 0x02, VideoEnd: 0x03 }
 const OPS = BASE_OPS
-function syntheticExe(table) {
+function syntheticExe(table, { wide = false, accessor = false, noisyOperand = false } = {}) {
   const base = 0x400000, kw = Object.keys(table)
   const rdata = [], at = {}
   let off = 0
-  rdata.push(Buffer.from([0])); off = 1
-  for (const k of kw) { at[k] = off; const b = Buffer.from(k + '\0', 'latin1'); rdata.push(b); off += b.length }
+  rdata.push(Buffer.alloc(wide?2:1)); off = wide?2:1
+  for (const k of kw) { at[k] = off; const b = Buffer.from(k + '\0', wide?'utf16le':'latin1'); rdata.push(b); off += b.length }
   const rdataBuf = Buffer.concat(rdata), textVa = 0x1000, rdataVa = 0x8000, text = []
   let pos = 0
   const emitVa = base + textVa // emit() = first byte of .text (ret)
   text.push(Buffer.from([0xc3])); pos = 1
   // a decoy with "75 6a" (jne +0x6a) right after the compare, as in the real compiler
   for (const k of kw) {
-    const b = Buffer.alloc(5 + 6 + 2 + 2 + 2 + 5)
+    const b = Buffer.alloc(5 + 6 + 2 + 2 + 2 + 5 + (accessor?6:0) + (noisyOperand?6:0))
     let q = 0
     b[q++] = 0x68; b.writeUInt32LE(base + rdataVa + at[k], q); q += 4
+    if(accessor){b[q++]=0xe8;b.writeInt32LE(emitVa-(base+textVa+pos+q+4),q);q+=4;b[q++]=0x50}
     b[q++] = 0xff; b[q++] = 0x15; b.writeUInt32LE(0x409000, q); q += 4
     b[q++] = 0x85; b[q++] = 0xc0; b[q++] = 0x75; b[q++] = 0x6a
     b[q++] = 0x6a; b[q++] = table[k]
+    if(noisyOperand){Buffer.from([0x8b,0x8d,0xd0,0xe8,0xff,0xff]).copy(b,q);q+=6}
     b[q++] = 0xe8; b.writeInt32LE(emitVa - (base + textVa + pos + q + 4), q); q += 4
     text.push(b); pos += b.length
   }
@@ -145,6 +148,34 @@ check('exe compiler table: keyword push → stricmp → (jne decoy) → push op 
   const t = crowdOpcodes(exe)
   for (const [k, v] of Object.entries(OPS)) assert.equal(t[k], v, k)
 })
+check('stored plain PE after a launcher exposes its own compiler table', () => {
+  const launcher=syntheticExe({NotACompilerKeyword:1}),wrapped=Buffer.concat([launcher,Buffer.alloc(4096-launcher.length),exe])
+  assert.deepEqual(crowdOpcodes(wrapped),crowdOpcodes(exe))
+})
+check('Unicode compiler aliases, string accessor calls and E8 operand bytes are decoded correctly', () => {
+  const table={...OPS,select:OPS.SelectPrint,case:OPS.SelectDefault};delete table.SelectPrint;delete table.SelectDefault
+  const found=crowdOpcodes(syntheticExe(table,{wide:true,accessor:true,noisyOperand:true}))
+  for(const[k,v]of Object.entries(OPS))assert.equal(found[k],v,k)
+})
+check('PE code selection respects NUL-terminated names and executable section flags', () => {
+  const section=0x58+0xe0
+  for(const flagsOnly of [false,true]){
+    const changed=Buffer.from(exe),first=Buffer.from(changed.subarray(section,section+40)),second=Buffer.from(changed.subarray(section+40,section+80))
+    first.fill(0,0,8);first.write(flagsOnly?'.code':'.text',0,'latin1');if(!flagsOnly){first[6]=88;first[7]=89}
+    first.writeUInt32LE(0x60000020,36);second.writeUInt32LE(0x40000040,36)
+    second.copy(changed,section);first.copy(changed,section+40)
+    assert.deepEqual(crowdOpcodes(changed),crowdOpcodes(exe))
+  }
+})
+{
+  const base=await mkdtemp(path.join(os.tmpdir(),'crowd-large-pe-')),file=path.join(base,'large.exe'),large=Buffer.from(exe),section=0x58+0xe0+80
+  large.writeUInt16LE(3,0x46);large.write('.rsrc',section,'latin1');large.writeUInt32LE(1024*1024,section+16);large.writeUInt32LE(16*1024*1024,section+20)
+  await writeFile(file,large);const handle=await open(file,'r+');try{await handle.truncate(17*1024*1024)}finally{await handle.close()}
+  const read=await readCrowdProgram(file)
+  assert.ok(read.length<64*1024,'the large resource section must not be loaded')
+  assert.deepEqual(crowdOpcodes(read),crowdOpcodes(exe));passed++
+  console.log('PASS large PE reads bounded code/data sections while retaining its compiler table; fixture:',base)
+}
 const scenario = assemble((o) => {
   o.label('SetPosInit'); o.flag(10, 640); o.ret()
   o.label('Mem01'); o.music(3); o.cg('BG010'); o.effect(1, 600); o.mid(1, 'Msat102.psb'); o.face(1, 'em101')

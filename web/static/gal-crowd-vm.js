@@ -206,10 +206,11 @@ export function runCrowd(ctx, scene, cfg, resume) {
       case 'Stack':
         for (const [, sub, a] of args[1]) {
           if (sub === 'EMT') { const n = get(a[0]), s = slots.get(n); if (s?.kind === 'emote') s.diff = strings[a[1]] }
+          else if (sub === 'CEUEMT') { const s = slots.get(get(a[0])); if (s?.union) s.unionDiff = strings[a[1]] }
           else if (sub === 'FlagSet') set(a[0], get(a[1]))
           else raw('Stack:' + sub, at)
         }
-        for (const [, sub, a] of args[1]) if (sub === 'EMT') drawSlot(get(a[0]))
+        for (const [, sub, a] of args[1]) if (sub === 'EMT' || sub === 'CEUEMT') drawSlot(get(a[0]))
         break
       case 'SelectSwitch': switches.set(args[0], args[1] !== 0); break
       case 'Select': {

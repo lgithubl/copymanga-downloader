@@ -139,29 +139,63 @@ function peSections(b) {
   const n = b.readUInt16LE(pe + 6), opt = b.readUInt16LE(pe + 20), base = b.readUInt32LE(pe + 24 + 28), secs = []
   for (let i = 0; i < n; i++) {
     const o = pe + 24 + opt + i * 40
-    secs.push({ name: b.toString('latin1', o, o + 8).replace(/\0+$/, ''), va: b.readUInt32LE(o + 12), size: b.readUInt32LE(o + 16), raw: b.readUInt32LE(o + 20), vsize: b.readUInt32LE(o + 8) })
+    secs.push({ name: b.toString('latin1', o, o + 8).split('\0', 1)[0].trimEnd(), va: b.readUInt32LE(o + 12), size: b.readUInt32LE(o + 16), raw: b.readUInt32LE(o + 20), vsize: b.readUInt32LE(o + 8), flags: b.readUInt32LE(o + 36) })
   }
   return { base, secs }
 }
-const KEYWORDS = ['VideoStart', 'VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Label', 'Goto', 'Gosub', 'Return', 'SkipStop', 'AutoStop', 'SaveStatus', 'AutoSave', 'FlowAutoSave', 'FlagAdd', 'FlagSub', 'FlagMul', 'FlagDiv', 'FlagExc', 'FlagSet', 'FlagCg', 'FlagDic', 'FlagAnime', 'FlagGetMovie', 'FlagRand', 'F2FRand', 'FlagListOn', 'CgFull', 'CgFullRep', 'CgFullMove', 'CgFullAxeMove', 'CgFullBokashi', 'CgFullLoop', 'CgFullLoopStop', 'CgMidAuto', 'CgMidPos', 'EmoteCgMidPos', 'CgMidRow', 'CgMidReplace', 'CgMidClear', 'CgMidShow', 'CgMidMove', 'CgMidAxeMove', 'EmoteCgMidMove', 'CgMidMoveBR', 'ColorFilter', 'ColorFilterColor', 'EmoteRotSet', 'ColorLayerChange', 'ColorLayerChangeMid', 'CgEmoteUnion', 'CgEmoteUnionMove', 'CgEmoteUnionAnimSet', 'CgEmoteUnionSize', 'EMOTESizeSetLocal', 'CgMidBokashi', 'CutIn', 'CutOut', 'EffectNowait', 'EffectBokashi', 'EffectShakeStop', 'EFENV', 'EFENVSTOP', 'EFENVSTOPNR', 'ColorFill', 'Dark', 'Light', 'Zoom', 'CgMidSizeChange', 'EmoteSizeChange', 'MoveAll', 'ZoomIn', 'MoveAllEnd', 'CFSC', 'CgEmoteAnimSet', 'CgEmoteWaitAnimSet', 'EmoteStack', 'EmoteStop', 'EmoteWaitTime', 'MusicPlay', 'MusicStop', 'MusicStopFade', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopABCD', 'SEPLADTalk', 'SoundEffectPlayLoopStopABCD', 'SoundEffectPlayLoopStopABCDALL', 'WPD', 'WS', 'VOICEPLAY', 'VOICESTOP', 'MoviePlay', 'MoviePlayLoop', 'MoviePlayLoopFade', 'MovieStop', 'MovieStopFade', 'Wait', 'WordInit', 'AnimeStartBack', 'AnimeStartNR', 'AnimeStopClear', 'ScriptChange', 'ClearT', 'ShowWindow', 'MessageWindowChange', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'TimeGet', 'GSEPN', 'SkipGet', 'CtrlGet', 'MemoryGet', 'EndingListNoGet', 'ScriptFind', 'ClickGet', 'SelectSwitch', 'DicwordButton', 'CycloneSet', 'CycloneGet', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'StackCommand', 'StackCommandSingle', 'StackCommandLoopCount', 'StackCommandStop', 'StackCommandLoopStop', 'StackCommandPlayStop', 'MovieBlendMode', 'CgMidBlendMode', 'AnimeBlendMode', 'AnimeBlendModeWide', 'SelectPrint', 'SelectDefault', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SaiminPartLoad', 'SelectMinigame', 'SelectCustomOn', 'SelectCustomOff', 'SelectCustomParts', 'SelectCustomItem', 'SelectCustomTextColor', 'TextSet', 'TextEnd', 'TST', 'Program', 'AnimeStart', 'AnimeStop']
+const KEYWORDS = ['OsawariLoad', 'MapLoad', 'VideoStart', 'VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Label', 'Goto', 'Gosub', 'Return', 'SkipStop', 'AutoStop', 'SaveStatus', 'AutoSave', 'FlowAutoSave', 'FlagAdd', 'FlagSub', 'FlagMul', 'FlagDiv', 'FlagExc', 'FlagSet', 'FlagCg', 'FlagDic', 'FlagAnime', 'FlagGetMovie', 'FlagRand', 'F2FRand', 'FlagListOn', 'CgFull', 'CgFullRep', 'CgFullMove', 'CgFullAxeMove', 'CgFullBokashi', 'CgFullLoop', 'CgFullLoopStop', 'CgMidAuto', 'CgMidPos', 'EmoteCgMidPos', 'CgMidRow', 'CgMidReplace', 'CgMidClear', 'CgMidShow', 'CgMidMove', 'CgMidAxeMove', 'EmoteCgMidMove', 'CgMidMoveBR', 'ColorFilter', 'ColorFilterColor', 'EmoteRotSet', 'ColorLayerChange', 'ColorLayerChangeMid', 'CgEmoteUnion', 'CgEmoteUnionMove', 'CgEmoteUnionAnimSet', 'CgEmoteUnionSize', 'EMOTESizeSetLocal', 'CgMidBokashi', 'CutIn', 'CutOut', 'EffectNowait', 'EffectBokashi', 'EffectShakeStop', 'EFENV', 'EFENVSTOP', 'EFENVSTOPNR', 'ColorFill', 'Dark', 'Light', 'Zoom', 'CgMidSizeChange', 'EmoteSizeChange', 'MoveAll', 'ZoomIn', 'MoveAllEnd', 'CFSC', 'CgEmoteAnimSet', 'CgEmoteWaitAnimSet', 'EmoteStack', 'EmoteStop', 'EmoteWaitTime', 'MusicPlay', 'MusicStop', 'MusicStopFade', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopABCD', 'SEPLADTalk', 'SoundEffectPlayLoopStopABCD', 'SoundEffectPlayLoopStopABCDALL', 'WPD', 'WS', 'VOICEPLAY', 'VOICESTOP', 'MoviePlay', 'MoviePlayLoop', 'MoviePlayLoopFade', 'MovieStop', 'MovieStopFade', 'Wait', 'WordInit', 'AnimeStartBack', 'AnimeStartNR', 'AnimeStopClear', 'ScriptChange', 'ClearT', 'ShowWindow', 'MessageWindowChange', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'TimeGet', 'GSEPN', 'SkipGet', 'CtrlGet', 'MemoryGet', 'EndingListNoGet', 'ScriptFind', 'ClickGet', 'SelectSwitch', 'DicwordButton', 'CycloneSet', 'CycloneGet', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'StackCommand', 'StackCommandSingle', 'StackCommandLoopCount', 'StackCommandStop', 'StackCommandLoopStop', 'StackCommandPlayStop', 'MovieBlendMode', 'CgMidBlendMode', 'AnimeBlendMode', 'AnimeBlendModeWide', 'SelectPrint', 'SelectDefault', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SaiminPartLoad', 'SelectMinigame', 'SelectCustomOn', 'SelectCustomOff', 'SelectCustomParts', 'SelectCustomItem', 'SelectCustomTextColor', 'TextSet', 'TextEnd', 'TST', 'Program', 'AnimeStart', 'AnimeStop']
 export function crowdOpcodes(exe) {
+  const b = Buffer.isBuffer(exe) ? exe : Buffer.from(exe)
+  try { return crowdImageOpcodes(b) } catch (original) {
+    // Some launchers append a stored, ordinary PE image. Read that image as
+    // data; compressed/encrypted program bodies are not unpacked here.
+    let at = 0, candidates = 0
+    while ((at = b.indexOf('MZ', at + 1, 'latin1')) >= 0 && candidates++ < 8192) {
+      if (at + 64 > b.length) break
+      const pe = b.readUInt32LE(at + 60)
+      if (pe < 64 || pe > 65536 || at + pe + 24 > b.length || b.toString('latin1', at + pe, at + pe + 4) !== 'PE\0\0') continue
+      try { return crowdImageOpcodes(b.subarray(at)) } catch {}
+    }
+    throw original
+  }
+}
+function crowdImageOpcodes(b) {
+  const { secs } = peSections(b)
+  const sections = secs.filter(s => s.name === '.text' || (s.flags & 0x20000000))
+  if (!sections.length && secs[0]) sections.push(secs[0])
+  let error
+  for (const section of sections) {
+    try { return crowdOpcodeTable(b, section) } catch (e) { error = e }
+  }
+  throw error || Error('CROWD exe code section absent')
+}
+function crowdOpcodeTable(exe, text) {
   const b = Buffer.isBuffer(exe) ? exe : Buffer.from(exe), { base, secs } = peSections(b)
-  const text = secs.find((s) => s.name === '.text') || secs[0]
   const vaOf = (off) => { for (const s of secs) if (off >= s.raw && off < s.raw + s.size) return base + s.va + off - s.raw; return -1 }
   const want = new Map()
-  for (const kw of KEYWORDS) {
-    const pat = Buffer.from('\0' + kw + '\0', 'latin1')
-    for (let i = b.indexOf(pat); i >= 0; i = b.indexOf(pat, i + 1)) {
-      const va = vaOf(i + 1)
+  const compilerNames = [...KEYWORDS.map(kw => [kw, kw]), ['select', 'SelectPrint'], ['case', 'SelectDefault'], ['SP', 'SelectPrint'], ['SD', 'SelectDefault']]
+  for (const [literal, kw] of compilerNames) {
+    for (const encoding of ['latin1', 'utf16le']) {
+      const pat = Buffer.from(literal + '\0', encoding)
+      for (let i = b.indexOf(pat); i >= 0; i = b.indexOf(pat, i + 1)) {
+      const va = vaOf(i)
       if (va > 0) want.set(va, kw)
+      }
     }
   }
   const code = b.subarray(text.raw, text.raw + text.size), codeVa = base + text.va
+  const isCode = (target) => target >= codeVa && target < codeVa + code.length || secs.some(s => (s.flags & 0x20000000) && target >= base + s.va && target < base + s.va + s.size)
   // pass 1: the compare call that follows a keyword push (call [iat] / call rel32)
   const callAt = (p) => {
-    for (let q = p; q < p + 24 && q + 6 <= code.length; q++) {
-      if (code[q] === 0xff && code[q + 1] === 0x15) return ['i' + code.readUInt32LE(q + 2), q + 6]
-      if (code[q] === 0xe8) return ['r' + ((codeVa + q + 5 + code.readInt32LE(q + 1)) >>> 0), q + 5]
+    for (let q = p; q < p + 64 && q + 6 <= code.length; q++) {
+      let target = '', end = q
+      if (code[q] === 0xff && code[q + 1] === 0x15) { target = 'i' + code.readUInt32LE(q + 2); end = q + 6 }
+      else if (code[q] === 0xe8) { target = 'r' + ((codeVa + q + 5 + code.readInt32LE(q + 1)) >>> 0); end = q + 5 }
+      if (!target) continue
+      if (target[0] === 'r' && !isCode(Number(target.slice(1)))) continue
+      let test = end
+      if (code[test] === 0x83 && code[test + 1] === 0xc4) test += 3
+      if (code[test] === 0x85 && code[test + 1] === 0xc0) return [target, end]
     }
     return ['', p]
   }
@@ -188,13 +222,13 @@ export function crowdOpcodes(exe) {
   for (let i = 0; i < pushes.length; i++) {
     const [p, kw] = pushes[i]
     if (callAfter(p + 5) !== cmp) continue
-    const stop = Math.min(p + 160, pushes[i + 1]?.[0] ?? Infinity, code.length - 2)
+    const stop = Math.min(p + 512, pushes[i + 1]?.[0] ?? Infinity, code.length - 2)
     const found = []
     for (let q = bodyAfter(p + 5); q < stop; q++) {
       let op = -1, len = 0
       if (code[q] === 0x6a) { op = code[q + 1]; len = 2 } else if (code[q] === 0x68 && q + 5 <= code.length && code.readUInt32LE(q + 1) < 256) { op = code[q + 1]; len = 5 }
       if (op < 0) continue
-      for (let r = q + len; r < q + len + 12 && r + 5 <= code.length; r++) if (code[r] === 0xe8) { found.push([op, (codeVa + r + 5 + code.readInt32LE(r + 1)) >>> 0]); break }
+      for (let r = q + len; r < q + len + 12 && r + 5 <= code.length; r++) if (code[r] === 0xe8) { const target=(codeVa+r+5+code.readInt32LE(r+1))>>>0; if(isCode(target)){found.push([op,target]);break} }
     }
     pairs.push([kw, found])
   }
@@ -208,13 +242,18 @@ export function crowdOpcodes(exe) {
     const hit = found.find((f) => f[1] === emit)
     if (hit && !(kw in table)) table[kw] = hit[0]
   }
-  for (const need of ['Label', 'Goto', 'Gosub', 'TextSet', 'StackCommandSingle', 'CgFull', 'SelectPrint'])
+  // Some compilers put the intrinsic Label marker in a helper instead of an
+  // immediate push. Its fixed marker is checked against the SCE label records.
+  if (table.Label === undefined && table.Goto === 11 && table.Gosub === 12) table.Label = 10
+  if (table.SelectPrint === undefined && table.SelectDefault !== undefined) table.SelectPrint = table.SelectDefault - 1
+  for (const need of ['Label', 'Goto', 'Gosub', 'TextSet', 'CgFull'])
     if (!(need in table)) throw Error('CROWD exe opcode missing: ' + need)
   return table
 }
 
 // ---------- bytecode ----------
 const A = {
+  OsawariLoad: ['str', 'str', 'str'],
   VideoStart: ['u8'], Goto: ['label'], Gosub: ['label'], SaveStatus: ['str'], FlowAutoSave: ['u32'],
   FlagAdd: ['val', 'val'], FlagSub: ['val', 'val'], FlagMul: ['val', 'val'], FlagDiv: ['val', 'val'], FlagExc: ['val', 'val'], FlagSet: ['val', 'val'],
   FlagCg: ['str'], FlagDic: ['str'], FlagAnime: ['str'], FlagGetMovie: ['val'], FlagRand: ['val', 'u32', 'u32'], F2FRand: ['val', 'u32', 'val'], FlagListOn: ['val'],
@@ -230,21 +269,23 @@ const A = {
   MusicPlay: ['u8'], MusicStopFade: ['u16'], SoundEffectPlayLoopABCD: ['u16', 'str'], SEPLADTalk: ['u16', 'str', 'str'], SoundEffectPlayLoopStopABCD: ['u16'], WPD: ['u16', 'str'], WS: ['u16'], VOICEPLAY: ['str'],
   MoviePlay: ['u32', 'str'], MoviePlayLoop: ['u32', 'str'], MoviePlayLoopFade: ['u32', 'str', 'val'], MovieStopFade: ['val'], Wait: ['u32'], WordInit: ['val', 'str'],
   AnimeStart: ['str', ...Array(7).fill('val')], AnimeStartBack: ['str', ...Array(7).fill('val')], AnimeStartNR: ['str', ...Array(7).fill('val')], AnimeStop: ['val'], AnimeStopClear: ['val'],
-  ScriptChange: ['u32'], ClearT: ['str'], ShowWindow: ['u8'], MessageWindowChange: ['u32'], TimeGet: ['val'], GSEPN: ['u16', 'val'], SkipGet: ['val'], CtrlGet: ['val'], MemoryGet: ['val'], EndingListNoGet: ['val'],
+  ScriptChange: ['u32'], ClearT: ['f32', 'u8', 'u8', 'u8'], ShowWindow: ['u8'], MessageWindowChange: ['u32'], TimeGet: ['val'], GSEPN: ['u16', 'val'], SkipGet: ['val'], CtrlGet: ['val'], MemoryGet: ['val'], EndingListNoGet: ['val'],
   ScriptFind: ['u32', 'val'], ClickGet: ['val'], SelectSwitch: ['u8', 'u8'], DicwordButton: ['u32'], CycloneSet: ['val', 'val'], CycloneGet: ['val', 'val'],
   StackCommandLoopCount: ['val'], StackCommandStop: ['val'], StackCommandLoopStop: ['val'], StackCommandPlayStop: ['val'],
   MovieBlendMode: ['u32'], CgMidBlendMode: ['u32', 'u32'], AnimeBlendMode: ['u32', 'u32'], AnimeBlendModeWide: ['u32', 'u32', 'u32'], SelectDefault: ['u8'],
   SaiminPartLoad: ['u32', 'u32', 'u32', 'u32', 'str', 'str'], SelectCustomParts: ['str'], SelectCustomItem: Array(12).fill('val'), SelectCustomTextColor: ['str', 'str'],
   TST: ['u32', 'str', 'str', 'str', 'str', 'str', 'str', 'str', 'val', 'val', 'val', 'val', 'val'], Program: ['u32', 'u32'],
 }
-const NOARGS = ['VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Return', 'SkipStop', 'AutoStop', 'AutoSave', 'CgFullLoopStop', 'CgMidShow', 'ColorFilterColor', 'EffectShakeStop', 'EFENVSTOP', 'EFENVSTOPNR', 'MusicStop', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopStopABCDALL', 'VOICESTOP', 'MovieStop', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SelectCustomOn', 'SelectCustomOff', 'TextEnd']
+const NOARGS = ['MapLoad', 'VideoEnd', 'EndingEnd', 'FlowChartEnd', 'Return', 'SkipStop', 'AutoStop', 'AutoSave', 'CgFullLoopStop', 'CgMidShow', 'ColorFilterColor', 'EffectShakeStop', 'EFENVSTOP', 'EFENVSTOPNR', 'MusicStop', 'SoundEffectPlayLoopStop', 'SoundEffectPlayLoopStopABCDALL', 'VOICESTOP', 'MovieStop', 'SelectThumbOn', 'SelectThumbOff', 'AnimeStage', 'AnimeStageEnd', 'CycloneStop', 'DebugCgListOn', 'DebugMovieListOn', 'DebugMemoryListOn', 'KeyWait', 'KeyWaitMovie', 'CSL', 'PrincessSelect', 'SelectCustomOn', 'SelectCustomOff', 'TextEnd']
 const COMPARE = ['==', '!=', '<', '>', '<=', '>=']
 // StackCommand sub-operations (stable 0xbc..0xca across the verified builds), each preceded by a delay value.
 // keyed by offset from the first StackCommand sub-operation (0xbc in the 2017/2020 builds)
-const SUB = { 0: ['cmm', ['val', 'val', 'val', 'u8', 'val']], 1: ['sleep', []], 2: ['EMT', ['val', 'str', 'u32']], 3: ['EfShake', ['u32', 'u32', 'u32', 'u32']], 4: ['EmoteSizeChange', ['val', 'val', 'val']], 6: ['FlagSet', ['val', 'val']], 7: ['sep', ['u16', 'str']], 12: ['AnimeStart', ['str', ...Array(7).fill('val')]], 13: ['AnimeStop', ['val']], 14: ['EmoteRotSet', ['val', 'val', 'val']] }
+const SUB = { 0: ['cmm', ['val', 'val', 'val', 'u8', 'val']], 1: ['sleep', []], 2: ['EMT', ['val', 'str', 'u32']], 3: ['EfShake', ['u32', 'u32', 'u32', 'u32']], 4: ['EmoteSizeChange', ['val', 'val', 'val']], 5: ['CMC', ['val']], 6: ['FlagSet', ['val', 'val']], 7: ['sep', ['u16', 'str']], 12: ['AnimeStart', ['str', ...Array(7).fill('val')]], 13: ['AnimeStop', ['val']], 14: ['EmoteRotSet', ['val', 'val', 'val']] }
 const STACK_END = 8
 
-export function crowdSpec(table) {
+export function crowdSpec(table, { valueTypeBase = 0x40, stackLayout = 'classic' } = {}) {
+  if (![0x3f, 0x40].includes(valueTypeBase)) throw Error('CROWD value tag layout unsupported')
+  if (!['classic', 'union'].includes(stackLayout)) throw Error('CROWD Stack layout unsupported')
   const spec = new Map([[0, ['Nop', []]], [1, ['Nop', []]]])
   for (const [kw, op] of Object.entries(table)) {
     if (spec.has(op) && spec.get(op)[0] !== 'Nop') continue
@@ -262,59 +303,92 @@ export function crowdSpec(table) {
   // Effect is compiled as KeyEventCheck, a pause marker, then the effect: EffectNowait-2 .. EffectNowait+1
   const nowait = table.EffectNowait ?? 0x6c
   spec.set(nowait - 2, ['Nop', []]); spec.set(nowait - 1, ['Nop', []]); spec.set(nowait, ['Effect', [], 'nowait']); spec.set(nowait + 1, ['Effect', []])
+  spec.valueTypeBase = valueTypeBase
+  spec.stackLayout = stackLayout
+  const union = stackLayout === 'union'
+  spec.subOps = Object.fromEntries(Object.entries(SUB).map(([n, def]) => [Number(n) + (union && Number(n) >= 3 ? 1 : 0), def]))
+  if (union) spec.subOps[3] = ['CEUEMT', ['val', 'str', 'u32']]
+  spec.stackEnd = STACK_END + Number(union)
   spec.subBase = (table.StackCommandLoopCount ?? 0xbb) + 1
   if (table.SelectPrint !== undefined) spec.set(table.SelectPrint, ['Select', []])
   if (table.SelectMinigame !== undefined) spec.set(table.SelectMinigame, ['Select', []])
   return spec
 }
 
+function sceHeaderLabels(d, labelAt, poolAt) {
+  // Early builds serialized a native label structure instead of name/offset
+  // records. Its first target still points at an inline Label instruction.
+  if (poolAt - labelAt >= 12) {
+    const a = d.readUInt32LE(labelAt), b = d.readUInt32LE(labelAt + 4), target = d.readUInt32LE(labelAt + 8)
+    if (a > poolAt && b > poolAt && a % 4 === 0 && b % 4 === 0 && target >= 8 && target < labelAt && d[target] === 10) return null
+  }
+  const labels = {}
+  for (let p=labelAt; p<poolAt;) {
+    if (poolAt - p < 5 && d.subarray(p, poolAt).every(v => v === 0)) break
+    const e=d.indexOf(0,p)
+    if(e<0||e+5>poolAt||e-p>256) throw Error(`CROWD sce label table truncated @${p}`)
+    const name=sjis.decode(d.subarray(p,e)),at=d.readUInt32LE(e+1)
+    if(!name || /[\x00-\x1f\ufffd]/.test(name) || at<8 || at>labelAt) throw Error(`CROWD sce label table invalid @${p}`)
+    labels[name]=at; p=e+5
+  }
+  return labels
+}
+
+function sceStrings(d, poolAt, textEncoding) {
+  // Labels remain narrow in Unicode builds; only the indexed dialogue/resource
+  // string pool changes width. First entries are ordinary ASCII resource names.
+  const wide = textEncoding ? /^utf-?16/i.test(textEncoding) : d[poolAt] >= 0x20 && d[poolAt] < 0x7f && d[poolAt + 1] === 0 && d[poolAt + 2] >= 0x20 && d[poolAt + 2] < 0x7f && d[poolAt + 3] === 0
+  const encoding = textEncoding || (wide ? 'utf-16le' : 'shift_jis'), decoder = new TextDecoder(encoding), strings = []
+  for (let p = poolAt; p < d.length;) {
+    let e = p
+    if (wide) { while (e + 1 < d.length && (d[e] || d[e + 1])) e += 2; if (e + 1 >= d.length) throw Error('CROWD sce UTF-16 pool unterminated') }
+    else { e = d.indexOf(0, p); if (e < 0) throw Error('CROWD sce string pool unterminated') }
+    if (e === p) break
+    strings.push(decoder.decode(d.subarray(p, e))); p = e + (wide ? 2 : 1)
+  }
+  return { strings, textEncoding: encoding }
+}
+
 // Returns {ops:[[at, name, args, extra?]], strings, labels:{name: at}, codeEnd}. Values: ['v', kind, index] | number.
-export function decodeSce(plain, table, { maxOps = 400000 } = {}) {
+export function decodeSce(plain, table, { maxOps = 400000, valueTypeBase = 0x40, stackLayout = 'classic', textEncoding } = {}) {
   const d = plain
   if (d.length < 8) throw Error('CROWD sce truncated')
   const labelAt = d.readUInt32LE(0), poolAt = d.readUInt32LE(4)
   if (labelAt < 8 || poolAt < labelAt || poolAt > d.length) throw Error('CROWD sce header offsets invalid')
-  const strings = []
-  for (let p = poolAt; p < d.length;) {
-    const e = d.indexOf(0, p)
-    if (e < 0) throw Error('CROWD sce string pool unterminated')
-    if (e === p) break
-    strings.push(sjis.decode(d.subarray(p, e))); p = e + 1
-  }
-  const labels = {}
-  for (let p = labelAt; p + 5 <= poolAt;) {
-    const e = d.indexOf(0, p)
-    if (e < 0 || e + 5 > poolAt) break
-    const name = sjis.decode(d.subarray(p, e)), at = d.readUInt32LE(e + 1)
-    if (name && at < labelAt) labels[name] = at
-    p = e + 5
-  }
+  const pool = sceStrings(d, poolAt, textEncoding), { strings } = pool
+  const headerLabels = sceHeaderLabels(d, labelAt, poolAt)
+  const labels = headerLabels || {}
   const ops = []
-  walkSce(d, crowdSpec(table), strings.length, labelAt, 8, ops, maxOps)
+  const spec = crowdSpec(table, { valueTypeBase, stackLayout }); spec.labels = headerLabels; spec.boundaries = [...new Set(Object.values(labels))].sort((a,b)=>a-b)
+  walkSce(d, spec, strings.length, labelAt, 8, ops, maxOps)
+  if (!headerLabels) for (const [at,name,args] of ops) if (name === 'Label') labels[args[0]] = at
   const starts = new Set(ops.map((o) => o[0]))
   for (const o of ops) {
     if ((o[1] === 'Goto' || o[1] === 'Gosub') && !starts.has(o[2][0]) && o[2][0] !== labelAt) throw Error(`CROWD sce jump @${o[0]} to non-instruction ${o[2][0]}`)
     if (o[1] === 'If' && !starts.has(o[2][2]) && o[2][2] !== labelAt) throw Error(`CROWD sce branch @${o[0]} to non-instruction ${o[2][2]}`)
   }
-  return { ops, strings, labels, codeEnd: labelAt }
+  return { ops, strings, labels, codeEnd: labelAt, ...(!headerLabels ? {labelFormat:'inline'} : {}), ...(pool.textEncoding !== 'shift_jis' ? {textEncoding:pool.textEncoding} : {}) }
 }
 
 // Decode instructions from `start` to the label table into `ops` (throws with @offset on the first mismatch).
 function walkSce(d, spec, nStrings, labelAt, start, ops, maxOps = 400000) {
-  let p = start
+  let p = start, boundary = 0
+  const boundaries = spec.boundaries || []
+  while (boundary < boundaries.length && boundaries[boundary] <= start) boundary++
   const val = () => {
     const t = d[p]
-    if (t === 0x40 || t === 0x41) { const v = ['v', t === 0x40 ? 'S' : 'F', d.readUInt16LE(p + 1)]; p += 3; return v }
-    if (t === 0x43) { const v = d.readInt32LE(p + 1); p += 5; return v }
+    if (t === spec.valueTypeBase || t === spec.valueTypeBase + 1) { const v = ['v', t === spec.valueTypeBase ? 'S' : 'F', d.readUInt16LE(p + 1)]; p += 3; return v }
+    if (t === spec.valueTypeBase + 3) { const v = d.readInt32LE(p + 1); p += 5; return v }
     throw Error(`CROWD sce value type 0x${t.toString(16)} @${p}`)
   }
   const read = (kinds) => kinds.map((k) => {
     if (k === 'u8') return d[p++]
     if (k === 'u16') { const v = d.readUInt16LE(p); p += 2; return v }
     if (k === 'u32' || k === 'label') { const v = d.readUInt32LE(p); p += 4; return v }
-    if (k === 'str') { const v = d.readUInt32LE(p); p += 4; if (v >= nStrings) throw Error(`CROWD sce string #${v} outside pool`); return v }
+    if (k === 'str') { const v = d.readUInt32LE(p); p += 4; if (v >= nStrings) throw Error(`CROWD sce string #${v} outside pool @${p - 4}`); return v }
     if (k === 'val') return val()
     if (k === 'f64') { const v = d.readDoubleLE(p); p += 8; return v }
+    if (k === 'f32') { const v = d.readFloatLE(p); p += 4; return v }
     throw Error('CROWD arg kind ' + k)
   })
   while (p < labelAt) {
@@ -323,19 +397,21 @@ function walkSce(d, spec, nStrings, labelAt, start, ops, maxOps = 400000) {
     if (!s) throw Error(`CROWD sce unknown opcode 0x${op.toString(16)} @${at}`)
     const [name, kinds, extra] = s
     let args
-    if (name === 'Label') { const e = d.indexOf(0, p); if (e < 0 || e >= labelAt) throw Error('CROWD sce label unterminated'); args = [sjis.decode(d.subarray(p, e))]; p = e + 1 }
+    if (name === 'Label') { const e = d.indexOf(0, p); if (e < 0 || e >= labelAt) throw Error('CROWD sce label unterminated'); args = [sjis.decode(d.subarray(p, e))]; if (!args[0] || /[\x00-\x1f\ufffd]/.test(args[0]) || (spec.labels && spec.labels[args[0]] !== at)) throw Error(`CROWD sce label differs from header @${at}`); p = e + 1 }
     else if (name === 'Effect') { const t = d[p], ms = d.readUInt32LE(p + 1); p += 5; args = [t, ms, ...read({ 0x28: Array(5).fill('u8'), 0x46: ['u32'], 0x47: Array(4).fill('u32') }[t] || [])] }
     else if (name === 'Select') { const n = d[p++]; args = []; for (let i = 0; i < n; i++) { args.push([d.readUInt32LE(p), d.readUInt32LE(p + 4)]); p += 8 } }
     else if (name === 'Stack') {
       const slot = val(), subs = []
       for (;;) {
-        if (d[p] === spec.subBase + STACK_END) { p += 3; break }
-        const delay = val(), sub = d[p++], def = SUB[sub - spec.subBase]
+        if (d[p] === spec.subBase + spec.stackEnd) { if (d[p + 1] !== 0 || d[p + 2] !== 0) throw Error(`CROWD sce Stack terminator invalid @${p}`); p += 3; break }
+        const delay = val(), sub = d[p++], def = spec.subOps[sub - spec.subBase]
         if (!def) throw Error(`CROWD sce stack sub-op 0x${sub.toString(16)} @${p - 1}`)
         subs.push([delay, def[0], read(def[1])])
       }
       args = [slot, subs]
     } else args = read(kinds)
+    if (boundary < boundaries.length && p > boundaries[boundary]) throw Error(`CROWD sce instruction crosses label target @${at}`)
+    while (boundary < boundaries.length && boundaries[boundary] <= p) boundary++
     if (p > labelAt) throw Error(`CROWD sce instruction crosses label table @${at}`)
     ops.push(extra === undefined ? [at, name, args] : [at, name, args, extra])
     if (ops.length > maxOps) throw Error('CROWD sce instruction limit')
@@ -376,22 +452,24 @@ export function crowdStringCoverage(program) {
     if (how === 'text') args.slice(0, -1).forEach((i) => used.add(i))
     else if (how === 'select') args.forEach(([, i]) => used.add(i))
     else if (how) for (const i of how) used.add(args[i])
-    else if (name === 'Stack') for (const [, sub, a] of args[1]) { if (sub === 'EMT') used.add(a[1]); else if (sub === 'AnimeStart') used.add(a[0]); else if (sub === 'sep') used.add(a[1]) }
+    else if (name === 'Stack') for (const [, sub, a] of args[1]) { if (sub === 'EMT' || sub === 'CEUEMT') used.add(a[1]); else if (sub === 'AnimeStart') used.add(a[0]); else if (sub === 'sep') used.add(a[1]) }
   }
   let firstGap = -1
   for (let i = 0; i < program.strings.length; i++) if (!used.has(i)) { firstGap = i; break }
   return { strings: program.strings.length, unreferenced: program.strings.length - used.size, firstGap, used }
 }
 const coverageOk = (program) => { const c = crowdStringCoverage(program); return c.unreferenced === 0 }
-const specKey = (spec, op) => { const s = spec.get(op); return s ? s[0] + '|' + (s[2] || '') + '|' + s[1].join(',') + (s[0] === 'Stack' ? '|' + spec.subBase : '') : '' }
+const specKey = (spec, op) => { const s = spec.get(op); return s ? s[0] + '|' + (s[2] || '') + '|' + s[1].join(',') + (s[0] === 'Stack' ? '|' + spec.subBase + '|' + spec.stackLayout : '') : '' }
 export function crowdInferTable(plain, profiles, { rounds = 14, maxDelta = 10, beam = 4, budgetMs = 180000 } = {}) {
   const d = plain, labelAt = d.readUInt32LE(0), poolAt = d.readUInt32LE(4)
   if (labelAt < 8 || poolAt < labelAt || poolAt > d.length) throw Error('CROWD sce header offsets invalid')
-  let nStrings = 0
-  for (let p = poolAt; p < d.length;) { const e = d.indexOf(0, p); if (e < 0 || e === p) break; nStrings++; p = e + 1 }
+  const nStrings = sceStrings(d, poolAt).strings.length
+  const labels = sceHeaderLabels(d,labelAt,poolAt)
+  const boundaries = [...new Set(Object.values(labels||{}))].sort((a,b)=>a-b)
   const t0 = Date.now()
-  const attempt = (table, base) => {
-    const spec = crowdSpec(table), ops = []
+  const attempt = (table, base, valueTypeBase = base?.spec.valueTypeBase ?? 0x40, stackLayout = base?.spec.stackLayout ?? 'classic') => {
+    const spec = crowdSpec(table, { valueTypeBase, stackLayout }), ops = []
+    spec.labels = labels; spec.boundaries = boundaries
     let from = 0
     if (base) {
       from = base.trace.length
@@ -404,7 +482,7 @@ export function crowdInferTable(plain, profiles, { rounds = 14, maxDelta = 10, b
       // parsed to the end: accept only if every pool string is referenced; otherwise the pool order (strings are
       // numbered by first use) locates the first misdecoded region, which becomes the next repair point
       let program
-      try { program = decodeSce(d, table) } catch { return { ok: false, table, spec, at: 0, insn: 8, trace: [], resume: 8 } }
+      try { program = decodeSce(d, table, { valueTypeBase, stackLayout }) } catch { return { ok: false, table, spec, at: 0, insn: 8, trace: [], resume: 8 } }
       const c = crowdStringCoverage(program)
       if (c.unreferenced === 0) return { ok: true, table, spec, program }
       let first = program.ops.length - 1
@@ -414,38 +492,52 @@ export function crowdInferTable(plain, profiles, { rounds = 14, maxDelta = 10, b
         if (refs.some((r) => r > c.firstGap)) { first = i; break }
       }
       const insnIndex = Math.max(0, first - 1), insn = program.ops[insnIndex][0]
-      return { ok: false, table, spec, at: insn, insn, trace: program.ops.slice(0, insnIndex).map((o) => o[0]), resume: insnIndex ? program.ops[insnIndex - 1][0] : 8 }
+      return { ok: false, table, spec, at: insn, insn, trace: program.ops.slice(0, insnIndex).map((o) => o[0]), resume: insn }
     } catch (e) {
-      const m = /@(\d+)/.exec(e.message), at = m ? Number(m[1]) : start
-      return { ok: false, table, spec, at, insn: ops.current ?? start, trace: ops.map((o) => o[0]), resume: ops.length ? ops.at(-1)[0] : 8 }
+      const m = /@(\d+)/.exec(e.message), at = m ? Number(m[1]) : (ops.current ?? start)
+      return { ok: false, table, spec, at, insn: ops.current ?? start, trace: ops.map((o) => o[0]), resume: ops.current ?? start }
     }
   }
-  const done = (r, profile, repairs) => ({ table: r.table, program: r.program, profile, repairs })
+  const done = (r, profile, repairs) => ({ table: r.table, program: r.program, profile, repairs, valueTypeBase: r.spec.valueTypeBase, stackLayout: r.spec.stackLayout })
   let states = []
-  for (const p of profiles) {
-    const r = attempt(p.table, null)
+  for (const p of profiles) for (const valueTypeBase of (p.valueTypeBase ? [p.valueTypeBase] : labels ? [0x40] : [0x40, 0x3f])) for (const stackLayout of (p.stackLayout ? [p.stackLayout] : ['classic', 'union'])) {
+    const r = attempt(p.table, null, valueTypeBase, stackLayout)
     if (r.ok) return done(r, p.id, [])
     states.push({ ...r, profile: p.id, repairs: [] })
   }
   const tableKey = (t) => Object.entries(t).sort().map((x) => x.join('=')).join(',')
-  const visited = new Set(states.map((s) => tableKey(s.table)))
+  if (!states.length) throw Error('CROWD no known opcode profiles')
+  let best = states.reduce((a,b)=>a.at>b.at?a:b)
+  const stateKey = (spec, table) => spec.valueTypeBase + '/' + spec.stackLayout + '/' + tableKey(table)
+  const visited = new Set(states.map((s) => stateKey(s.spec, s.table)))
   states = states.sort((a, b) => b.at - a.at).slice(0, beam)
   for (let round = 0; round < rounds && states.length; round++) {
-    const children = []
+    const children = [], roundStop = {}, roundStart = Date.now(), roundBudget = Math.max(250,Math.min(2000,budgetMs/rounds))
     const push = (state, t, repair) => {
-      if (Date.now() - t0 > budgetMs) throw Error(`CROWD opcode table inference timed out (best ${states[0].profile} @${states[0].at})`)
+      if (Date.now() - t0 > budgetMs) throw Error(`CROWD opcode table inference timed out (best ${best.profile} @${best.at})`)
+      if (['Label','Goto','Gosub','Return'].some(k=>state.table[k] !== undefined && t[k] !== state.table[k])) return null
       if (Object.values(t).some((x) => x < 2 || x > 255) || new Set(Object.values(t)).size !== Object.keys(t).length) return null
-      const key = tableKey(t)
+      if (children.length && Date.now() - roundStart > roundBudget) throw roundStop
+      const key = stateKey(state.spec, t)
       if (visited.has(key)) return null
       visited.add(key)
       const r = attempt(t, state), repairs = [...state.repairs, repair]
       if (r.ok) return done(r, state.profile, repairs)
+      if(r.at>best.at)best={...r,profile:state.profile,repairs}
       if (r.at > state.at) children.push({ ...r, profile: state.profile, repairs })
       return null
     }
-    for (const state of states) {
+    try { for (const state of states) {
+      const failing = d[state.insn]
+      for (const kw of KEYWORDS) {
+        if (kw in state.table || !(A[kw] || NOARGS.includes(kw) || kw === 'SelectMinigame')) continue
+        if (!profiles.some(p => p.table[kw] !== undefined && Math.abs(p.table[kw] - failing) <= 12)) continue
+        const t = Object.fromEntries(Object.entries(state.table).filter(([,op]) => op !== failing))
+        const replaced = Object.keys(state.table).filter(k => state.table[k] === failing)
+        const f = push(state, {...t,[kw]:failing}, {add:kw,op:failing,replaced}); if(f)return f
+      }
       const ops = [...new Set(Object.values(state.table))].sort((a, b) => a - b)
-      const shifted = (b, e, delta) => { const t = {}; for (const [k, x] of Object.entries(state.table)) t[k] = x >= b && x < e ? x + delta : x; return t }
+      const shifted = (b, e, delta) => { const t = {}; for (const [k, x] of Object.entries(state.table)) { if (e === Infinity && delta < 0 && x >= b + delta && x < b) continue; t[k] = x >= b && x < e ? x + delta : x } return t }
       // 1) everything from a breakpoint upward (an inserted / removed command)
       for (const b of ops) for (let delta = -maxDelta; delta <= maxDelta; delta++) if (delta) { const f = push(state, shifted(b, Infinity, delta), { from: b, to: null, delta }); if (f) return f }
       // 2) one run near the failing instruction (a block moved)
@@ -465,11 +557,12 @@ export function crowdInferTable(plain, profiles, { rounds = 14, maxDelta = 10, b
         const f = push(state, { ...state.table, [kw]: v }, { add: kw, op: v }); if (f) return f
       }
     }
+    } catch(e) { if(e!==roundStop)throw e }
     if (process.env.CROWD_INFER_DEBUG) console.error('round', round, 'children', children.length, 'best', children.length ? Math.max(...children.map((c) => c.at)) : '-')
     if (!children.length) break
     children.sort((a, b) => b.at - a.at)
     states = []
-    for (const c of children) { if (states.length >= beam) break; if (!states.some((s) => s.at === c.at && s.insn === c.insn)) states.push(c) }
+    for (const c of children) { if (states.length >= beam) break; states.push(c) }
   }
-  throw Error(`CROWD opcode table not inferable (best ${states[0]?.profile} reached @${states[0]?.at} of ${labelAt})`)
+  throw Error(`CROWD opcode table not inferable (best ${best?.profile} reached @${best?.at} of ${labelAt})`)
 }

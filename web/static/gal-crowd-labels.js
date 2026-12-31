@@ -1,4 +1,4 @@
-export const CROWD_STORY_LABELS = ['^(\\d{3})-\\d{3}[a-z]*$', '^(\\d{2})-\\d{3}[a-z]*$', '^(\\d{2,3})-\\d{3}-\\d{3}[a-z]*$']
+export const CROWD_STORY_LABELS = ['^(\\d{3})-\\d{3}[a-z]*$', '^(\\d{2})-\\d{3}[a-z]*$', '^(\\d{2,3})-\\d{3}-\\d{3}[a-z]*$', '^scene_(\\d+)-\\d+[a-z]*$']
 const compiled=new Map()
 export function crowdStoryMatch(label, patterns = CROWD_STORY_LABELS) {
   for (const source of patterns) {
