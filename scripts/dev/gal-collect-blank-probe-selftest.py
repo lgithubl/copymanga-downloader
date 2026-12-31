@@ -13,7 +13,7 @@ r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,cap
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 rows=(base/'out/games.tsv').read_text();assert rows.count('\n')==2 and 'Hentopia'in rows and 'isaku_re'not in rows,rows
 ov=(base/'out/blank-overview.tsv').read_text();assert ov.count('\n')==4 and 'isaku_re'in ov and 'Group/Other'in ov and 'Hentopia'in ov and 'ANIM'not in ov,ov
-j=json.loads((base/'out/info.json').read_text());assert j['publisher']=='[]'and j['rule']=='publisher:blank-probe'and j['version']=='4.99'and j['sourceReadOnly'],j
+j=json.loads((base/'out/info.json').read_text());assert j['publisher']=='[]'and j['rule']=='publisher:blank-probe'and j['version']=='5.00'and j['sourceReadOnly'],j
 for archive in(base/'out').glob('*.part-*'):
     with tarfile.open(archive)as t:
         names=t.getnames();assert any(n.endswith('__listing.tsv')for n in names)and not any('a.sav'in n for n in names)
