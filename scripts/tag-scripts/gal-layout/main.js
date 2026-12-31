@@ -61,7 +61,7 @@ const SAFE_SEGMENT = /^[^/\\\0]+$/
 export const ADAPTER_RULES = {
   "sas5::sec5": {"dir":"arc","mainScript":"","maxCommands":200000,"maxBranches":64,"maxWait":3,"fade":0.25},
   "ciel::txt": {"dir":"arc","stage":[1024,768],"encoding":"shift_jis","indexKeys":["FaultSA","while"],"sharedResources":{},"maxCommands":150000,"maxBranches":128,"animationFps":60,"maxWait":3,"initialVariables":{},"animation":true},
-  "crowd::sce": {"dir":"arc","stage":[1280,720],"heroNames":{},"emoteSeed":null,"opcodes":null,"emoteOffset":[0,0],"initLabels":["SetPosInit"],"maxInstructions":2000000,"maxSteps":20000,"maxBranches":16,"maxPasses":8,"maxCommands":200000,"maxWait":3},
+  "crowd::sce": {"dir":"arc","stage":[1280,720],"heroNames":{},"mediaAliases":{},"emoteSeed":null,"opcodes":null,"emoteOffset":[0,0],"initLabels":["SetPosInit"],"maxInstructions":2000000,"maxSteps":20000,"maxBranches":16,"maxChoiceStates":64,"maxNativeDecisions":512,"maxTotalInstructions":4000000,"storyLabels":["^(\\d{3})-\\d{3}[a-z]*$","^(\\d{2})-\\d{3}[a-z]*$","^(\\d{2,3})-\\d{3}-\\d{3}[a-z]*$"],"maxPasses":8,"maxCommands":200000,"maxWait":3},
   "softpal::src": {"dir":"arc","stage":[1280,720],"encoding":"shift_jis","profile":"registered","maxCommands":1000000,"maxWait":3,"standingHeight":1.5},
   "qlie::scene": {"dir":"arc","stage":[1280,720],"maxCommands":300000,"maxWait":5,"initialVariables":{}},
   "fvp::hcb": {"dir":"arc","stage":[800,600],"maxCommands":20000000,"bodyTextSlot":0,"speakerTextSlot":5},

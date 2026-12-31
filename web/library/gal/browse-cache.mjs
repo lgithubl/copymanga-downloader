@@ -20,6 +20,8 @@ export function galBrowseRevision() {
     }
     await walk(base)
     parts.push(await readFile(path.join(base, '../types/gal.mjs')))
+    // These browser-safe modules are also used by server-side decoded scene generation.
+    for(const name of ['gal-crowd-vm.js','gal-crowd-read.js','gal-crowd-labels.js','gal-audio-classify.js'])parts.push(await readFile(path.join(base,'../../static',name)))
     return hash(Buffer.concat(parts))
   })())
 }

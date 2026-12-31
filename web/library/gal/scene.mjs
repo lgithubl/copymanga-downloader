@@ -33,9 +33,10 @@
 //   live2dOff              去掉 Live2D 模型
 //   interaction {node}             暂停当前剧情，打开互动；手动结束后从下一条继续
 //   raw {cmd, args}                适配器认得、播放器暂未实现的指令（立绘/特效等）
+import {applyCompiledClassify} from '../../static/gal-audio-classify.js'
 import { galAdapter } from './adapters/index.mjs'
 import { CLASSIFY_AS, CLASSIFY_FROM, CLASSIFY_ON } from './config.mjs'
-import { MAX_MATCH_INPUT, compileSafeRegex } from './voice.mjs'
+import { compileSafeRegex } from './voice.mjs'
 
 export const SCENE_FORMAT = 'gal-scene/1'
 
@@ -44,12 +45,14 @@ export const SCENE_FORMAT = 'gal-scene/1'
 //   options = config.adapterOptions[适配器 id]（没有 = {}），config = 引擎配置的只读视图 { classify, resourceResolve, player, limits, indexSkip }（见 config.mjs galConfigView）。
 //   没有 prepare 的适配器只能从 meta.options 拿到自己的参数。parse 之后统一过一遍 meta.config.classify（见下）。
 export function buildScene(adapterId, text, ctx = null, meta = {}) {
-  const { steps, stats, next, fonts, interaction } = galAdapter(adapterId).parse(text, ctx, meta)
+  const { steps, stats, next, fonts, interaction, nativeRead } = galAdapter(adapterId).parse(text, ctx, meta)
   const after = next?.script ? { next: { script: String(next.script) } } : {}   // 看完这份接着播哪个脚本（适配器给的名字，服务端再补 node）
+  if(nativeRead?.format==='crowd-read/1')after.nativeRead=nativeRead
   if (fonts?.length) after.fonts = fonts
   if (interaction?.format === 'gal-interaction/1') after.interaction = interaction
   const rules = meta?.config?.classify
   if (Array.isArray(rules) && rules.length) {
+    if(after.nativeRead)after.nativeRead.classify=compileClassify(rules).map(({re,...r})=>({...r,match:re.source,flags:re.flags}))
     const classified = applyClassify(steps, rules)
     return { format: SCENE_FORMAT, adapter: adapterId, steps, stats: { ...(stats || {}), classified }, ...after }
   }
@@ -62,7 +65,6 @@ export function buildScene(adapterId, text, ctx = null, meta = {}) {
 //   from：只处理这些 op（默认 = 全部音频 op）；as：改成什么，drop = 删掉这条指令
 //   改类型时字段保持合理：se / voice / bgm = { src }；bgse 要 loop（原来没有就当循环）；bgvoice 要 slot / volume；指令上的 when 条件一律保留
 export const AUDIO_OPS = CLASSIFY_FROM
-const plain = (segments) => (Array.isArray(segments) ? segments : []).map((s) => s?.text ?? '').join('').replace(/\s+/g, ' ').trim().slice(0, MAX_MATCH_INPUT)
 
 const classifyCache = new WeakMap()
 function compileClassify(rules) {
@@ -81,39 +83,7 @@ function compileClassify(rules) {
   return out
 }
 
-function convert(command, as) {
-  if (command.op === as) return command
-  const base = command.when ? { when: command.when } : {}
-  const src = command.src
-  if (as === 'bgse') return { op: 'bgse', src, loop: command.loop === undefined ? true : Boolean(command.loop), ...base }
-  if (as === 'bgvoice') return { op: 'bgvoice', slot: command.slot ?? 'classified', src, volume: command.volume ?? 1, ...base }
-  return { op: as, src, ...base }
-}
-
-// 原地改 steps；返回改了几条（改类型 + 删除；命中但类型没变的不算）
-export function applyClassify(steps, rules) {
-  const compiledRules = compileClassify(rules)
-  if (!compiledRules.length) return 0
-  let count = 0
-  let speaker = ''
-  for (const step of steps || []) {
-    let stepText = ''
-    for (const command of step.commands || []) if (command.op === 'text') { stepText = plain(command.segments); if (stepText) break }
-    const next = []
-    for (const command of step.commands || []) {
-      if (command.op === 'speaker') speaker = plain(command.segments)
-      if (!AUDIO_OPS.includes(command.op) || typeof command.src !== 'string' || !command.src) { next.push(command); continue }
-      const rule = compiledRules.find((r) => r.from.includes(command.op) && r.re.test(r.on === 'src' ? command.src.slice(0, MAX_MATCH_INPUT) : r.on === 'speaker' ? speaker : stepText))
-      if (!rule) { next.push(command); continue }
-      if (rule.as === 'drop') { count += 1; continue }
-      const converted = convert(command, rule.as)
-      if (converted !== command) count += 1
-      next.push(converted)
-    }
-    step.commands = next
-  }
-  return count
-}
+export function applyClassify(steps,rules){return applyCompiledClassify(steps,compileClassify(rules))}
 
 // 脚本里引用到的第一张背景图（导入时拿来当封面候选）
 export function firstBackgroundSrc(scene) {

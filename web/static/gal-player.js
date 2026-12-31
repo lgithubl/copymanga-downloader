@@ -1,3 +1,4 @@
+import {materializeCrowdRead} from './gal-crowd-read.js'
 import {saveGalTransitionFrame,loadGalTransitionFrame,clearGalTransitionFrame} from './gal-transition-frame.js'
 import { GAL_VOLUME_KEYS as VOL_KEY, loadGalVolume as loadVolume } from './gal-volume.js'
 import {saveEntryPresentation,loadEntryPresentation,withEntryPresentation} from './gal-entry-presentation.js'
@@ -129,19 +130,37 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   if(reader.scene?.interaction?.format==='gal-interaction/1')return createGalInteraction({container,reader,chapter,onEscape,onToggleImmersive,onDetails,viewKey})
   let interactionCall=null,interactionActive=false
   const interactionView=viewKey||reader.itemId||reader.resourceBase||'default',interactionSource=reader.section?.sectionId||reader.node?.id||''
-  const scene = withEntryPresentation(reader.scene,loadEntryPresentation(interactionView,reader.node?.id||reader.section?.sectionId||'',reader.resourceVersion))
+  let scene = withEntryPresentation(materializeCrowdRead(reader.scene,startChoices),loadEntryPresentation(interactionView,reader.node?.id||reader.section?.sectionId||'',reader.resourceVersion))
   const sceneChoices=new Map(scene.steps.flatMap(s=>s.commands.filter(c=>c.op==='choice').map(c=>[c.id,c])))
   // 选择 + 当前实际会走到的步（没选过的分支不在里面）。步数、进度比例、上一句/下一句都按这条路算
   let choices = { ...(startChoices || {}) }
+  if(scene.nativeRead)reader.scene.next=scene.next
   let path = activePath(scene, choices)
   const hasSteps = scene.steps.length > 0
   const base = reader.resourceBase
   const url = (src) => assetUrl(base, src, reader.resourceVersion)
+  function refreshNativeReading(){
+    if(!scene.nativeRead)return
+    scene=materializeCrowdRead(scene,choices)
+    reader.scene.next=scene.next
+    sceneChoices.clear()
+    for(const step of scene.steps)for(const c of step.commands)if(c.op==='choice')sceneChoices.set(c.id,c)
+    usedOps.clear()
+    for(const step of scene.steps)for(const c of step.commands)usedOps.add(c.op)
+    for(const g of AUDIO_GROUPS)audioRanges[g.key].row.hidden=g.always==='tts'?!tts?.enabled:!g.ops.some(op=>usedOps.has(op))
+    refreshRawGroups()
+    extraStats=Object.entries(scene.stats||{}).filter(([key,value])=>!STATS_HANDLED.has(key)&&!emptyStat(value))
+    updateNote()
+  }
+
   // 暂未渲染的指令：按指令名汇总（数量、样例参数）；config.rawIgnore（node.rawIgnore，正则列表）里匹配的算「已允许」，不计入提示
   const pd = galPlayerDefaults(reader.node?.player)   // 这个游戏的默认值；浏览器里存过的设置优先
   const rawAllow = (Array.isArray(reader.node?.rawIgnore) ? reader.node.rawIgnore : []).map((source) => { try { return new RegExp(source, 'i') } catch { return null } }).filter(Boolean)
   const rawGroups = new Map()   // cmd -> { cmd, count, allowed, samples: [{ step, args }] }
   const rawKey = (cmd, args) => `${cmd}${(Array.isArray(args) ? args : args == null ? [] : [args]).map((a) => `,${a}`).join('')}`
+  let rawTotal=0,rawIgnored=0
+  function refreshRawGroups(){
+    rawGroups.clear()
   for (const step of scene.steps) {
     for (const command of step.commands || []) {
       if (command?.op !== 'raw') continue
@@ -156,15 +175,17 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
   if (!rawGroups.size) {   // 没扫到（指令藏在别处）：退回适配器的统计，只能按指令名判断
     for (const [cmd, count] of Object.entries(scene.stats?.raw || {})) rawGroups.set(cmd, { cmd, count, allowed: rawAllow.some((re) => re.test(cmd)) ? count : 0, samples: [] })
   }
-  const rawTotal = [...rawGroups.values()].reduce((sum, g) => sum + g.count, 0)
-  const rawIgnored = [...rawGroups.values()].reduce((sum, g) => sum + g.count - g.allowed, 0)
+    rawTotal=[...rawGroups.values()].reduce((sum,g)=>sum+g.count,0)
+    rawIgnored=[...rawGroups.values()].reduce((sum,g)=>sum+g.count-g.allowed,0)
+  }
+  refreshRawGroups()
   const missing = new Set()
   // 渲染诊断的「适配器统计」：scene.stats 里除了上面单独处理的（raw / unresolved / notes / arrayGuess / arrayUnknown）之外的字段——所有游戏统一在这里露出来，不再只有认识的几个字段才显示。
   // 纯结构计数（指令数 / 行数 / 立绘数…）只在诊断文本里列出，不算「有问题」；别的非空字段（missing / fallbacks / ignored / frameEffects / indexTruncated / unmatchedEndif…）会让右下角提示可点
   const STATS_HANDLED = new Set(['raw', 'unresolved', 'notes', 'arrayGuess', 'arrayUnknown', 'opcodeWarnings'])
   const STATS_STRUCTURE = new Set(['commands', 'rows', 'grids', 'frames', 'stands', 'live2d', 'movies', 'spines', 'choices', 'scene', 'scenes', 'form', 'dialect', 'classified'])
   const emptyStat = (value) => value === 0 || value === '' || value === false || value == null || (typeof value === 'object' && !Object.keys(value).length)
-  const extraStats = Object.entries(scene.stats || {}).filter(([key, value]) => !STATS_HANDLED.has(key) && !emptyStat(value))
+  let extraStats = Object.entries(scene.stats || {}).filter(([key, value]) => !STATS_HANDLED.has(key) && !emptyStat(value))
   const nodeProblems = Array.isArray(reader.node?.problems) ? reader.node.problems : []   // 后端的列表阶段检查：config 里被丢掉 / 夹住的内容、索引截断…（播放页也带）
 
   // ---------- DOM ----------
@@ -1629,6 +1650,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
             : (auto || fast || fastLatched) && options.some(o=>o.value===previous) ? previous : await askChoice(command)
           if (destroyed || mine !== gen || picked == null) return   // 等选择的时候用户后退/跳走了
           choices = { ...choices, [command.id]: picked }
+          refreshNativeReading()
           path = activePath(scene, choices)
           onChoices({ ...choices })
           reportStep()
@@ -2059,6 +2081,7 @@ export function createGalPlayer({ container, reader, startRatio = 0, startStep =
     const pending = choiceIn(scene, target)
     if (pending && backward && choices[pending.id] !== undefined) {
       choices = dropChoicesFrom(choices, target, scene)
+      refreshNativeReading()
       path = activePath(scene, choices)
       onChoices({ ...choices })
     }

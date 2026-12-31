@@ -295,6 +295,7 @@ export function createBrowseProvider({ mediaDir, sourceFiles = [], assetDir = me
   async function linkScene(set, rel, scene) {
     const wanted = []
     for (const step of scene.steps) for (const command of step.commands) if (command.op === 'goto' && typeof command.script === 'string') wanted.push(command)
+    if(scene.nativeRead?.format==='crowd-read/1')wanted.push(...scene.nativeRead.targets)
     if (!wanted.length && !scene.next?.script) return
     const stemKey = (name) => String(name).replace(/\.[^.]+$/, '').toLowerCase()
     const add = (map, listed) => { for (const entry of listed?.allScripts || []) { for (const name of [entry.stem, baseName(entry.rel).replace(/\.[^.]+$/, '')]) { const key = String(name).toLowerCase(); if (!map.has(key)) map.set(key, entry.rel) } } }

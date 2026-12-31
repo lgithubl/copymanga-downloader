@@ -1,6 +1,7 @@
 // CROWD / ANIM native index: lazy virtual resources + decoded scenario program for the crowd::sce adapter.
 // Source files stay untouched; scripts are materialized as small JSON scene descriptors.
 import path from 'node:path'
+import { crowdSceneEntries } from './crowd-scenes.mjs'
 import { open, readFile, stat } from 'node:fs/promises'
 import { crowdDecrypt, crowdOpcodes, decodeSce, crowdRecollections, crowdPackIndex, crowdPackIndexBytes, eogOgg, gaxPng } from './crowd-assets.mjs'
 import { convertEmotePsb, findEmoteSeed } from './emote-psb.mjs'
@@ -129,41 +130,11 @@ export async function indexCrowd({ root, cfg, names, scripts, media, add }) {
       return convertEmotePsb(await readRange(p.file, p.offset, p.size), { seed })
     })
   }
-  // scenes
-  const { ops, strings, labels } = program, at = new Map(ops.map((o, i) => [o[0], i]))
-  const thumbFrom = (start) => {
-    for (let i = start; i < Math.min(ops.length, start + 4000); i++) {
-      const [, name, args] = ops[i]
-      if (name === 'VideoEnd') break
-      if (name === 'CgFull' || (name === 'CgMidAuto' && !/\.psb$/i.test(strings[args[1]]))) {
-        const s = strings[name === 'CgFull' ? args[0] : args[1]], hit = media[key('cg', s)]
-        if (hit && !/^bg[a-z]?$/i.test(s) && !/^(?:black|white)$/i.test(s)) return hit
-      }
-    }
-    return ''
-  }
-  const recTitle = new Map(context.recollections.map((r) => [r.number, r]))
-  for (const [label, offset] of Object.entries(labels)) {
-    const m = /^Mem(\d+)$/.exec(label)
-    if (!m || !at.has(offset)) continue
-    const number = Number(m[1]), rec = recTitle.get(number), id = 'mem' + m[1].padStart(2, '0'), name = 'replay/' + id + '.crowd'
-    scripts.push({ name, data: { format: 'crowd-scene/1', id, mode: 'replay', start: label, number } })
-    context.special.push({ id, number, title: rec ? rec.title : '回想' + m[1], summary: rec?.summary || '', script: cfg.dir + '/script/' + name, thumbnail: thumbFrom(at.get(offset)) })
-  }
-  context.special.sort((a, b) => a.number - b.number)
-  // story: one script per flow-chart node label (NNN-NNN[a-z]*), grouped by the NNN chapter prefix
-  for (const [label, offset] of Object.entries(labels).sort((a, b) => a[1] - b[1])) {
-    const m = /^(\d{3})-\d{3}[a-z]*$/.exec(label)
-    if (!m || !at.has(offset)) continue
-    const name = 'story/' + label + '.crowd'
-    scripts.push({ name, data: { format: 'crowd-scene/1', id: label, mode: 'story', start: label } })
-    let text = false
-    for (let i = at.get(offset) + 1; i < Math.min(ops.length, at.get(offset) + 20000); i++) {
-      if (ops[i][1] === 'Text') { text = true; break }
-      if (ops[i][1] === 'Label' && /^\d{3}-\d{3}[a-z]*$/.test(ops[i][2][0])) break
-    }
-    context.scenes.push({ id: label, chapter: m[1], title: label, script: cfg.dir + '/script/' + name, thumbnail: thumbFrom(at.get(offset)), ...(text ? {} : { empty: true }) })
-  }
+  // Discover scene descriptors from decoded labels with the same configured rules used during playback.
+  const entries = crowdSceneEntries(context, { ...opts, dir:cfg.dir })
+  scripts.push(...entries.scripts)
+  context.special = entries.special
+  context.scenes = entries.scenes
   if (!scripts.length) throw Error('CROWD scenario has no Mem / chapter labels')
   return context
 }
