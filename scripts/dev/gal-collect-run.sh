@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="5.00"
+VERSION="5.01"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:blank-probe$'
@@ -4791,9 +4791,9 @@ def collect_publisher_probe():
                     used+=len(b);out.append((name,b,e.mtime))
                 return out
             payload.extend(blank_unity_extra(items))
-            # 4.98/4.99: exact Unity object ranges (file:offset:size, computed from the 4.97 metadata) — 5.00: H / VTuber prefab GameObjects + Dicing atlas Texture2D headers
-            for spec in (os.environ.get('GAL_BLANK_RANGES')or'resources.assets:104284736:331,resources.assets:103292768:115,resources.assets:104282992:115,resources.assets:103128048:115,resources.assets:103515216:115,resources.assets:103916960:115,resources.assets:102880576:115,resources.assets:103742624:111,resources.assets:103014064:111,resources.assets:102580352:239,resources.assets:103458624:267,resources.assets:102620464:307,resources.assets:103717040:111,resources.assets:102107280:115,resources.assets:102977760:115,resources.assets:102052496:115,resources.assets:104159520:115,resources.assets:102925328:115,resources.assets:102584048:115,resources.assets:104098224:111,resources.assets:104112368:99,resources.assets:103286240:283,resources.assets:102461216:303,resources.assets:101986496:111,resources.assets:103437568:111,resources.assets:103915520:111,resources.assets:101942144:111,resources.assets:102276384:111,resources.assets:102810768:111,resources.assets:102749008:107,resources.assets:102686384:111,resources.assets:4089344:138540').split(','):
-                m=re.fullmatch(r'([^:/]+\.assets):(\d+):(\d+)',spec.strip())
+            # 4.98/4.99: exact Unity object ranges (file:offset:size, computed from the 4.97 metadata) — 5.01: three Dicing atlas textures (RGBA32 / BC7 / Crunch) from resources.assets.resS
+            for spec in (os.environ.get('GAL_BLANK_RANGES')or'resources.assets.resS:3715717248:871977,resources.assets.resS:5487557392:12582912,resources.assets.resS:5750958960:1703936').split(','):
+                m=re.fullmatch(r'([^:/]+\.(?:assets|assets\.resS|resource)):(\d+):(\d+)',spec.strip())   # 5.01: also streamed texture data (.resS)
                 if not m:continue
                 hit=next((e for e in items if e.rel.lower().endswith('_data/'+m.group(1).lower())),None);off,size=int(m.group(2)),int(m.group(3))
                 if not hit or off+size>hit.size or size>16*MB:continue
