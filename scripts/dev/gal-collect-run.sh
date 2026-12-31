@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="4.95"
+VERSION="4.96"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:blank-probe$'
@@ -4750,7 +4750,20 @@ def collect_publisher_probe():
         games=[g for g in games if any(unicodedata.normalize('NFKC',os.path.basename(g)).startswith(t)for t in targets)]
         if len(games)!=4:raise RuntimeError('AMUSE four-game compatibility targets missing: '+json.dumps(games,ensure_ascii=False))
 
-    if not games or len(games)>(128 if RULES_RE.pattern=='^publisher:anim-scripts$'else 96 if blank else 64 if amuse or liquid_wasabi or anim else 32):raise RuntimeError(publisher_name+' game count outside allowed range: '+str(len(games)))
+    if blank:
+        # 4.96: [G]/[] holds ~200 titles: overview (name + engine markers) for all, full probe only for GAL_BLANK_NAMES matches
+        norm=lambda n:re.sub(r'[\s_\-]+','',unicodedata.normalize('NFKC',n).casefold())
+        wanted=[norm(n)for n in(os.environ.get('GAL_BLANK_NAMES')or'Hentopia').split(',')if n.strip()]
+        overview=['relpath\tengines\tfiles\tbytes\n']
+        for g in games:
+            try:it=list_files(g)
+            except OSError:it=[]
+            overview.append('%s\t%s\t%d\t%d\n'%(os.path.relpath(g,root),','.join(engines_of(it)),len(it),sum(e.size for e in it)))
+        with open(os.path.join(out,'blank-overview.tsv'),'w',encoding='utf8')as f:f.write(''.join(overview))
+        say('[G]/[] 总览：%d 个游戏（只记名字 / 引擎）'%len(games))
+        games=[g for g in games if any(w in norm(os.path.relpath(g,root))for w in wanted)]
+        if not games:say('[G]/[] 没有名字匹配 '+','.join(wanted)+' 的游戏：只上传总览')
+    if (not games and not blank) or len(games)>(128 if RULES_RE.pattern=='^publisher:anim-scripts$'else 96 if blank else 64 if amuse or liquid_wasabi or anim else 32):raise RuntimeError(publisher_name+' game count outside allowed range: '+str(len(games)))
     total=0;rows=['gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\n'];manifest=['gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\n']
     for i,game in enumerate(games,1):
         gid='g%02d'%i;items=list_files(game)
@@ -5352,6 +5365,7 @@ scrub "$LOG"
 META="$OUT/gal-collect-$TS-$HOST_TAG-meta.tar.gz"
 META_FILES=(games.tsv manifest.tsv info.json run.log)
 [ ! -f "$OUT/publisher-directories.tsv" ] || META_FILES+=(publisher-directories.tsv)
+[ ! -f "$OUT/blank-overview.tsv" ] || META_FILES+=(blank-overview.tsv)
 tar -czf "$META" -C "$OUT" "${META_FILES[@]}" || { log "元数据打包失败"; exit 1; }
 if upload_one "$META"; then [ "$DRYRUN" = 1 ] || archive_tmp "$META"; else echo "FAIL $META" >> "$OUT/.failed"; fi
 
