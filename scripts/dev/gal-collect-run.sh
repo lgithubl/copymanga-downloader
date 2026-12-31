@@ -131,10 +131,10 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="5.03"
+VERSION="5.04"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
-ROUND_RULES='^publisher:anim-status$'
+ROUND_RULES='^publisher:anim-errors$'
 export GAL_BGI_SCENE_DEFAULT='312_movea02_02_h07'
 export GAL_BGI_NAMES_DEFAULT='^(312_movea02_02_h07|framework)(\._bs|\.bs|_bs)?$'   # 1.23：BGI 按图名收（不管在哪个 data*.arc 里）
 export GAL_COLLECT_RULES_DEFAULT="$ROUND_RULES"
@@ -249,7 +249,7 @@ BGI_REQUIRED_SCENE = (env.get('GAL_BGI_SCENE') or env.get('GAL_BGI_SCENE_DEFAULT
 def say(msg): print(msg, file=sys.stderr, flush=True)
 
 # This WAdv round also searches sibling publishers when launched from [G]/[].
-if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec30-diag$','^publisher:anim-scripts$','^publisher:anim-status$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
+if RULES_RE is not None and RULES_RE.pattern in ('^new-games:dec30-diag$','^publisher:anim-scripts$','^publisher:anim-errors$','^publisher:anim-status$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:pcm-context$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-followup$','^publisher:omega-detail$','^publisher:omega-probe$','^new-games:catsystem-audit$','^new-games:reaani2-audit$','^new-games:jitaku-two$','^new-games:jitaku-next$','^new-games:dec04-probe$','^new-games:wadv-audit$','^new-games:wh1-audit$','^new-games:wh2-audit$','^new-games:advhd-audit$','^new-games:systemc-audit$') and os.path.basename(root)=='[]' and os.path.basename(os.path.dirname(root))=='[G]':
     root=os.path.dirname(os.path.dirname(root));say('定向目录查找扩到 gal；只读取当前规则精确匹配的游戏，源目录只读')
 
 # 一律不收（相对路径，统一用 / 、小写比较）
@@ -4775,6 +4775,113 @@ def liquid_wasabi_media_files(items,label):
     payload.append(('__liquid_wasabi_media/index.json',json.dumps(report,ensure_ascii=False,indent=2).encode(),int(time.time())))
     return payload
 
+def collect_anim_errors():
+    """Read existing ANIM layout jobs through a verified local app endpoint. No reader/rebuild calls."""
+    import socket,unicodedata,urllib.request,urllib.parse
+    from pathlib import Path
+    publishers=[]
+    for base in[root,os.path.join(root,'[G]')]:
+        if not os.path.isdir(base):continue
+        if os.path.basename(base).casefold()=='anim':publishers.append(base)
+        for n in os.listdir(base):
+            if n.casefold()=='anim'and os.path.isdir(os.path.join(base,n)):publishers.append(os.path.join(base,n))
+    if not publishers:raise RuntimeError('ANIM directory not found; no other publisher collected')
+    games=[]
+    for folder in dict.fromkeys(publishers):
+        for d,ds,fs in walk_follow(folder):
+            depth=os.path.relpath(d,folder).count(os.sep)
+            if any(n.lower().endswith('.exe')or n.lower().endswith('_sce.dat')for n in fs):games.append(d);ds[:]=[]
+            else:ds[:]=[n for n in ds if depth<4 and n.lower()not in('arc','cache','save','savedata','node_modules')]
+    games=list(dict.fromkeys(games))
+    if not 0<len(games)<=128:raise RuntimeError('ANIM error collection game count bounds')
+    report={'sourceReadOnly':True,'version':VERSION,'games':[],'attempts':[],'app':None,'jobs':[],'errors':[]};items={}
+    for game in games:
+        gal=next((p for p in Path(game).parents if p.name=='gal'and p.parent.name=='library'),None)
+        row={'game':os.path.relpath(game,root),'items':[]};report['games'].append(row)
+        if not gal:continue
+        candidates=[Path(game)]
+        if Path(game).parent.name.casefold()!='anim':candidates.append(Path(game).parent)
+        for directory in candidates:
+            relg=os.path.relpath(directory,gal).replace(os.sep,'/')
+            for source in dict.fromkeys(['/data/library/gal/'+relg,str(directory)]):
+                ident=hashlib.sha1(('gal:'+unicodedata.normalize('NFC',source)).encode()).hexdigest();mf=gal.parent.parent/'library-meta'/'gal'/ident[:2]/ident[2:4]/(ident+'.json')
+                if not mf.is_file()or mf.stat().st_size>4*MB:continue
+                doc=json.loads(mf.read_text());cfg=doc.get('config',{});table=cfg.get('adapterOptions',{}).get('crowd::sce',{}).get('opcodes')
+                items[ident]={'itemId':ident,'title':doc.get('title'),'game':cfg.get('game'),'opcodeTablePresent':isinstance(table,dict)and bool(table.get('table')),'tags':[t for t in doc.get('tags',[])if isinstance(t,str)and t.startswith('Gal')]}
+                row['items'].append(ident)
+    explicit=os.environ.get('GAL_COLLECT_APP_URL','').strip()
+    urls=[explicit]if explicit else['http://127.0.0.1:11587','http://localhost:11587','http://my2.mynas.local.com:11587']
+    if not explicit:
+        try:urls.extend('http://'+ip+':11587'for ip in socket.gethostbyname_ex(socket.gethostname())[2]if ':'not in ip)
+        except OSError:pass
+        # Only the collector host's own interface addresses, on the already-known app port. No LAN/port scan.
+        try:
+            import fcntl
+            with socket.socket(socket.AF_INET,socket.SOCK_DGRAM)as own:
+                for _,name in socket.if_nameindex():
+                    try:
+                        ip=socket.inet_ntoa(fcntl.ioctl(own.fileno(),0x8915,struct.pack('256s',name[:15].encode()))[20:24])
+                        if ip not in('0.0.0.0','127.0.0.1'):urls.append('http://'+ip+':11587')
+                    except OSError:pass
+        except (ImportError,OSError):pass
+        urls=list(dict.fromkeys(urls))[:12]
+    def get(url,cap=2*MB,timeout=5):
+        u=urllib.parse.urlsplit(url)
+        if u.scheme not in('http','https')or not u.hostname or u.username or u.password:raise ValueError('invalid diagnostic URL')
+        req=urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'gal-collect-errors/'+VERSION},method='GET')
+        with urllib.request.urlopen(req,timeout=timeout)as response:b=response.read(cap+1)
+        if len(b)>cap:raise ValueError('diagnostic JSON byte limit')
+        return json.loads(b)
+    def clean(value):
+        text=str(value)[:8192]
+        if re.search(r'emoteSeed|api[_-]?key|access[_-]?token|password|secret|"keys"\s*:|(?:密钥|种子)\s*[:：=]',text,re.I):return '[sensitive configuration omitted]'
+        return text
+    if items and explicit.lower()not in('off','none','0'):
+        ident=next(iter(items))
+        for app in dict.fromkeys(u.rstrip('/')for u in urls if u):
+            try:
+                status=get(app+'/api/library/items/gal/'+ident+'/cache-status',256*1024,2)
+                if not isinstance(status,dict)or'status'not in status:raise ValueError('not a Gal cache-status response')
+                report['app']=app;report['attempts'].append({'url':app,'ok':True});break
+            except Exception as ex:report['attempts'].append({'url':app,'error':clean(ex)})
+    app=report['app']
+    if app:
+        try:
+            with urllib.request.urlopen(app+'/gal-crowd-read.js',timeout=5)as response:body=response.read(256*1024+1)
+            if len(body)>256*1024:raise ValueError('reader module size limit')
+            report['readerBuild']={'crowdReadModule':b'crowd-read/1'in body,'sha256':hashlib.sha256(body).hexdigest()}
+        except Exception as ex:report['readerBuild']={'unavailable':clean(ex)}
+    for ident,item in items.items():
+        if not app:continue
+        try:
+            status=get(app+'/api/library/items/gal/'+ident+'/cache-status',256*1024)
+            item['cache']={k:clean(status[k])if k=='error'else status[k]for k in['status','error','available','startedAt','finishedAt','builtAt']if k in status}
+            doc=get(app+'/api/metadata-jobs?'+urllib.parse.urlencode({'page':1,'limit':3,'keyword':ident}))
+            jobs=doc if isinstance(doc,list)else doc.get('items',[])
+            for brief in jobs:
+                if brief.get('itemId')!=ident:continue
+                jobid=brief.get('id','')
+                if not re.fullmatch(r'[A-Za-z0-9_-]{1,160}',jobid):continue
+                job=get(app+'/api/metadata-jobs/'+jobid)
+                for r in job.get('results',[]):
+                    if r.get('scriptId')!='gal-layout':continue
+                    report['jobs'].append({'itemId':ident,'jobId':jobid,'status':r.get('status'),'scriptVersion':r.get('scriptVersion'),'error':clean(r.get('error','')),'message':clean(r.get('message','')),'logs':[clean(l)for l in r.get('logs',[])[-100:]],'startedAt':r.get('startedAt'),'finishedAt':r.get('finishedAt')})
+        except Exception as ex:report['errors'].append({'itemId':ident,'error':clean(ex)})
+    report['items']=list(items.values())
+    if not app:report['errors'].append({'error':'No readable app API endpoint found; existing source files were not reprocessed'})
+    data=json.dumps(report,ensure_ascii=False,indent=2).encode()
+    if len(data)>32*MB:raise RuntimeError('ANIM diagnostics exceeds32MiB; not silently truncated')
+    name='__anim_errors.json';gid='g01';split=Split(os.path.join(out,'gal-collect-%s-%s-%s.tar.gz'%(ts,host,gid)),lambda p:print('PART\t%s'%p,flush=True))
+    with gzip.GzipFile(fileobj=split,mode='wb',mtime=0)as gz:
+        with tarfile.open(fileobj=gz,mode='w|')as archive:
+            info=tarfile.TarInfo(gid+'/'+name);info.size=len(data);info.mtime=int(time.time());archive.addfile(info,io.BytesIO(data))
+    split.close()
+    docs={'games.tsv':'gid\trelpath\tengines\tfiles\tpicked\tpicked_bytes\ng01\tANIM diagnostics\tread-only-API\t0\t1\t%d\n'%len(data),'manifest.tsv':'gid\trel\tmode\trule\tsize\tstored_bytes\tsha256\ng01\t%s\tdiagnostics\tpublisher:anim-errors\t%d\t%d\t%s\n'%(name,len(data),len(data),hashlib.sha256(data).hexdigest()),'info.json':json.dumps({'version':VERSION,'sourceReadOnly':True,'rule':'publisher:anim-errors','games':len(games),'items':len(items),'appAvailable':bool(app),'bytes':len(data)},ensure_ascii=False)}
+    for n,b in docs.items():
+        with open(os.path.join(out,n),'w',encoding='utf8')as f:f.write(b)
+    say('ANIM existing diagnostics: %d directories, %d imported items, %d layout results; read-only'%(len(games),len(items),len(report['jobs'])))
+
+
 def collect_publisher_probe():
     import unicodedata
     anim=RULES_RE.pattern in('^publisher:anim-status$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:anim-scripts$')
@@ -5047,6 +5154,8 @@ def collect_named_diag():
 
 
 def main():
+    if RULES_RE is not None and RULES_RE.pattern=='^publisher:anim-errors$':
+        collect_anim_errors();return
     if RULES_RE is not None and RULES_RE.pattern=='^new-games:dec30-diag$':
         collect_named_diag();return
     if RULES_RE is not None and RULES_RE.pattern in('^publisher:blank-probe$','^publisher:anim-status$','^publisher:anim-probe$','^publisher:anim-detail$','^publisher:anim-media$','^publisher:anim-scripts$','^publisher:liquid-wasabi-probe$','^publisher:liquid-wasabi-detail$','^publisher:liquid-wasabi-media$','^publisher:sprite-probe$','^publisher:sprite-detail$','^publisher:sprite-media$','^publisher:minori-probe$','^publisher:minori-detail$','^publisher:minori-media$','^publisher:pcm-context$','^publisher:pcm-probe$','^publisher:pcm-detail$','^publisher:pcm-media$','^publisher:erondo-probe$','^publisher:erondo-detail$','^publisher:erondo-media$','^publisher:erondo-engine$','^publisher:heliodor-probe$','^publisher:heliodor-detail$','^publisher:heliodor-followup$','^publisher:heliodor-media$','^publisher:heliodor-display$','^publisher:heliodor-bgm$','^publisher:monako-probe$','^publisher:monako-detail$','^publisher:monako-media$','^publisher:casket-probe$','^publisher:casket-detail$','^new-games:fault-probe$','^new-games:fault-detail$','^new-games:faultsa-detail$','^new-games:faultsa-d240$','^publisher:amuse-probe$','^publisher:amuse-detail$','^publisher:amuse-compat$','^publisher:kumanomi-detail$','^publisher:omega-probe$','^publisher:omega-detail$','^publisher:omega-followup$'):
