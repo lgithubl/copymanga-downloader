@@ -131,7 +131,7 @@ set -uo pipefail
 # 4.89 ANIM 全部游戏剧本层诊断（新加的 ANIM 游戏报错）：每作 exe / emotedriver / 剧本 dat / pck·psbpack 索引 / 少量媒体头 / 已保存配置与导出状态；容错，单作24MiB，源只读。
 # 4.90 诊断 yumeutsutsu / isaku_re：名字是 exe 名（不是目录名），按 <名字>.exe（含 data/ 下一层）查找；其余同 4.84。
 # 4.91 只补 isaku_re：根目录 script.arc 整个、其余 arc 头 256KiB、FileInfo.xml / SystemInfo.xml（4.90 的引擎样本只抽到 dat/ 下的 WMV）。
-VERSION="5.02"
+VERSION="5.03"
 export GAL_COLLECT_VERSION="$VERSION"
 # 这一轮要的规则（正则，对规则名）。每个版本只写当时需要的——以前要过的已经分析完的不再收，传的东西才不会越来越大。要全收：GAL_COLLECT_RULES=all
 ROUND_RULES='^publisher:anim-status$'
@@ -4509,7 +4509,7 @@ def anim_status_files(items,game):
                 keep={k:cfg[k]for k in['game','scriptRoots','resourceRoots','scriptExtensions','encoding','limits','scriptCount']if k in cfg}
                 cont=cfg.get('containers',{});keep['containers']={k:cont[k]for k in['enabled','dir','scan','format','scriptDecoder','scriptExt','mode']if k in cont}
                 opt=cfg.get('adapterOptions',{}).get('crowd::sce',{})
-                keep['adapterOptions']={'crowd::sce':{k:opt[k]for k in['dir','stage','heroNames','emoteOffset','initLabels','maxInstructions','maxSteps','maxBranches','maxPasses','maxCommands','maxWait']if k in opt}}
+                keep['adapterOptions']={'crowd::sce':{k:opt[k]for k in['dir','stage','heroNames','emoteOffset','initLabels','maxInstructions','maxSteps','maxBranches','maxPasses','maxCommands','maxWait','storyLabels','mediaAliases','maxChoiceStates','maxNativeDecisions','maxTotalInstructions']if k in opt}}
                 table=opt.get('opcodes');keep['opcodeTablePresent']=isinstance(table,dict)and bool(table.get('table'))
                 if isinstance(table,dict):keep['opcodeSelection']={k:table[k]for k in['source','profile','exe']if k in table}
                 report['metadata'].append({'itemId':ident,'title':raw.get('title'),'adapters':raw.get('adapters'),'config':keep,'tags':[t for t in raw.get('tags',[])if isinstance(t,str)and t.startswith('Gal')]})
@@ -4519,7 +4519,44 @@ def anim_status_files(items,game):
                         for scan in cont.get('scan',[]):
                             if safe_dir(scan):dirs.add(scan.rstrip('/')+'/'+d)
             except Exception as ex:report['errors'].append({'source':'saved-metadata','error':str(ex)[:200]})
+    # Read-only diagnostics API: cache status never triggers indexing or resource processing.
+    app=(os.environ.get('GAL_COLLECT_APP_URL')or'http://my2.mynas.local.com:11587').rstrip('/')
+    if app.lower()not in('off','none','0')and report['metadata']:
+        import urllib.request,urllib.parse
+        try:
+            u=urllib.parse.urlsplit(app)
+            if u.scheme not in('http','https')or not u.hostname or u.username or u.password or u.query or u.fragment:raise ValueError('invalid diagnostic API base URL')
+            for meta in report['metadata']:
+                ident=meta['itemId'];url=app+'/api/library/items/gal/'+ident+'/cache-status'
+                try:
+                    req=urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'gal-collect-status/'+VERSION},method='GET')
+                    with urllib.request.urlopen(req,timeout=5)as response:raw=response.read(256*1024+1)
+                    if len(raw)>256*1024:raise ValueError('cache status exceeds256KiB')
+                    status=json.loads(raw)
+                    report.setdefault('runtime',[]).append({'itemId':ident,'cache':{k:status[k]for k in['status','error','available','startedAt','finishedAt','builtAt','generation','ms','elapsedMs','pending']if k in status}})
+                    jobs_url=app+'/api/metadata-jobs?'+urllib.parse.urlencode({'page':1,'limit':3,'keyword':ident})
+                    req=urllib.request.Request(jobs_url,headers={'Accept':'application/json','User-Agent':'gal-collect-status/'+VERSION},method='GET')
+                    with urllib.request.urlopen(req,timeout=5)as response:raw=response.read(256*1024+1)
+                    if len(raw)>256*1024:raise ValueError('job summary exceeds256KiB')
+                    doc=json.loads(raw);jobs=doc if isinstance(doc,list)else doc.get('items',[])
+                    picked=[]
+                    for job in jobs:
+                        if job.get('itemId')!=ident:continue
+                        j={k:job[k]for k in['id','status','message','createdAt','updatedAt']if k in job}
+                        j['results']=[{k:r[k]for k in['scriptId','scriptVersion','status','message','error','startedAt','finishedAt']if k in r}for r in job.get('results',[])if r.get('scriptId')=='gal-layout']
+                        if j['results']:picked.append(j)
+                    report.setdefault('layoutJobs',[]).extend(picked)
+
+                except Exception as ex:report.setdefault('runtime',[]).append({'itemId':ident,'unavailable':str(ex)[:300]})
+        except Exception as ex:report['runtimeUnavailable']=str(ex)[:300]
     for d in sorted(dirs):
+        stamp=Path(game)/d/'.classic-stamp.json'
+        if stamp.is_file():
+            try:
+                if stamp.stat().st_size>256*1024:raise ValueError('export stamp exceeds256KiB')
+                j=json.loads(stamp.read_text());native=j.get('arcs',{}).get('native',{})
+                report.setdefault('exporter',[]).append({'path':d+'/.classic-stamp.json','mtime':stamp.stat().st_mtime,'at':j.get('at'),'scripts':native.get('scripts'),'resources':native.get('res'),'error':native.get('error')})
+            except Exception as ex:report['errors'].append({'source':d+'/.classic-stamp.json','error':str(ex)[:200]})
         f=Path(game)/d/'native.json';row={'path':d+'/native.json','exists':f.is_file()};report['contexts'].append(row)
         if not row['exists']:continue
         try:
