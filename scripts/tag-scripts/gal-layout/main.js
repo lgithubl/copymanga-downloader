@@ -6551,7 +6551,7 @@ async function detectCrowdNative(scope){
  const base=found.config.containers?.scan?.[0]||'.',dir=path.join(scope.media,...splitRel(base==='.'?'':base))
  let names=[];try{names=await readdir(dir)}catch{}
  const sce=names.find(n=>/_sce\.dat$/i.test(n))
- if(!sce){scope.logs.push('CROWD：游戏根下没有 *_sce.dat，未写操作码表');return found}
+ if(!sce)throw new Error('CROWD 布局失败：游戏根下没有 *_sce.dat；未写入配置或版本标签，原配置保留')
  const exes=[]
  for(const n of names.filter(n=>/\.exe$/i.test(n)).sort((a,b)=>(a.toLowerCase().startsWith(sce.toLowerCase().replace(/_sce\.dat$/,''))?-1:1)-(b.toLowerCase().startsWith(sce.toLowerCase().replace(/_sce\.dat$/,''))?-1:1))){
   try{const st=await stat(path.join(dir,n));if(st.size<=64*1024*1024)exes.push({name:n,data:await readFile(path.join(dir,n))})}catch{}
@@ -6561,7 +6561,9 @@ async function detectCrowdNative(scope){
   const op=await crowdLayoutOpcodes(await readFile(path.join(dir,sce)),exes)
   found.config.adapterOptions['crowd::sce']={...(found.config.adapterOptions['crowd::sce']||{}),opcodes:op}
   scope.logs.push(op.source==='exe'?`CROWD 操作码表：从 ${op.exe} 读取（${Object.keys(op.table).length} 个命令）`:`CROWD 操作码表：exe 受保护，按已知版本 ${op.profile} 推断，修正 ${JSON.stringify(op.repairs)}（整段字节码、跳转、字符串引用已校验；${Date.now()-t0}ms）`)
- }catch(e){scope.logs.push('CROWD 操作码表确定失败：'+e.message+'；配置已写，但服务端会报错，需要支持这个引擎版本')}
+ }catch(e){
+  throw new Error('CROWD 布局失败：操作码表识别失败，尚未生成可用的剧本配置；未写入配置或版本标签，原配置保留。重复运行同一版本不能解决此问题。原因：'+e.message,{cause:e})
+ }
  return found
 }
 async function detectCielNative(scope){
