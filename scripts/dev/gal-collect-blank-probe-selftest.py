@@ -8,16 +8,17 @@ for game,files in [('Hentopia/Become a vtuber!',{'V-Lover.exe':b'MZ'+bytes(1000)
 other=gal/'[G]'/'ANIM'/'x';other.mkdir(parents=True);(other/'game.exe').write_bytes(b'MZ'+bytes(100))
 before={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in gal.rglob('*')if p.is_file()}
 env={k:v for k,v in os.environ.items()if not k.startswith('GAL_COLLECT_')}
-env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'))   # default rules = this round's ROUND_RULES
+env.update(GAL_COLLECT_DRYRUN='1',GAL_COLLECT_OUT=str(base/'out'),GAL_BLANK_RANGES='resources.assets:4100:10,resources.assets:99999999:5')   # default rules = this round's ROUND_RULES
 r=subprocess.run(['bash','scripts/dev/gal-collect-run.sh',str(root)],env=env,capture_output=True,text=True)
 assert r.returncode==0,(r.stdout+r.stderr)[-4000:]
 rows=(base/'out/games.tsv').read_text();assert rows.count('\n')==2 and 'Hentopia'in rows and 'isaku_re'not in rows,rows
 ov=(base/'out/blank-overview.tsv').read_text();assert ov.count('\n')==4 and 'isaku_re'in ov and 'Group/Other'in ov and 'Hentopia'in ov and 'ANIM'not in ov,ov
-j=json.loads((base/'out/info.json').read_text());assert j['publisher']=='[]'and j['rule']=='publisher:blank-probe'and j['version']=='4.97'and j['sourceReadOnly'],j
+j=json.loads((base/'out/info.json').read_text());assert j['publisher']=='[]'and j['rule']=='publisher:blank-probe'and j['version']=='4.98'and j['sourceReadOnly'],j
 for archive in(base/'out').glob('*.part-*'):
     with tarfile.open(archive)as t:
         names=t.getnames();assert any(n.endswith('__listing.tsv')for n in names)and not any('a.sav'in n for n in names)
         meta=next(n for n in names if n.endswith('resources.assets.meta.bin'));assert len(t.extractfile(meta).read())==4096
+        rg=[n for n in names if '/__unity/range/'in n];assert len(rg)==1 and t.extractfile(rg[0]).read()==b'X'*10,rg
         assert any(n.endswith('globalgamemanagers.assets.whole.bin')for n in names)and any(n.endswith('global-metadata.dat.whole.bin')for n in names),names
 assert before=={str(p):hashlib.sha256(p.read_bytes()).hexdigest()for p in gal.rglob('*')if p.is_file()}
 print('PASS [G]/[] probe: overview of every game, full probe only for GAL_BLANK_NAMES (Hentopia), listing + bounded engine probe, saves excluded, source unchanged:',base)
